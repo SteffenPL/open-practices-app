@@ -13,7 +13,7 @@ import sqlite3
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST_DIR = Path(os.environ.get("APP_DIST_DIR", ROOT / "dist")).resolve()
@@ -50,12 +50,10 @@ def database():
         conn.close()
 
 
-def table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
-    # Table names are internal constants, never request input.
-    try:
-        return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-    except sqlite3.Error:
-        return set()
+def as_json_bool(value):
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes"}
+    return bool(value)
 
 
 def row_dict(row: sqlite3.Row | None, allow: tuple[str, ...]) -> dict | None:
@@ -76,11 +74,13 @@ def row_dict(row: sqlite3.Row | None, allow: tuple[str, ...]) -> dict | None:
     return result
 
 
+def projected_query(conn, table: str, fields: tuple[str, ...], where: str, params: tuple):
+    columns = ",".join(f'"{name}"' for name in fields)
+    return conn.execute(f'SELECT {columns} FROM "{table}" WHERE {where}', params).fetchone()
+
+
 def select_by_id(conn, table, id_value, allowed):
-    cols = table_columns(conn, table)
-    if "id" not in cols:
-        return None
-    row = conn.execute(f'SELECT * FROM "{table}" WHERE id=? LIMIT 1', (id_value,)).fetchone()
+    row = projected_query(conn, table, allowed, "id=?", (id_value,))
     return row_dict(row, allowed)
 
 
@@ -89,49 +89,40 @@ def tool_public(conn, tool_id):
 
 
 def practice_detail(conn, practice_id):
-    cols = table_columns(conn, "practices")
-    if "id" not in cols:
-        return None
-    row = conn.execute("SELECT * FROM practices WHERE id=? AND published_at IS NOT NULL AND datetime(published_at)<=CURRENT_TIMESTAMP LIMIT 1", (practice_id,)).fetchone()
+    fields = ",".join(f'"{name}"' for name in PRACTICE_FIELDS)
+    row = conn.execute(f"SELECT {fields} FROM practices WHERE id=? AND published_at IS NOT NULL AND datetime(published_at)<=CURRENT_TIMESTAMP LIMIT 1", (practice_id,)).fetchone()
     practice = row_dict(row, PRACTICE_FIELDS)
     if practice is None:
         return None
+    if practice.get("mention_format") is not None:
+        practice["mention_format"] = as_json_bool(practice["mention_format"])
     practice["author"] = select_by_id(conn, "profiles", practice.get("author_id"), PROFILE_FIELDS)
     image_path = practice.get("image_path")
-    if isinstance(image_path, str) and image_path.startswith(("https://", "http://")):
-        practice["image_url"] = image_path
-    elif image_path and os.environ.get("PUBLIC_IMAGE_BASE_URL"):
-        practice["image_url"] = os.environ["PUBLIC_IMAGE_BASE_URL"].rstrip("/") + "/" + quote(image_path, safe="/")
-    else:
-        practice["image_url"] = None
+    practice["image_url"] = image_path if isinstance(image_path, str) and image_path.startswith(("https://", "http://")) else None
     elements = []
-    if "practice_id" in table_columns(conn, "elements"):
-        rows = conn.execute("SELECT * FROM elements WHERE practice_id=? ORDER BY position,id", (practice_id,)).fetchall()
-        for element_row in rows:
-            element = row_dict(element_row, ELEMENT_FIELDS)
-            options = []
-            if "element_id" in table_columns(conn, "options"):
-                for option_row in conn.execute("SELECT * FROM options WHERE element_id=? ORDER BY position,id", (element["id"],)):
-                    option = row_dict(option_row, OPTION_FIELDS)
-                    option["tool"] = tool_public(conn, option.get("tool_id")) if option.get("tool_id") else None
-                    options.append(option)
-            element["options"] = options
-            elements.append(element)
+    element_fields = ",".join(f'"{name}"' for name in ELEMENT_FIELDS)
+    rows = conn.execute(f"SELECT {element_fields} FROM elements WHERE practice_id=? ORDER BY CAST(position AS INTEGER),id", (practice_id,)).fetchall()
+    for element_row in rows:
+        element = row_dict(element_row, ELEMENT_FIELDS)
+        options = []
+        option_fields = ",".join(f'"{name}"' for name in OPTION_FIELDS)
+        for option_row in conn.execute(f"SELECT {option_fields} FROM options WHERE element_id=? ORDER BY CAST(position AS INTEGER),id", (element["id"],)):
+            option = row_dict(option_row, OPTION_FIELDS)
+            option["tool"] = tool_public(conn, option.get("tool_id")) if option.get("tool_id") else None
+            options.append(option)
+        element["options"] = options
+        elements.append(element)
     practice["elements"] = elements
     practice["mentions"] = []
-    mention_cols = table_columns(conn, "practice_tool_mentions")
-    if {"practice_id", "tool_id"}.issubset(mention_cols):
-        for mention_row in conn.execute("SELECT * FROM practice_tool_mentions WHERE practice_id=? ORDER BY position", (practice_id,)):
-            mention = row_dict(mention_row, MENTION_FIELDS) or {}
-            mention["tool"] = tool_public(conn, mention.get("tool_id"))
-            setup = None
-            setup_cols = table_columns(conn, "practice_tool_setups")
-            if {"practice_id", "tool_id"}.issubset(setup_cols):
-                setup_row = conn.execute("SELECT * FROM practice_tool_setups WHERE practice_id=? AND tool_id=? LIMIT 1", (practice_id, mention.get("tool_id"))).fetchone()
-                setup = row_dict(setup_row, SETUP_FIELDS)
-            mention["install_command"] = setup.get("install_command") if setup else None
-            mention["notes"] = setup.get("notes") if setup else None
-            practice["mentions"].append(mention)
+    mention_fields = ",".join(f'"{name}"' for name in MENTION_FIELDS)
+    for mention_row in conn.execute(f"SELECT {mention_fields} FROM practice_tool_mentions WHERE practice_id=? ORDER BY CAST(position AS INTEGER)", (practice_id,)):
+        mention = row_dict(mention_row, MENTION_FIELDS) or {}
+        mention["tool"] = tool_public(conn, mention.get("tool_id"))
+        setup_row = conn.execute("SELECT install_command,notes FROM practice_tool_setups WHERE practice_id=? AND tool_id=? LIMIT 1", (practice_id, mention.get("tool_id"))).fetchone()
+        setup = row_dict(setup_row, SETUP_FIELDS)
+        mention["install_command"] = setup.get("install_command") if setup else None
+        mention["notes"] = setup.get("notes") if setup else None
+        practice["mentions"].append(mention)
     return practice
 
 
@@ -202,9 +193,6 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/practices":
                     page = self.parse_int(query, "page", 1, 1, 1000000)
                     limit = self.parse_int(query, "limit", 10, 1, 100)
-                    cols = table_columns(conn, "practices")
-                    if "last_significant_at" not in cols:
-                        self.send_json(500, {"error": "Public data is unavailable."}); return
                     rows = conn.execute("SELECT id FROM practices WHERE published_at IS NOT NULL AND datetime(published_at)<=CURRENT_TIMESTAMP ORDER BY last_significant_at DESC, published_at DESC, id DESC LIMIT ? OFFSET ?", (limit + 1, (page - 1) * limit)).fetchall()
                     practices = [practice_detail(conn, row["id"]) for row in rows[:limit]]
                     self.send_json(200, {"items": practices, "has_more": len(rows) > limit})
@@ -217,9 +205,6 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json(200, practice) if practice else self.send_json(404, {"error": "Not found."})
                     return
                 if path == "/api/tools":
-                    cols = table_columns(conn, "tools")
-                    if "id" not in cols:
-                        self.send_json(200, {"items": []}); return
                     rows = conn.execute("SELECT id FROM tools ORDER BY name,id").fetchall()
                     self.send_json(200, {"items": [public_tool(conn, row["id"]) for row in rows]})
                     return

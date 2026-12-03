@@ -37,6 +37,7 @@ class ReadOnlyServerTests(unittest.TestCase):
           INSERT INTO practice_tool_setups VALUES ('22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','run tool','setup notes');
           INSERT INTO practice_tool_mentions VALUES ('22222222-2222-2222-2222-222222222222',0,'44444444-4444-4444-4444-444444444444','#tool');
         """)
+        conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", ('88888888-8888-8888-8888-888888888888','11111111-1111-1111-1111-111111111111','Other public','body',None,None,'2026-01-01','2026-01-01','2026-01-01',0,'{}','private'))
         conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", ('66666666-6666-6666-6666-666666666666','11111111-1111-1111-1111-111111111111','Future','body',None,None,'2099-01-01','2099-01-01','2099-01-01',0,'{}','private'))
         conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", ('77777777-7777-7777-7777-777777777777','11111111-1111-1111-1111-111111111111','Unpublished','body',None,None,None,'2026-01-01','2026-01-01',0,'{}','private'))
         conn.commit(); conn.close()
@@ -63,6 +64,8 @@ class ReadOnlyServerTests(unittest.TestCase):
         status, _, body = self.get("/api/practices/22222222-2222-2222-2222-222222222222")
         record = json.loads(body)
         self.assertEqual(status, 200)
+        self.assertEqual(record["mention_format"], True)
+        self.assertIs(record["mention_format"], True)
         self.assertEqual(record["author"]["display_name"], "Reader")
         self.assertNotIn("private_email", record["author"])
         self.assertNotIn("private_note", record)
@@ -74,7 +77,9 @@ class ReadOnlyServerTests(unittest.TestCase):
         _, _, body = self.get("/api/practices?page=1&limit=1")
         result = json.loads(body)
         self.assertEqual(len(result["items"]), 1)
-        self.assertFalse(result["has_more"])
+        self.assertTrue(result["has_more"])
+        _, _, body = self.get("/api/practices/88888888-8888-8888-8888-888888888888")
+        self.assertIs(json.loads(body)["mention_format"], False)
         with self.assertRaises(urllib.error.HTTPError) as err:
             urllib.request.urlopen(self.base + "/api/practices/66666666-6666-6666-6666-666666666666")
         self.assertEqual(err.exception.code, 404)
