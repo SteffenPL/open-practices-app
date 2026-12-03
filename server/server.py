@@ -36,7 +36,7 @@ JSON_FIELDS = {"require_options", "reject_options", "install_overrides", "instal
 def db_connect() -> sqlite3.Connection:
     # URI mode=ro and query_only provide defense in depth if future routes
     # accidentally attempt a mutation. Raw migration snapshots are not served.
-    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=5)
+    conn = sqlite3.connect(DB_PATH.as_uri() + "?mode=ro", uri=True, timeout=5)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only=ON")
     return conn
