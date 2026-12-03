@@ -37,6 +37,8 @@ class ReadOnlyServerTests(unittest.TestCase):
           INSERT INTO practice_tool_setups VALUES ('22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','run tool','setup notes');
           INSERT INTO practice_tool_mentions VALUES ('22222222-2222-2222-2222-222222222222',0,'44444444-4444-4444-4444-444444444444','#tool');
         """)
+        conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", ('66666666-6666-6666-6666-666666666666','11111111-1111-1111-1111-111111111111','Future','body',None,None,'2099-01-01','2099-01-01','2099-01-01',0,'{}','private'))
+        conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", ('77777777-7777-7777-7777-777777777777','11111111-1111-1111-1111-111111111111','Unpublished','body',None,None,None,'2026-01-01','2026-01-01',0,'{}','private'))
         conn.commit(); conn.close()
         os.environ["SQLITE_DB_PATH"] = str(cls.db_path)
         os.environ["APP_DIST_DIR"] = str(cls.dist_dir)
@@ -70,7 +72,15 @@ class ReadOnlyServerTests(unittest.TestCase):
 
     def test_list_and_tool_routes(self):
         _, _, body = self.get("/api/practices?page=1&limit=1")
-        self.assertEqual(len(json.loads(body)["items"]), 1)
+        result = json.loads(body)
+        self.assertEqual(len(result["items"]), 1)
+        self.assertFalse(result["has_more"])
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(self.base + "/api/practices/66666666-6666-6666-6666-666666666666")
+        self.assertEqual(err.exception.code, 404)
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(self.base + "/api/practices/77777777-7777-7777-7777-777777777777")
+        self.assertEqual(err.exception.code, 404)
         _, _, body = self.get("/api/tools")
         self.assertEqual(json.loads(body)["items"][0]["name"], "Tool")
 
@@ -84,7 +94,9 @@ class ReadOnlyServerTests(unittest.TestCase):
         self.assertEqual(err.exception.code, 404)
 
     def test_static_spa_assets_and_traversal(self):
-        self.assertIn(b"<h1>app</h1>", self.get("/practice/some-id")[2])
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(self.base + "/practice/some-id")
+        self.assertEqual(err.exception.code, 404)
         self.assertEqual(self.get("/main.js")[0], 200)
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(self.base + "/%2e%2e/app.sqlite")

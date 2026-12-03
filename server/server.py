@@ -10,6 +10,8 @@ import mimetypes
 import os
 import re
 import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -22,7 +24,7 @@ UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
 # These are the only columns allowed to cross the public API boundary.
 PRACTICE_FIELDS = ("id", "author_id", "title", "body", "image_path", "source_url",
                    "published_at", "last_significant_at", "updated_at", "mention_format", "install_overrides")
-PROFILE_FIELDS = ("id", "display_name", "avatar_url", "created_at")
+PROFILE_FIELDS = ("id", "display_name", "avatar_url")
 ELEMENT_FIELDS = ("id", "practice_id", "position", "name", "description", "require_options", "reject_options")
 OPTION_FIELDS = ("id", "element_id", "position", "name", "description", "tool_id")
 TOOL_FIELDS = ("id", "apm_id", "repo_url", "name", "description", "slug", "website_url", "install_command",
@@ -35,10 +37,53 @@ JSON_FIELDS = {"require_options", "reject_options", "install_overrides", "instal
 def db_connect() -> sqlite3.Connection:
     # URI mode=ro and query_only provide defense in depth if future routes
     # accidentally attempt a mutation.
-    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=5)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA query_only=ON")
-    return conn
+    source = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=5)
+    source.row_factory = sqlite3.Row
+    has_rows = source.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_rows'").fetchone()
+    if not has_rows:
+        source.execute("PRAGMA query_only=ON")
+        return source
+
+    # Migration snapshot format stores whole source records as JSON. Materialize
+    # only tables used by the public projection in a private in-memory database.
+    allowed_tables = {"practices", "profiles", "elements", "options", "tools",
+                      "practice_tool_setups", "practice_tool_mentions"}
+    memory = sqlite3.connect(":memory:")
+    memory.row_factory = sqlite3.Row
+    for table in allowed_tables:
+        records = source.execute(
+            "SELECT row_json FROM source_rows WHERE source_table=? ORDER BY ordinal", (table,)
+        ).fetchall()
+        objects = []
+        columns = set()
+        for record in records:
+            value = json.loads(record["row_json"])
+            if isinstance(value, dict):
+                objects.append(value)
+                columns.update(value.keys())
+        if not columns:
+            continue
+        names = sorted(columns)
+        quoted = ",".join('"' + name.replace('"', '""') + '"' for name in names)
+        memory.execute(f'CREATE TABLE "{table}" ({quoted})')
+        marks = ",".join("?" for _ in names)
+        sql = f'INSERT INTO "{table}" ({quoted}) VALUES ({marks})'
+        memory.executemany(sql, [tuple(
+            json.dumps(obj.get(name), separators=(",", ":")) if isinstance(obj.get(name), (list, dict))
+            else obj.get(name) for name in names
+        ) for obj in objects])
+    source.close()
+    memory.execute("PRAGMA query_only=ON")
+    return memory
+
+
+@contextmanager
+def database():
+    conn = db_connect()
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 def table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
@@ -83,7 +128,7 @@ def practice_detail(conn, practice_id):
     cols = table_columns(conn, "practices")
     if "id" not in cols:
         return None
-    row = conn.execute("SELECT * FROM practices WHERE id=? LIMIT 1", (practice_id,)).fetchone()
+    row = conn.execute("SELECT * FROM practices WHERE id=? AND published_at IS NOT NULL AND datetime(published_at)<=CURRENT_TIMESTAMP LIMIT 1", (practice_id,)).fetchone()
     practice = row_dict(row, PRACTICE_FIELDS)
     if practice is None:
         return None
@@ -182,14 +227,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.command not in ("GET", "HEAD"):
             self.reject_write(); return
         try:
-            with db_connect() as conn:
+            with database() as conn:
                 if path == "/api/practices":
                     page = self.parse_int(query, "page", 1, 1, 1000000)
                     limit = self.parse_int(query, "limit", 10, 1, 100)
                     cols = table_columns(conn, "practices")
                     if "last_significant_at" not in cols:
                         self.send_json(500, {"error": "Public data is unavailable."}); return
-                    rows = conn.execute("SELECT id FROM practices ORDER BY last_significant_at DESC, published_at DESC, id DESC LIMIT ? OFFSET ?", (limit + 1, (page - 1) * limit)).fetchall()
+                    rows = conn.execute("SELECT id FROM practices WHERE published_at IS NOT NULL AND datetime(published_at)<=CURRENT_TIMESTAMP ORDER BY last_significant_at DESC, published_at DESC, id DESC LIMIT ? OFFSET ?", (limit + 1, (page - 1) * limit)).fetchall()
                     practices = [practice_detail(conn, row["id"]) for row in rows[:limit]]
                     self.send_json(200, {"items": practices, "has_more": len(rows) > limit})
                     return
@@ -241,9 +286,6 @@ class Handler(BaseHTTPRequestHandler):
             candidate.relative_to(DIST_DIR)
         except ValueError:
             self.send_error(404); return
-        # SPA navigation only for extensionless routes. Missing assets stay 404.
-        if not candidate.is_file() and "." not in Path(relative).name:
-            candidate = DIST_DIR / "index.html"
         if not candidate.is_file():
             self.send_error(404); return
         content_type = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
