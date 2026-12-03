@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Build the committed tree without local dotenv files; upload only runtime files.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+host=open-practices.exe.xyz
+revision=$(git rev-parse HEAD)
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+git archive "$revision" | tar -x -C "$stage"
+cd "$stage"
+npm ci --no-audit --no-fund
+npm test
+npm run build -- --base=/
+python3 -m unittest discover -s server -p 'test_*.py'
+python3 -m unittest discover -s tests/server -p 'test_*.py'
+find server -name __pycache__ -type d -prune -exec rm -r {} +
+dest="/opt/open-practices/releases/$revision"
+ssh "$host" "sudo mkdir -p '$dest'"
+tar -cf - dist server scripts/deploy | ssh "$host" "sudo tar -xf - -C '$dest' && sudo '$dest/scripts/deploy/install' '$dest'"

@@ -31,3 +31,8 @@ apm_modules/
 .agents/
 .claude/
 .github/copilot/
+
+# Local database and Python runtime artifacts
+__pycache__/
+*.sqlite
+*.sqlite-*

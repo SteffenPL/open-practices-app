@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Run as root on the dedicated VM. Input is an unpacked, trusted release.
+set -euo pipefail
+release=$(realpath "${1:?usage: install /opt/open-practices/releases/RELEASE}")
+case "$release" in /opt/open-practices/releases/*) ;; *) exit 2 ;; esac
+test -s "$release/dist/index.html"
+test -s "$release/server/server.py"
+test -s /var/lib/open-practices/app.sqlite
+id -u open-practices >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin open-practices
+chown -R root:root "$release"
+chmod -R u=rwX,go=rX "$release"
+chown root:open-practices /var/lib/open-practices /var/lib/open-practices/app.sqlite
+chmod 0750 /var/lib/open-practices
+chmod 0640 /var/lib/open-practices/app.sqlite
+install -d -m 0700 /etc/open-practices
+install -m 0644 "$release/scripts/deploy/open-practices.service" /etc/systemd/system/
+install -m 0644 "$release/scripts/deploy/nginx.conf" /etc/nginx/conf.d/open-practices.conf
+nginx -t
+cd /opt/open-practices
+previous=$(readlink -f current || :)
+ln -sfn "$release" .current-next
+mv -Tf .current-next current
+systemctl daemon-reload
+systemctl enable open-practices nginx
+systemctl restart open-practices
+if ! curl -fsS --retry 5 --retry-all-errors http://127.0.0.1:3109/api/practices >/dev/null; then
+  if [[ -d "$previous/dist" && "$previous" != "$release" ]]; then
+    ln -sfn "$previous" .current-next
+    mv -Tf .current-next current
+    systemctl restart open-practices
+  fi
+  exit 1
+fi
+systemctl reload-or-restart nginx

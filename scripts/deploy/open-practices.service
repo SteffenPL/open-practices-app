@@ -1,0 +1,22 @@
+[Unit]
+Description=Open Practices public reader
+After=network.target
+[Service]
+User=open-practices
+WorkingDirectory=/opt/open-practices/current
+Environment=HOST=127.0.0.1
+Environment=PORT=3109
+Environment=SQLITE_DB_PATH=/var/lib/open-practices/app.sqlite
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-/etc/open-practices/google.env
+ExecStart=/usr/bin/python3 -m server.server
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadOnlyPaths=/var/lib/open-practices
+PrivateTmp=yes
+ProtectHome=yes
+PrivateDevices=yes
+UMask=0077
+[Install]
+WantedBy=multi-user.target

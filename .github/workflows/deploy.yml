@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/deploy.yml
-      - scripts/share-vm/redirect.html
+      - scripts/pages/redirect.html
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: mkdir redirect && cp scripts/share-vm/redirect.html redirect/index.html
+      - run: mkdir redirect && cp scripts/pages/redirect.html redirect/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: redirect

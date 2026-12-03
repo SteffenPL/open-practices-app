@@ -1,4 +1,15 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Open Practices</title>
-<script>location.replace('https://steffenpl-share.exe.xyz/open-practices/' + location.search + location.hash)</script>
-</head><body><a href="https://steffenpl-share.exe.xyz/open-practices/">Open Practices has moved. Continue to the new site.</a></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>Open Practices has moved</title>
+  <script>
+    const base = 'https://open-practices.exe.xyz/'
+    const route = location.hash.split('?')[0]
+    const publicRoute = /^#\/(?:practice\/[\da-f-]{36}|tools(?:\/[\da-f-]{36})?)?$/i
+    location.replace(base + (publicRoute.test(route) ? route : ''))
+  </script>
+</head>
+<body><a href="https://open-practices.exe.xyz/">Continue to Open Practices</a></body>
+</html>
