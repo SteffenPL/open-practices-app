@@ -1,35 +1,27 @@
 import { LegacyPracticeNotes } from '../components/LegacyPracticeNotes'
 import { PracticeText } from '../components/PracticeText'
 import { InstallList } from '../components/MentionSetup'
-import { listPracticeMentions, type PracticeMention } from '../lib/mentionService'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { useAuth } from '../auth/useAuth'
-import {
-  deletePractice,
-  getPractice,
-  imageUrl,
-  isSignificantUpdate,
-} from '../lib/practiceService'
-import { getElements, type PracticeToolLink } from '../lib/elementService'
+import { getPublicPractice, isSignificantPublicUpdate, practiceTools, publicImageUrl, type PublicPractice } from '../lib/publicApi'
+import type { PracticeMention } from '../lib/mentionService'
+import type { Element } from '../lib/types'
 import { formatDate } from '../lib/markdown'
-import { sourceDisplayUrl } from '../lib/importService'
-import type { Practice } from '../lib/types'
-import { CommentsSection } from '../components/CommentsSection'
-import { SyncButton } from '../components/SyncButton'
 import { splitGuidedPracticeBody } from './guidedPracticeContent'
+
+function sourceDisplayUrl(rawUrl: string): string {
+  const match = rawUrl.match(/^https?:\/\/raw\.githubusercontent\.com\/([\w.-]+)\/([\w.-]+)\/[^/]+\/.*$/)
+  return match ? `https://github.com/${match[1]}/${match[2]}` : rawUrl
+}
 
 export function PracticePage() {
   const { id } = useParams<{ id: string }>()
-  const { session } = useAuth()
-  const navigate = useNavigate()
-  const [practice, setPractice] = useState<Practice | null>(null)
-  const [elements, setElements] = useState<Awaited<ReturnType<typeof getElements>>>([])
+  const [practice, setPractice] = useState<PublicPractice | null>(null)
+  const [elements, setElements] = useState<Element[]>([])
   const [mentions, setMentions] = useState<PracticeMention[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [confirmingDelete, setConfirmingDelete] = useState(false)
 
   useEffect(() => {
     if (!id) return
@@ -38,16 +30,12 @@ export function PracticePage() {
     setElements([])
     setMentions([])
     setError(null)
-    getPractice(id)
-      .then(async post => {
-        const [legacy, linked] = post ? await Promise.all([
-          getElements(id), post.mention_format ? listPracticeMentions(id) : [],
-        ]) : [[], []]
+    getPublicPractice(id)
+      .then(post => {
         if (active) {
           setPractice(post)
-          setElements(legacy)
-          setMentions(linked)
-          if (!post) setError('Practice not found.')
+          setElements(post.elements ?? [])
+          setMentions(post.mentions ?? [])
         }
       })
       .catch(error => {
@@ -76,15 +64,9 @@ export function PracticePage() {
     )
   }
 
-  const legacyTools: PracticeToolLink[] = elements.flatMap(element => element.options.flatMap(option => option.tool ? [option.tool] : []))
-  const isAuthor = session?.user?.id === practice.author_id
-  const image = imageUrl(practice.image_path)
+  const legacyTools = practiceTools(practice)
+  const image = publicImageUrl(practice)
   const bodyParts = splitGuidedPracticeBody(practice.body)
-
-  const onDelete = async () => {
-    await deletePractice(practice)
-    navigate('/')
-  }
 
   return (
     <main className="page">
@@ -111,42 +93,18 @@ export function PracticePage() {
           <span>
             {practice.author?.display_name || 'Unknown'} · published{' '}
             {formatDate(practice.published_at)}
-            {isSignificantUpdate(practice) &&
+            {isSignificantPublicUpdate(practice) &&
               ` · updated ${formatDate(practice.last_significant_at)}`}
             {practice.source_url && (
               <>
                 {' '}· imported from{' '}
-                <a href={sourceDisplayUrl(practice.source_url)} target="_blank" rel="noreferrer">
+                  <a href={sourceDisplayUrl(practice.source_url)} target="_blank" rel="noreferrer">
                   {sourceDisplayUrl(practice.source_url).replace(/^https?:\/\//, '')}
                 </a>
               </>
             )}
           </span>
         </p>
-        <CommentsSection
-          practiceId={practice.id}
-          practiceAuthorId={practice.author_id}
-        />
-        {isAuthor && (
-          <div className="author-controls">
-            <Link to={`/edit/${practice.id}`}>Edit</Link>
-            {practice.source_url && <SyncButton practice={practice} />}
-            {confirmingDelete ? (
-              <>
-                <button className="danger" onClick={() => void onDelete()}>
-                  Really delete
-                </button>
-                <button onClick={() => setConfirmingDelete(false)}>
-                  Cancel
-                </button>
-              </>
-            ) : (
-              <button className="danger" onClick={() => setConfirmingDelete(true)}>
-                Delete
-              </button>
-            )}
-          </div>
-        )}
       </article>
     </main>
   )

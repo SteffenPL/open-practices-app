@@ -3,9 +3,8 @@ import { ToolMentionLink } from '../components/ToolMentionLink'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDate, teaser } from '../lib/markdown'
-import { imageUrl, isSignificantUpdate } from '../lib/practiceService'
+import { isSignificantPublicUpdate, publicImageUrl, type PublicPractice } from '../lib/publicApi'
 import type { PracticeToolLink } from '../lib/elementService'
-import type { Practice } from '../lib/types'
 import { InstallList } from '../components/MentionSetup'
 import { PracticeText } from '../components/PracticeText'
 import type { PracticeMention } from '../lib/mentionService'
@@ -13,7 +12,7 @@ import { splitGuidedPracticeBody } from './guidedPracticeContent'
 import './timeline.css'
 
 type Props = {
-  practices: Practice[]
+  practices: PublicPractice[]
   tools: Record<string, PracticeToolLink[]>
   mentions: Record<string, PracticeMention[]>
   onSearchChange: (value: string) => void
@@ -26,12 +25,12 @@ type Props = {
 }
 
 function PracticePost({ practice, tools, mentions }: {
-  practice: Practice
+  practice: PublicPractice
   tools: PracticeToolLink[]
   mentions: PracticeMention[]
 }) {
-  const image = imageUrl(practice.image_path)
-  const date = isSignificantUpdate(practice) ? practice.last_significant_at : practice.published_at
+  const image = publicImageUrl(practice)
+  const date = isSignificantPublicUpdate(practice) ? practice.last_significant_at : practice.published_at
   const authorName = practice.author?.display_name || 'Open Practices'
   const bodyParts = splitGuidedPracticeBody(practice.body)
 
@@ -63,7 +62,7 @@ function PracticePost({ practice, tools, mentions }: {
 export function TimelineFeed({ practices, tools, mentions, searchQuery, onSearchChange, loading, loadingMore, error, onLoadMore, hasMore }: Props) {
   const [selectedTopic, setSelectedTopic] = useState('all')
 
-  const toolsFor = (practice: Practice) => tools[practice.id] ?? []
+  const toolsFor = (practice: PublicPractice) => tools[practice.id] ?? []
   const topics = useMemo(() => [...new Map(Object.values(tools).flat().map(tool => [tool.id, tool])).values()], [tools])
   const query = searchQuery.trim().toLowerCase()
   const visibleItems = practices.filter((practice) => {
@@ -81,16 +80,12 @@ export function TimelineFeed({ practices, tools, mentions, searchQuery, onSearch
           <h1>Practices</h1>
           <input type="search" className="feed-search" aria-label="Search practices, authors, and tools" placeholder="Search the feed" value={searchQuery} onChange={e => onSearchChange(e.target.value)} />
         </div>
-        <nav className="practice-compose-nav" aria-label="Create">
-          <Link to="/tools/new">New tool</Link>
-          <Link className="practice-compose-primary" to="/new">New practice</Link>
-        </nav>
       </header>
       <div className="timeline-layout">
         <section className="timeline-feed" aria-label="Practices">
           {loading && practices.length === 0 && <p className="timeline-state">Loading practices…</p>}
           {error && <p className="timeline-error" role="alert">{error}</p>}
-          {!loading && !error && practices.length === 0 && <div className="timeline-empty"><h2>Nothing here yet</h2><p>Be the first to share a practice.</p><Link to="/new">Share a practice</Link></div>}
+          {!loading && !error && practices.length === 0 && <div className="timeline-empty"><h2>Nothing here yet</h2><p>No practices have been published yet.</p></div>}
           {!loading && practices.length > 0 && visibleItems.map((practice) => <PracticePost key={practice.id} practice={practice} tools={toolsFor(practice)} mentions={mentions[practice.id] ?? []} />)}
           {!loading && practices.length > 0 && visibleItems.length === 0 && <p className="timeline-state">No matching practices. Try another search or topic.</p>}
           {hasMore && <button className="timeline-load-more" onClick={onLoadMore} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more practices'}</button>}

@@ -1,18 +1,10 @@
 import { installOSLabels, useInstallOS, type InstallOS } from './lib/installCommands'
 import { useState } from 'react'
 import { HashRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
-import { isSupabaseConfigured } from './lib/supabase'
-import { AuthProvider } from './auth/AuthContext'
-import { SetupNotice } from './components/SetupNotice'
-import { IntroductionPage } from './pages/IntroductionPage'
-import { MySkillsPage } from './pages/MySkillsPage'
-import { AgentsPage } from './pages/AgentsPage'
 import { Header } from './components/Header'
 import { TimelinePage } from './pages/TimelinePage'
 import { PracticePage } from './pages/PracticePage'
-import { CatalogPage, NewToolPage, ToolPage } from './pages/ToolCatalog'
-import { ProfilePage } from './pages/ProfilePage'
-import { MentionPracticeEditor } from './pages/MentionPracticeEditor'
+import { PublicToolsPage, PublicToolPage } from './pages/PublicToolsPage'
 
 function Shell() {
   const [os, setOS] = useInstallOS()
@@ -47,16 +39,8 @@ function Shell() {
       <Routes>
         <Route path="/" element={<TimelinePage searchQuery={searchQuery} onSearchChange={changeSearchQuery} />} />
         <Route path="/practice/:id" element={<PracticePage />} />
-        <Route path="/new" element={<MentionPracticeEditor />} />
-        <Route path="/edit/:id" element={<MentionPracticeEditor />} />
-        <Route path="/tools" element={<CatalogPage />} />
-        <Route path="/tools/new" element={<NewToolPage />} />
-        <Route path="/tools/:id" element={<ToolPage />} />
-        <Route path="/my-skills" element={<Navigate replace to={{ pathname: "/my-setups", search: searchParams.toString() }} />} />
-        <Route path="/my-setups" element={<MySkillsPage />} />
-        <Route path="/intro" element={<IntroductionPage />} />
-        <Route path="/agents" element={<AgentsPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/tools" element={<PublicToolsPage />} />
+        <Route path="/tools/:id" element={<PublicToolPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <footer className="install-preference">
@@ -69,13 +53,5 @@ function Shell() {
 }
 
 export default function App() {
-  if (!isSupabaseConfigured) return <SetupNotice />
-
-  return (
-    <AuthProvider>
-      <HashRouter>
-        <Shell />
-      </HashRouter>
-    </AuthProvider>
-  )
+  return <HashRouter><Shell /></HashRouter>
 }
