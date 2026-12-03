@@ -11,10 +11,9 @@ import os
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST_DIR = Path(os.environ.get("APP_DIST_DIR", ROOT / "dist")).resolve()
@@ -36,46 +35,11 @@ JSON_FIELDS = {"require_options", "reject_options", "install_overrides", "instal
 
 def db_connect() -> sqlite3.Connection:
     # URI mode=ro and query_only provide defense in depth if future routes
-    # accidentally attempt a mutation.
-    source = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=5)
-    source.row_factory = sqlite3.Row
-    has_rows = source.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_rows'").fetchone()
-    if not has_rows:
-        source.execute("PRAGMA query_only=ON")
-        return source
-
-    # Migration snapshot format stores whole source records as JSON. Materialize
-    # only tables used by the public projection in a private in-memory database.
-    allowed_tables = {"practices", "profiles", "elements", "options", "tools",
-                      "practice_tool_setups", "practice_tool_mentions"}
-    memory = sqlite3.connect(":memory:")
-    memory.row_factory = sqlite3.Row
-    for table in allowed_tables:
-        records = source.execute(
-            "SELECT row_json FROM source_rows WHERE source_table=? ORDER BY ordinal", (table,)
-        ).fetchall()
-        objects = []
-        columns = set()
-        for record in records:
-            value = json.loads(record["row_json"])
-            if isinstance(value, dict):
-                objects.append(value)
-                columns.update(value.keys())
-        if not columns:
-            continue
-        names = sorted(columns)
-        quoted = ",".join('"' + name.replace('"', '""') + '"' for name in names)
-        memory.execute(f'CREATE TABLE "{table}" ({quoted})')
-        marks = ",".join("?" for _ in names)
-        sql = f'INSERT INTO "{table}" ({quoted}) VALUES ({marks})'
-        memory.executemany(sql, [tuple(
-            json.dumps(obj.get(name), separators=(",", ":")) if isinstance(obj.get(name), (list, dict))
-            else obj.get(name) for name in names
-        ) for obj in objects])
-    source.close()
-    memory.execute("PRAGMA query_only=ON")
-    return memory
-
+    # accidentally attempt a mutation. Raw migration snapshots are not served.
+    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=5)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA query_only=ON")
+    return conn
 
 @contextmanager
 def database():
@@ -133,6 +97,13 @@ def practice_detail(conn, practice_id):
     if practice is None:
         return None
     practice["author"] = select_by_id(conn, "profiles", practice.get("author_id"), PROFILE_FIELDS)
+    image_path = practice.get("image_path")
+    if isinstance(image_path, str) and image_path.startswith(("https://", "http://")):
+        practice["image_url"] = image_path
+    elif image_path and os.environ.get("PUBLIC_IMAGE_BASE_URL"):
+        practice["image_url"] = os.environ["PUBLIC_IMAGE_BASE_URL"].rstrip("/") + "/" + quote(image_path, safe="/")
+    else:
+        practice["image_url"] = None
     elements = []
     if "practice_id" in table_columns(conn, "elements"):
         rows = conn.execute("SELECT * FROM elements WHERE practice_id=? ORDER BY position,id", (practice_id,)).fetchall()
