@@ -24,6 +24,9 @@ const token = env.SUPABASE_ACCESS_TOKEN
 const appUrl = env.VITE_SUPABASE_URL
 if (!token || !appUrl) throw new Error('.env.local must define SUPABASE_ACCESS_TOKEN and VITE_SUPABASE_URL')
 const projectRef = new URL(appUrl).hostname.split('.')[0]
+if (new URL(appUrl).hostname !== 'fpivzqmhksvaywxlektw.supabase.co') {
+  throw new Error('Expected the Supabase project used by the legacy Open Practices deployment')
+}
 const dbRef = env.SUPABASE_DB_URL ? new URL(env.SUPABASE_DB_URL).hostname.match(/^db\.([^.]+)\./)?.[1] : null
 if (dbRef && dbRef !== projectRef) console.warn('Database URL project differs from app URL; exporting the app URL project.')
 async function sql(query) {
@@ -48,7 +51,12 @@ const expressions = selected.map(({ table_schema: schema, table_name: name }) =>
       : 'to_jsonb(t)'
   return `'${schema}.${name}',coalesce((select jsonb_agg(${value}) from ${schema}.${name} t),'[]'::jsonb)`
 })
-const result = await sql(`select jsonb_build_object(${expressions.join(',')}) as snapshot`)
+const countExpressions = selected.map(({ table_schema, table_name }) => {
+  const name = table_schema + '.' + table_name
+  return `'${name}',(select count(*) from ${name})`
+})
+const result = await sql(`select jsonb_build_object(${expressions.join(',')}) as snapshot,
+  jsonb_build_object(${countExpressions.join(',')}) as counts`)
 const tables = result?.[0]?.snapshot
 if (!tables || typeof tables !== 'object') throw new Error('Single-query snapshot returned an unexpected result')
 const capturedAt = new Date().toISOString()
@@ -57,17 +65,8 @@ const googleIdentities = (tables['auth.identities'] ?? [])
   .map((i) => ({ subject: i.provider_id, owner_id: i.user_id }))
 const storageObjects = (tables['storage.objects'] ?? []).map((r) => ({ bucket_id: r.bucket_id, name: r.name, owner: r.owner ?? null, created_at: r.created_at ?? null, updated_at: r.updated_at ?? null, metadata: r.metadata ?? null }))
 const rowCounts = Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.length]))
-// Guard against exporting an empty/wrong project or a partial source result.
-// Lower counts require an explicit review before any fresh export is accepted.
-const auditedMinimums = {
-  'auth.users': 2, 'auth.identities': 2, 'public.profiles': 2,
-  'public.practices': 4, 'public.elements': 3, 'public.options': 4,
-  'public.tools': 57, 'public.tool_revisions': 114,
-  'public.practice_tool_setups': 1, 'public.practice_tool_mentions': 1,
-  'public.my_skills_configs': 1, 'public.my_skills_setups': 1,
-}
-for (const [name, min] of Object.entries(auditedMinimums)) {
-  if ((rowCounts[name] ?? 0) < min) throw new Error(`Source count for ${name} is below the audited minimum; refusing export`)
+for (const [name, count] of Object.entries(result[0].counts)) {
+  if (rowCounts[name] !== count) throw new Error(`Incomplete source export for ${name}`)
 }
 const bucketCounts = Object.fromEntries((tables['storage.buckets'] ?? []).map((b) => [b.id, storageObjects.filter((o) => o.bucket_id === b.id).length]))
 const tableColumns = Object.fromEntries(selected.map((table) => [`${table.table_schema}.${table.table_name}`, table.columns]))
@@ -77,7 +76,7 @@ const jsonPath = path.join(backupDir, `supabase-source-${stamp}.json`)
 const sqlitePath = path.join(backupDir, `supabase-source-${stamp}.sqlite`)
 const appPath = process.env.MIGRATION_APP_DB_PATH || path.join(backupDir, 'app.sqlite')
 if ([jsonPath, sqlitePath, appPath].some(existsSync)) throw new Error('Output artifact already exists; refusing to overwrite it')
-writeFileSync(jsonPath, JSON.stringify(snapshot, null, 2), { mode: 0o600 })
+writeFileSync(jsonPath, JSON.stringify(snapshot, null, 2), { mode: 0o600, flag: 'wx' })
 const materialized = spawnSync('python3', [path.join(path.dirname(fileURLToPath(import.meta.url)), 'materialize.py'), jsonPath, sqlitePath, appPath], { encoding: 'utf8' })
 if (materialized.status !== 0) throw new Error('SQLite materialization failed')
 console.log(`Consistent read-only snapshot complete: ${Object.keys(tables).length} tables at ${backupDir}`)

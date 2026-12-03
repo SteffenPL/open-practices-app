@@ -6,6 +6,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
+os.umask(0o077)
 snapshot_path, archive_path, runtime_path = map(Path, sys.argv[1:4])
 snapshot = json.loads(snapshot_path.read_text(encoding="utf8"))
 
@@ -22,8 +23,8 @@ def finish(db: sqlite3.Connection, temp: Path, target: Path):
     db.commit()
     db.close()
     os.chmod(temp, 0o600)
-    os.replace(temp, target)
-    os.chmod(target, 0o600)
+    os.link(temp, target)  # Atomic publication fails if another export created target.
+    temp.unlink()
 
 
 temp, archive = connection_for_atomic(archive_path)

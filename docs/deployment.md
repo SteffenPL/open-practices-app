@@ -8,6 +8,18 @@ On a checkout with SSH access to the VM, Node 24, and Python 3.12, run `scripts/
 
 For a fresh Ubuntu VM, install nginx and sqlite3, import the database first, deploy, and check the feed locally. Then run `ssh exe.dev share port open-practices 3108` and `ssh exe.dev share set-public open-practices`. Verify HTTPS from outside the VM with no cookies or credentials.
 
+## Import the legacy project
+
+Follow the [source export instructions](../scripts/migration/README.md) on the operator machine. The export uses the project configured on the old production website. The separate database URL in the operator environment belongs to another project.
+
+For first deployment only, transfer the verified runtime database over SSH:
+
+```sh
+ssh open-practices.exe.xyz 'sudo install -d -m 0700 /var/lib/open-practices && sudo install -m 0600 /dev/stdin /var/lib/open-practices/app.sqlite' < ~/open-practices-migration/app.sqlite
+```
+
+Run the release installer to set the service group and read permissions. For an existing deployment, follow the backup and restore procedure below. Keep raw archives on private operator storage. On the operator machine, use `python3 scripts/deploy/verify-public.py <source-snapshot.json>` to check production against the export.
+
 ## Back up and restore
 
 Run on the VM:
