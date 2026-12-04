@@ -1,7 +1,7 @@
-"""Read-only HTTP server for the static Open Practices application.
+"""HTTP server for public Open Practices reads and verified owner updates.
 
-Only explicitly projected public records are returned. SQLite is opened in
-read-only mode and writes are rejected at the HTTP boundary.
+Public data is explicitly projected from SQLite. Owner writes require a signed
+session and same-origin JSON marker, then commit atomically.
 """
 from __future__ import annotations
 
@@ -10,12 +10,14 @@ import mimetypes
 import os
 import re
 import sqlite3
+import uuid
+from datetime import datetime, timezone
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from server.google_login import handle_google, sign_out
+from server.google_login import handle_google, session_owner, sign_out
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST_DIR = Path(os.environ.get("APP_DIST_DIR", ROOT / "dist")).resolve()
@@ -50,6 +52,26 @@ def database():
         yield conn
     finally:
         conn.close()
+
+
+@contextmanager
+def writable_database():
+    conn = sqlite3.connect(DB_PATH, timeout=5)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def reject_json_constant(value):
+    raise ValueError(f"Invalid JSON constant: {value}")
 
 
 def as_json_bool(value):
@@ -158,6 +180,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/auth/logout":
             sign_out(self)
+            return
+        parsed = urlsplit(self.path)
+        path = unquote(parsed.path)
+        if path.startswith("/api/"):
+            self.handle_api(path, parse_qs(parsed.query, keep_blank_values=True))
         else:
             self.reject_write()
 
@@ -189,6 +216,12 @@ class Handler(BaseHTTPRequestHandler):
         self.serve_static(path, head)
 
     def handle_api(self, path, query):
+        if self.command == "POST":
+            if path in {"/api/profile", "/api/practices", "/api/tools"}:
+                self.handle_owner_write(path)
+            else:
+                self.reject_write()
+            return
         if self.command not in ("GET", "HEAD"):
             self.reject_write(); return
         try:
@@ -223,6 +256,130 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": "Invalid pagination parameters."})
         except sqlite3.Error:
             self.send_json(503, {"error": "Public data is temporarily unavailable."})
+
+
+    def handle_owner_write(self, path):
+        owner = session_owner(self)
+        if not owner:
+            self.send_json(401, {"error": "Sign in to make this change."})
+            return
+        if self.headers.get("X-Open-Practices") != "1":
+            self.send_json(403, {"error": "A same-origin request marker is required."})
+            return
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            self.send_json(415, {"error": "Send a JSON request body."})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self.send_json(400, {"error": "Invalid request length."})
+            return
+        if length < 1:
+            self.send_json(400, {"error": "A JSON request body is required."})
+            return
+        if length > 65536:
+            self.send_json(413, {"error": "Request body is too large."})
+            return
+        try:
+            payload = json.loads(self.rfile.read(length), parse_constant=reject_json_constant)
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+            self.send_json(400, {"error": "Invalid JSON request body."})
+            return
+        if not isinstance(payload, dict):
+            self.send_json(400, {"error": "The request body must be an object."})
+            return
+        try:
+            with writable_database() as conn:
+                if conn.execute("SELECT 1 FROM profiles WHERE id=?", (owner,)).fetchone() is None:
+                    raise PermissionError
+                if path == "/api/profile":
+                    result = (200, self.create_or_update_profile(conn, owner, payload))
+                elif path == "/api/practices":
+                    result = (201, self.create_practice(conn, owner, payload))
+                else:
+                    result = (201, self.create_tool(conn, owner, payload))
+            self.send_json(*result)
+        except PermissionError:
+            self.send_json(401, {"error": "The signed-in owner is not recognized."})
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except sqlite3.IntegrityError:
+            self.send_json(409, {"error": "This change conflicts with existing data."})
+        except sqlite3.Error:
+            self.send_json(503, {"error": "The change could not be saved."})
+
+    def create_or_update_profile(self, conn, owner, payload):
+        if set(payload) != {"displayName"}:
+            raise ValueError("Provide only displayName.")
+        display_name = payload["displayName"]
+        if not isinstance(display_name, str):
+            raise ValueError("displayName must be text.")
+        display_name = display_name.strip()
+        if not 1 <= len(display_name) <= 80:
+            raise ValueError("displayName must contain 1 to 80 characters.")
+        cursor = conn.execute("UPDATE profiles SET display_name=? WHERE id=?", (display_name, owner))
+        if cursor.rowcount != 1:
+            raise ValueError("The signed-in owner profile was not found.")
+        return {"displayName": display_name}
+
+    def create_practice(self, conn, owner, payload):
+        if set(payload) != {"title", "body"}:
+            raise ValueError("Provide only title and body.")
+        title, body = payload["title"], payload["body"]
+        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 160:
+            raise ValueError("title must contain 1 to 160 characters.")
+        if not isinstance(body, str) or len(body) > 50000:
+            raise ValueError("body must be text up to 50000 characters.")
+        title = title.strip()
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        practice_id = str(uuid.uuid4())
+        conn.execute(
+            "INSERT INTO practices (id,author_id,title,body,image_path,source_url,published_at,last_significant_at,updated_at,mention_format,install_overrides) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (practice_id, owner, title, body, None, None, now, now, now, 0, "{}"),
+        )
+        return {"id": practice_id}
+
+    def create_tool(self, conn, owner, payload):
+        if set(payload) != {"name", "description", "url"}:
+            raise ValueError("Provide only name, description, and url.")
+        name, description, url = payload["name"], payload["description"], payload["url"]
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120:
+            raise ValueError("name must contain 1 to 120 characters.")
+        if not isinstance(description, str) or len(description) > 12000:
+            raise ValueError("description must be text up to 12000 characters.")
+        if not isinstance(url, str) or len(url) > 2048 or any(ch.isspace() or ord(ch) < 32 for ch in url):
+            raise ValueError("url must be a valid HTTP or HTTPS URL.")
+        parsed = urlsplit(url)
+        try:
+            has_host = bool(parsed.hostname)
+            _ = parsed.port
+        except ValueError:
+            has_host = False
+        if parsed.scheme.lower() not in {"http", "https"} or not has_host or parsed.username or parsed.password:
+            raise ValueError("url must be a valid HTTP or HTTPS URL.")
+        tool_id = str(uuid.uuid4())
+        slug_part = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-") or "tool"
+        slug = f"{slug_part[:140]}-{tool_id[:8]}"
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        fields = {
+            "id": tool_id, "apm_id": None, "repo_url": None, "name": name.strip(),
+            "description": description.strip() or None, "created_at": now, "slug": slug,
+            "website_url": url, "install_command": None, "updated_at": now,
+            "merged_into": None, "urls": [url], "name_aliases": [], "commands": [],
+            "install_commands": {},
+        }
+        columns = ",".join(f'"{key}"' for key in fields)
+        placeholders = ",".join("?" for _ in fields)
+        conn.execute(f"INSERT INTO tools ({columns}) VALUES ({placeholders})", tuple(
+            json.dumps(value, separators=(",", ":")) if isinstance(value, (list, dict)) else value
+            for value in fields.values()
+        ))
+        revision_id = str(uuid.uuid4())
+        conn.execute(
+            "INSERT INTO tool_revisions (id,tool_id,editor_id,action,before,after,created_at) VALUES (?,?,?,?,?,?,?)",
+            (revision_id, tool_id, owner, "create", None, json.dumps(fields, separators=(",", ":")), now),
+        )
+        return {"id": tool_id}
 
     @staticmethod
     def parse_int(query, name, default, minimum, maximum):

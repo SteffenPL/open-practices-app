@@ -26,13 +26,14 @@ class ReadOnlyServerTests(unittest.TestCase):
           CREATE TABLE practices(id TEXT PRIMARY KEY, author_id TEXT, title TEXT, body TEXT, image_path TEXT, source_url TEXT, published_at TEXT, last_significant_at TEXT, updated_at TEXT, mention_format INTEGER, install_overrides TEXT, private_note TEXT);
           CREATE TABLE elements(id TEXT PRIMARY KEY, practice_id TEXT, position INTEGER, name TEXT, description TEXT, require_options TEXT, reject_options TEXT);
           CREATE TABLE options(id TEXT PRIMARY KEY, element_id TEXT, position INTEGER, name TEXT, description TEXT, tool_id TEXT);
-          CREATE TABLE tools(id TEXT PRIMARY KEY, name TEXT, slug TEXT, install_command TEXT, merged_into TEXT, private_token TEXT);
+          CREATE TABLE tools(id TEXT PRIMARY KEY, apm_id TEXT, repo_url TEXT, name TEXT, description TEXT, created_at TEXT, slug TEXT, website_url TEXT, install_command TEXT, updated_at TEXT, merged_into TEXT, urls TEXT, name_aliases TEXT, commands TEXT, install_commands TEXT, private_token TEXT);
+          CREATE TABLE tool_revisions(id TEXT, tool_id TEXT, editor_id TEXT, action TEXT, before TEXT, after TEXT, created_at TEXT);
           CREATE TABLE practice_tool_setups(practice_id TEXT, tool_id TEXT, install_command TEXT, notes TEXT);
           CREATE TABLE practice_tool_mentions(practice_id TEXT, position INTEGER, tool_id TEXT, token TEXT);
           INSERT INTO profiles VALUES ('11111111-1111-1111-1111-111111111111','Reader',NULL,'2026-01-01','secret@example.com');
           INSERT INTO practices VALUES ('22222222-2222-2222-2222-222222222222','11111111-1111-1111-1111-111111111111','Public practice','body',NULL,NULL,'2026-01-01','2026-01-02','2026-01-02',1,'{}','private');
           INSERT INTO elements VALUES ('33333333-3333-3333-3333-333333333333','22222222-2222-2222-2222-222222222222',0,'Step',NULL,'[]','[]');
-          INSERT INTO tools VALUES ('44444444-4444-4444-4444-444444444444','Tool','tool','run tool',NULL,'hidden');
+          INSERT INTO tools VALUES ('44444444-4444-4444-4444-444444444444',NULL,NULL,'Tool',NULL,'2026-01-01','tool',NULL,'run tool','2026-01-01',NULL,'[]','[]','[]','{}','hidden');
           INSERT INTO options VALUES ('55555555-5555-5555-5555-555555555555','33333333-3333-3333-3333-333333333333',0,'Use tool',NULL,'44444444-4444-4444-4444-444444444444');
           INSERT INTO practice_tool_setups VALUES ('22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','run tool','setup notes');
           INSERT INTO practice_tool_mentions VALUES ('22222222-2222-2222-2222-222222222222',0,'44444444-4444-4444-4444-444444444444','#tool');
@@ -56,9 +57,27 @@ class ReadOnlyServerTests(unittest.TestCase):
         cls.temp_dir.cleanup()
         os.environ.pop("SQLITE_DB_PATH", None); os.environ.pop("APP_DIST_DIR", None)
 
+    def setUp(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("UPDATE profiles SET display_name='Reader' WHERE id='11111111-1111-1111-1111-111111111111'")
+            conn.execute("DELETE FROM practices WHERE id NOT IN ('22222222-2222-2222-2222-222222222222','66666666-6666-6666-6666-666666666666','77777777-7777-7777-7777-777777777777','88888888-8888-8888-8888-888888888888')")
+            conn.execute("DELETE FROM tool_revisions")
+            conn.execute("DELETE FROM tools WHERE id <> '44444444-4444-4444-4444-444444444444'")
+
     def get(self, path):
         with urllib.request.urlopen(self.base + path) as response:
             return response.status, response.headers, response.read()
+
+    def post_json(self, path, value, owner="11111111-1111-1111-1111-111111111111", marker=True):
+        from server import google_login
+        data = json.dumps(value).encode()
+        headers = {"Content-Type": "application/json"}
+        if marker:
+            headers["X-Open-Practices"] = "1"
+        if owner is not None:
+            headers["Cookie"] = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, owner, 60)
+        request = urllib.request.Request(self.base + path, data=data, headers=headers, method="POST")
+        return urllib.request.urlopen(request)
 
     def test_session_status_and_sign_out(self):
         from server import google_login
@@ -68,12 +87,12 @@ class ReadOnlyServerTests(unittest.TestCase):
             url = self.base + "/auth/session"
             _, headers, body = self.get("/auth/session")
             self.assertEqual(headers["Cache-Control"], "no-store")
-            self.assertEqual(json.loads(body), {"signedIn": False, "loginAvailable": True})
+            self.assertEqual(json.loads(body), {"signedIn": False, "loginAvailable": True, "displayName": None})
             token = google_login.sign(google_login.SESSION, "test-owner", 60)
             cookie = google_login.SESSION + "=" + token
             request = urllib.request.Request(url, headers={"Cookie": cookie})
             with urllib.request.urlopen(request) as response:
-                self.assertEqual(json.load(response), {"signedIn": True, "loginAvailable": True})
+                self.assertEqual(json.load(response), {"signedIn": True, "loginAvailable": True, "displayName": None})
             request = urllib.request.Request(self.base + "/auth/logout", method="POST")
             with self.assertRaises(urllib.error.HTTPError) as error:
                 urllib.request.urlopen(request)
@@ -125,10 +144,61 @@ class ReadOnlyServerTests(unittest.TestCase):
         request = urllib.request.Request(self.base + "/api/practices", data=b"{}", method="POST")
         with self.assertRaises(urllib.error.HTTPError) as err:
             urllib.request.urlopen(request)
-        self.assertEqual(err.exception.code, 405)
+        self.assertEqual(err.exception.code, 401)
         with self.assertRaises(urllib.error.HTTPError) as err:
             urllib.request.urlopen(self.base + "/rest/v1/practices")
         self.assertEqual(err.exception.code, 404)
+
+    def test_owner_writes_are_authenticated_and_scoped(self):
+        from server import google_login
+
+        request = urllib.request.Request(self.base + "/api/practices", data=b'{"title":"X","body":"Y"}', headers={"Content-Type": "application/json", "X-Open-Practices": "1"}, method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request)
+        self.assertEqual(error.exception.code, 401)
+
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.post_json("/api/practices", {"title": "Outsider", "body": "Body"}, owner="99999999-9999-9999-9999-999999999999")
+        self.assertEqual(error.exception.code, 401)
+
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.post_json("/api/practices", {"title": "Unsafe", "body": "Body", "author_id": "other"})
+        self.assertEqual(error.exception.code, 400)
+
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.post_json("/api/profile", {"displayName": "Reader New"}, marker=False)
+        self.assertEqual(error.exception.code, 403)
+
+        with self.post_json("/api/profile", {"displayName": "Reader New"}) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(json.load(response), {"displayName": "Reader New"})
+        with urllib.request.urlopen(urllib.request.Request(self.base + "/auth/session", headers={
+            "Cookie": google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "11111111-1111-1111-1111-111111111111", 60)
+        })) as response:
+            self.assertEqual(json.load(response)["displayName"], "Reader New")
+
+        with self.post_json("/api/practices", {"title": "Owner post", "body": "Body"}) as response:
+            self.assertEqual(response.status, 201)
+            practice_id = json.load(response)["id"]
+        with sqlite3.connect(self.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT author_id FROM practices WHERE id=?", (practice_id,)).fetchone()[0], "11111111-1111-1111-1111-111111111111")
+
+        with self.post_json("/api/tools", {"name": "New tool", "description": "Description", "url": "https://example.com/tool"}) as response:
+            self.assertEqual(response.status, 201)
+            tool_id = json.load(response)["id"]
+        with sqlite3.connect(self.db_path) as conn:
+            revision = conn.execute("SELECT editor_id,action,after FROM tool_revisions WHERE tool_id=?", (tool_id,)).fetchone()
+        self.assertEqual(revision[0], "11111111-1111-1111-1111-111111111111")
+        self.assertEqual(revision[1], "create")
+        self.assertEqual(json.loads(revision[2])["website_url"], "https://example.com/tool")
+
+    def test_owner_write_validation_and_size_limit(self):
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.post_json("/api/tools", {"name": "Tool", "description": "", "url": "javascript:alert(1)"})
+        self.assertEqual(error.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.post_json("/api/profile", {"displayName": "x" * 70000})
+        self.assertEqual(error.exception.code, 413)
 
     def test_static_spa_assets_and_traversal(self):
         with self.assertRaises(urllib.error.HTTPError) as err:

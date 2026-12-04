@@ -45,6 +45,19 @@ class GoogleLoginTests(unittest.TestCase):
                 self.assertIsNone(login.owner_for("other-sub"))
 
     @patch.dict(os.environ, GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret")
+    def test_return_destination_is_allowlisted_and_survives_callback(self):
+        for return_to, expected in (("tool", "/#/tools/new"), ("practice", "/#/new"), ("https://attacker.example", "/")):
+            start = Request("/auth/google/start?returnTo=" + return_to)
+            login.handle_google(start, "/auth/google/start")
+            headers = dict(start.response_headers)
+            params = parse_qs(urlsplit(headers["Location"]).query)
+            cookie = headers["Set-Cookie"].split(";")[0]
+            callback = Request("/auth/google/callback?code=example&state=" + params["state"][0], cookie)
+            with patch.object(login, "google_subject", return_value="subject"), patch.object(login, "owner_for", return_value="owner"):
+                login.handle_google(callback, "/auth/google/callback")
+            self.assertEqual(dict(callback.response_headers)["Location"], expected)
+
+    @patch.dict(os.environ, GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret")
     def test_callback_requires_browser_flow_and_links_existing_owner(self):
         start = Request("/auth/google/start")
         login.handle_google(start, start.path)

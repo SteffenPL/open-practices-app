@@ -87,8 +87,16 @@ def google_subject(code, verifier, client_id, client_secret):
     return subject
 
 
+def database_path():
+    return Path(os.environ.get("SQLITE_DB_PATH", Path(__file__).resolve().parents[1] / "data" / "app.sqlite")).resolve()
+
+
+def session_owner(handler):
+    return verified(cookie_value(handler, SESSION), SESSION)
+
+
 def owner_for(subject):
-    path = Path(os.environ.get("SQLITE_DB_PATH", "data/app.sqlite")).resolve()
+    path = database_path()
     db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
     try:
         row = db.execute("SELECT owner_id FROM google_identities WHERE subject = ?", (subject,)).fetchone()
@@ -109,10 +117,23 @@ def sign_out(handler):
 
 def handle_google(handler, path):
     if path == "/auth/session":
-        owner = verified(cookie_value(handler, SESSION), SESSION)
+        owner = session_owner(handler)
+        try:
+            display_name = None
+            if owner:
+                db = sqlite3.connect(database_path().as_uri() + "?mode=ro", uri=True)
+                try:
+                    row = db.execute("SELECT display_name FROM profiles WHERE id=?", (owner,)).fetchone()
+                    display_name = row[0] if row else None
+                finally:
+                    db.close()
+        except sqlite3.Error:
+            handler.send_json(503, {"error": "Session status is temporarily unavailable."})
+            return True
         handler.send_json(200, {
             "signedIn": owner is not None,
             "loginAvailable": bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")),
+            "displayName": display_name,
         })
         return True
     if path not in ("/auth/google/start", "/auth/google/callback"):
@@ -123,16 +144,20 @@ def handle_google(handler, path):
         reply(handler, 503, "Google sign-in is awaiting configuration.")
     elif path.endswith("/start"):
         verifier = secrets.token_urlsafe(48)
+        return_to = parse_qs(urlsplit(handler.path).query).get("returnTo", [""])[0]
+        if return_to not in {"practice", "tool"}:
+            return_to = ""
         params = urlencode(dict(client_id=client_id, redirect_uri=CALLBACK, response_type="code",
                                 scope="openid", state=digest("state:" + verifier),
                                 code_challenge=digest(verifier), code_challenge_method="S256"))
         reply(handler, 303, location="https://accounts.google.com/o/oauth2/v2/auth?" + params,
-              cookies=[cookie(FLOW, sign(FLOW, verifier, 600), 600)])
+              cookies=[cookie(FLOW, sign(FLOW, verifier + ":" + return_to, 600), 600)])
     else:
         query = parse_qs(urlsplit(handler.path).query)
-        verifier = verified(cookie_value(handler, FLOW), FLOW)
+        flow = verified(cookie_value(handler, FLOW), FLOW)
+        verifier, separator, return_to = flow.partition(":") if flow else ("", "", "")
         clear = cookie(FLOW, "", 0)
-        if not verifier or query.get("state") != [digest("state:" + verifier)] or len(query.get("code", [])) != 1:
+        if not verifier or not separator or return_to not in {"", "practice", "tool"} or query.get("state") != [digest("state:" + verifier)] or len(query.get("code", [])) != 1:
             reply(handler, 400, "Sign-in expired or cancelled.", cookies=[clear])
             return True
         try:
@@ -141,7 +166,8 @@ def handle_google(handler, path):
             reply(handler, 502, "Sign-in could not be completed.", cookies=[clear])
             return True
         if owner:
-            reply(handler, 303, location="/", cookies=[clear, cookie(SESSION, sign(SESSION, owner, 3600), 3600)])
+            destination = {"practice": "/#/new", "tool": "/#/tools/new"}.get(return_to, "/")
+            reply(handler, 303, location=destination, cookies=[clear, cookie(SESSION, sign(SESSION, owner, 3600), 3600)])
         else:
             reply(handler, 403, "This Google account has no migrated owner record.", cookies=[clear])
     return True
