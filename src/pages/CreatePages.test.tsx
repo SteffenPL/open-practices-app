@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { PublicSessionProvider } from '../auth/PublicSessionProvider'
 import { Header } from '../components/Header'
+import { PublicToolsPage } from './PublicToolsPage'
+import { TimelinePage } from './TimelinePage'
 import { NewPracticePage, NewToolPage } from './CreatePages'
 
 afterEach(() => {
@@ -24,8 +26,18 @@ describe('public contribution flows', () => {
     const link = await screen.findByRole('link', { name: 'Sign in with Google' })
     expect(link.getAttribute('href')).toBe('/auth/google/start?returnTo=tool')
     expect(screen.getByRole('link', { name: 'Sign in' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'New practice' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'New tool' }).getAttribute('href')).toBe('/tools/new')
+    expect(screen.queryByRole('link', { name: 'New practice' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'New tool' })).toBeNull()
+  })
+
+  it.each(['practice', 'tool'] as const)('shows the page-specific creation link for %s', async kind => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ items: [], has_more: false })))
+    render(<MemoryRouter>{kind === 'tool'
+      ? <PublicToolsPage />
+      : <TimelinePage searchQuery="" onSearchChange={() => {}} />}</MemoryRouter>)
+    expect(screen.getByRole('link', { name: 'New ' + kind }).getAttribute('href')).toBe(kind === 'tool' ? '/tools/new' : '/new')
+    expect(screen.queryByRole('link', { name: kind === 'tool' ? 'New practice' : 'New tool' })).toBeNull()
+    await screen.findByText(kind === 'tool' ? 'No matching tools.' : 'No practices have been published yet.')
   })
 
   it('uses the practice resume target for a guest creating a practice', async () => {

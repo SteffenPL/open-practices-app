@@ -57,7 +57,10 @@ export function PublicToolsPage() {
   }, [rows, query])
 
   return <Frame><Link className="tool-back" to="/">← Practices</Link>
-    <div className="tool-heading"><h1>Tool catalog</h1></div>
+    <div className="tool-heading">
+      <h1>Tool catalog</h1>
+      <Link className="primary-as-link" to="/tools/new">New tool</Link>
+    </div>
     <label className="tool-search tool-catalog-search"><span>Search the catalog</span><input type="search" value={query} placeholder="Name or package identifier" onChange={event => setSearchParams(previous => {
       const next = new URLSearchParams(previous)
       if (event.target.value) next.set('q', event.target.value)

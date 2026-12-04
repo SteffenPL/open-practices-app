@@ -80,6 +80,7 @@ export function TimelineFeed({ practices, tools, mentions, searchQuery, onSearch
           <h1>Practices</h1>
           <input type="search" className="feed-search" aria-label="Search practices, authors, and tools" placeholder="Search the feed" value={searchQuery} onChange={e => onSearchChange(e.target.value)} />
         </div>
+        <Link className="primary-as-link" to="/new">New practice</Link>
       </header>
       <div className="timeline-layout">
         <section className="timeline-feed" aria-label="Practices">

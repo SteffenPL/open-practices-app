@@ -93,8 +93,6 @@ export function Header({ theme, onThemeChange }: Props) {
         <nav className="section-nav" aria-label="Explore Open Practices">
           <NavLink to="/" end>Practices</NavLink>
           <NavLink to="/tools">Tools</NavLink>
-          <Link to="/new">New practice</Link>
-          <Link to="/tools/new">New tool</Link>
         </nav>
         <nav className="site-nav" aria-label="Appearance and account">
           <div className="site-theme-switch" role="group" aria-label="Color theme">
