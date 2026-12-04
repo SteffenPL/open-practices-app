@@ -60,6 +60,38 @@ class ReadOnlyServerTests(unittest.TestCase):
         with urllib.request.urlopen(self.base + path) as response:
             return response.status, response.headers, response.read()
 
+    def test_session_status_and_sign_out(self):
+        from server import google_login
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret"):
+            url = self.base + "/auth/session"
+            _, headers, body = self.get("/auth/session")
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual(json.loads(body), {"signedIn": False, "loginAvailable": True})
+            token = google_login.sign(google_login.SESSION, "test-owner", 60)
+            cookie = google_login.SESSION + "=" + token
+            request = urllib.request.Request(url, headers={"Cookie": cookie})
+            with urllib.request.urlopen(request) as response:
+                self.assertEqual(json.load(response), {"signedIn": True, "loginAvailable": True})
+            request = urllib.request.Request(self.base + "/auth/logout", method="POST")
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(request)
+            self.assertEqual(error.exception.code, 403)
+            import http.client
+            client = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port)
+            try:
+                client.request("POST", "/auth/logout", headers={
+                    "Origin": "https://open-practices.exe.xyz", "Cookie": cookie,
+                })
+                response = client.getresponse()
+                self.assertEqual(response.status, 303)
+                self.assertEqual(response.getheader("Location"), "/")
+                self.assertIn(google_login.cookie(google_login.SESSION, "", 0),
+                              response.msg.get_all("Set-Cookie"))
+            finally:
+                client.close()
+
     def test_projected_public_practice_and_dependencies(self):
         status, _, body = self.get("/api/practices/22222222-2222-2222-2222-222222222222")
         record = json.loads(body)

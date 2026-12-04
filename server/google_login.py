@@ -97,7 +97,21 @@ def owner_for(subject):
         db.close()
 
 
+def sign_out(handler):
+    if handler.headers.get("Origin") != "https://" + urlsplit(CALLBACK).netloc:
+        reply(handler, 403, "Open the site to sign out.")
+        return
+    reply(handler, 303, location="/", cookies=[cookie(SESSION, "", 0), cookie(FLOW, "", 0)])
+
+
 def handle_google(handler, path):
+    if path == "/auth/session":
+        owner = verified(cookie_value(handler, SESSION), SESSION)
+        handler.send_json(200, {
+            "signedIn": owner is not None,
+            "loginAvailable": bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")),
+        })
+        return True
     if path not in ("/auth/google/start", "/auth/google/callback"):
         return False
     client_id = os.environ.get("GOOGLE_CLIENT_ID")

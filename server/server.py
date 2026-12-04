@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from server.google_login import handle_google, sign_out
+
 ROOT = Path(__file__).resolve().parents[1]
 DIST_DIR = Path(os.environ.get("APP_DIST_DIR", ROOT / "dist")).resolve()
 DB_PATH = Path(os.environ.get("SQLITE_DB_PATH", ROOT / "data" / "app.sqlite")).resolve()
@@ -153,7 +155,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def do_POST(self): self.reject_write()
+    def do_POST(self):
+        if self.path == "/auth/logout":
+            sign_out(self)
+        else:
+            self.reject_write()
+
     def do_PUT(self): self.reject_write()
     def do_PATCH(self): self.reject_write()
     def do_DELETE(self): self.reject_write()
@@ -171,12 +178,8 @@ class Handler(BaseHTTPRequestHandler):
     def _route(self, head=False):
         parsed = urlsplit(self.path)
         path = unquote(parsed.path)
-        try:
-            from server.google_login import handle_google
-            if self.command != "HEAD" and handle_google(self, path):
-                return
-        except ImportError:
-            pass
+        if not head and handle_google(self, path):
+            return
         if path.startswith("/api/"):
             self.handle_api(path, parse_qs(parsed.query, keep_blank_values=True))
             return

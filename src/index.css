@@ -221,3 +221,6 @@ body { min-width: 320px; min-height: 100vh; margin: 0; }
 @media (max-width: 760px) {
   .section-nav { grid-row: 2; grid-column: 1 / -1; }
 }
+
+.account-controls { display: inline-flex; align-items: baseline; gap: .6rem; margin: 0; }
+.account-controls span { font-size: .85rem; color: var(--app-muted); }
