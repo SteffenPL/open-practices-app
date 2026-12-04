@@ -76,9 +76,13 @@ def verify(base, snapshot):
     for path in ("/api/my_skills_configs", "/api/my_skills_setups", "/api/agent_grants",
                  "/api/profiles", "/api/google_identities", "/auth/v1/user", "/app.sqlite", "/.env.local"):
         expect_status(Request(base + path), 404)
-    for method in ("POST", "PUT", "PATCH", "DELETE"):
+    for path in ("/api/practices", "/api/tools", "/api/profile"):
+        expect_status(Request(base + path, data=b"{}", headers={
+            "Content-Type": "application/json", "X-Open-Practices": "1",
+        }), 401)
+    for method in ("PUT", "PATCH", "DELETE"):
         expect_status(Request(base + "/api/practices", method=method), 405)
-    print(f"Verified {len(posts)} posts, nested dependencies, {len(tools)} catalog entries, 8 private paths and 4 write methods.")
+    print(f"Verified {len(posts)} posts, nested dependencies, {len(tools)} catalog entries, 8 private paths and anonymous write restrictions.")
 
 
 def expect_status(request, expected):

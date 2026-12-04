@@ -1,10 +1,10 @@
 # Open Practices
 
-[Browse published practices](https://open-practices.exe.xyz/) and their tools without signing in. Each practice keeps its original author, installation notes, and links. The public site supports reading, searching, and copying commands. Publishing, setup editing, private collection access, and agent grants are deferred.
+[Browse published practices](https://open-practices.exe.xyz/) and their tools without signing in. Each practice keeps its original author, installation notes, and links. The public site supports reading, searching, and copying commands. Sign in with a migrated Google account to publish a practice, create a catalog tool, or change your public display name in the account menu.
 
 ## Running the reader
 
-The Vite/React app and the Python HTTP service share an origin. The service opens a persistent SQLite database read-only. It projects published practices, public author attribution, and catalog entries. The database and Google credentials live outside the static file directory.
+The Vite/React app and the Python HTTP service share an origin. Public reads open the persistent SQLite database in read-only mode. Profile updates and creation requests use a separate authenticated write path. The database and Google credentials live outside the static file directory.
 
 With Node 24, Python 3.12, and an imported database:
 

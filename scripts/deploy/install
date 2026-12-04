@@ -10,8 +10,8 @@ id -u open-practices >/dev/null 2>&1 || useradd --system --no-create-home --shel
 chown -R root:root "$release"
 chmod -R u=rwX,go=rX "$release"
 chown root:open-practices /var/lib/open-practices /var/lib/open-practices/app.sqlite
-chmod 0750 /var/lib/open-practices
-chmod 0640 /var/lib/open-practices/app.sqlite
+chmod 0770 /var/lib/open-practices
+chmod 0660 /var/lib/open-practices/app.sqlite
 install -d -m 0700 /etc/open-practices
 install -m 0644 "$release/scripts/deploy/open-practices.service" /etc/systemd/system/
 install -m 0644 "$release/scripts/deploy/nginx.conf" /etc/nginx/conf.d/open-practices.conf

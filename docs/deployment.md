@@ -18,7 +18,7 @@ For first deployment only, transfer the verified runtime database over SSH:
 ssh open-practices.exe.xyz 'sudo install -d -m 0700 /var/lib/open-practices && sudo install -m 0600 /dev/stdin /var/lib/open-practices/app.sqlite' < ~/open-practices-migration/app.sqlite
 ```
 
-Run the release installer to set the service group and read permissions. For an existing deployment, follow the backup and restore procedure below. Keep raw archives on private operator storage. On the operator machine, use `python3 scripts/deploy/verify-public.py <source-snapshot.json>` to check production against the export.
+Run the release installer to give the service group access to the database and its SQLite journal directory. For an existing deployment, follow the backup and restore procedure below. Keep raw archives on private operator storage. On the operator machine, use `python3 scripts/deploy/verify-public.py <source-snapshot.json>` to compare the migration baseline with a freshly imported instance. Subsequent profile edits and new publications legitimately change that baseline.
 
 ## Back up and restore
 
@@ -35,7 +35,7 @@ cd /var/backups/open-practices/<backup>
 sha256sum -c SHA256SUMS
 sqlite3 -readonly app.sqlite 'PRAGMA integrity_check;'
 systemctl stop open-practices
-install -o root -g open-practices -m 0640 app.sqlite /var/lib/open-practices/app.sqlite.next
+install -o root -g open-practices -m 0660 app.sqlite /var/lib/open-practices/app.sqlite.next
 mv -T /var/lib/open-practices/app.sqlite.next /var/lib/open-practices/app.sqlite
 systemctl start open-practices
 curl -fsS http://127.0.0.1:3109/api/practices >/dev/null
@@ -51,7 +51,7 @@ Use a Google Cloud project with an **External** audience and create a **Web appl
 https://open-practices.exe.xyz/auth/google/callback
 ```
 
-Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `/etc/open-practices/google.env` on the VM, owned by root with mode 0600. Use one assignment per line. Restart `open-practices.service` and visit `https://open-practices.exe.xyz/auth/google/start` with a migrated Google account. Verify the redirect home and the Secure, HttpOnly session cookie. The flow uses OAuth authorization code with PKCE and checks the Google subject against the imported owner mapping. It returns 403 for an unmapped account. Sessions expire after one hour or a service restart. Account creation, private reads, and all content writes require a future implementation. See [Google's web server OAuth guide](https://developers.google.com/identity/protocols/oauth2/web-server).
+Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `/etc/open-practices/google.env` on the VM, owned by root with mode 0600. Use one assignment per line. Restart `open-practices.service` and visit `https://open-practices.exe.xyz/auth/google/start` with a migrated Google account. Verify the redirect home and the Secure, HttpOnly session cookie. The flow uses OAuth authorization code with PKCE and checks the Google subject against the imported owner mapping. It returns 403 for an unmapped account. Sessions expire after one hour or a service restart. Migrated owners can update their display name, publish practices, and add catalog tools. The application takes the owner from the verified session. See [Google's web server OAuth guide](https://developers.google.com/identity/protocols/oauth2/web-server).
 
 ## Legacy deployment
 
