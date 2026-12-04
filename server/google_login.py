@@ -98,7 +98,10 @@ def owner_for(subject):
 
 
 def sign_out(handler):
-    if handler.headers.get("Origin") != "https://" + urlsplit(CALLBACK).netloc:
+    origin = handler.headers.get("Origin")
+    # With Referrer-Policy: no-referrer, browsers send Origin: null on a form POST.
+    same_site_form = origin == "null" and handler.headers.get("Sec-Fetch-Site") == "same-origin"
+    if origin != "https://" + urlsplit(CALLBACK).netloc and not same_site_form:
         reply(handler, 403, "Open the site to sign out.")
         return
     reply(handler, 303, location="/", cookies=[cookie(SESSION, "", 0), cookie(FLOW, "", 0)])

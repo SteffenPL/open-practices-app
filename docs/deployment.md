@@ -45,7 +45,7 @@ Run the restore commands in a root shell. Keep OAuth configuration separately in
 
 ## Google sign-in
 
-Configure a **Web application** OAuth client in Steffen's Google Cloud project. Register this exact authorized redirect URI:
+Use a Google Cloud project with an **External** audience and create a **Web application** OAuth client in it. The project owner can be a work or personal Google account. Google's Personal mode only admits the account that created the project. If users receive `403 client_user_mismatch`, create the client in a separate External project, then replace both credentials below. [Google Auth Platform audience settings](https://support.google.com/cloud/answer/15549945?hl=en). Register this exact authorized redirect URI:
 
 ```text
 https://open-practices.exe.xyz/auth/google/callback

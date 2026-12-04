@@ -82,7 +82,7 @@ class ReadOnlyServerTests(unittest.TestCase):
             client = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port)
             try:
                 client.request("POST", "/auth/logout", headers={
-                    "Origin": "https://open-practices.exe.xyz", "Cookie": cookie,
+                    "Origin": "null", "Sec-Fetch-Site": "same-origin", "Cookie": cookie,
                 })
                 response = client.getresponse()
                 self.assertEqual(response.status, 303)
