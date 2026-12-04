@@ -5,6 +5,8 @@ import { Header } from './components/Header'
 import { TimelinePage } from './pages/TimelinePage'
 import { PracticePage } from './pages/PracticePage'
 import { PublicToolsPage, PublicToolPage } from './pages/PublicToolsPage'
+import { NewPracticePage, NewToolPage } from './pages/CreatePages'
+import { PublicSessionProvider } from './auth/PublicSessionProvider'
 
 function Shell() {
   const [os, setOS] = useInstallOS()
@@ -40,7 +42,9 @@ function Shell() {
         <Route path="/" element={<TimelinePage searchQuery={searchQuery} onSearchChange={changeSearchQuery} />} />
         <Route path="/practice/:id" element={<PracticePage />} />
         <Route path="/tools" element={<PublicToolsPage />} />
+        <Route path="/tools/new" element={<NewToolPage />} />
         <Route path="/tools/:id" element={<PublicToolPage />} />
+        <Route path="/new" element={<NewPracticePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <footer className="install-preference">
@@ -53,5 +57,5 @@ function Shell() {
 }
 
 export default function App() {
-  return <HashRouter><Shell /></HashRouter>
+  return <PublicSessionProvider><HashRouter><Shell /></HashRouter></PublicSessionProvider>
 }

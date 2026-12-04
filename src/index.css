@@ -29,9 +29,6 @@ body { min-width: 320px; min-height: 100vh; margin: 0; }
 .site-theme-switch button { min-width: 2.7rem; padding: .38rem .52rem; border: 0; border-radius: 3px; color: var(--app-muted); background: transparent; font-size: .66rem; font-weight: 650; }
 .site-theme-switch button.is-active { color: var(--app-paper); background: var(--app-accent); }
 .site-login { min-height: 2.2rem; padding: .38rem .75rem; border: 1px solid var(--app-rule); border-radius: 3px; background: transparent; font-size: .75rem !important; font-weight: 680 !important; }
-.site-profile-control { display: grid; width: 2.25rem; height: 2.25rem; flex: none; place-items: center; border: 0; border-radius: 50%; text-decoration: none; }
-.site-profile-control svg { width: 19px; height: 19px; fill: none; stroke: var(--app-muted); stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
-.site-profile-control img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .page { width: 100%; max-width: 1120px; margin: 0 auto; padding: 1.5rem 1rem 3.5rem; }
 .card { width: 100%; max-width: 820px; margin-right: auto; margin-left: auto; padding: 1.5rem; border: 0; border-radius: 3px; background: var(--app-surface); display: flex; flex-direction: column; gap: 1rem; }
 .app-shell h1 { margin: 0; font-size: 1.6rem; line-height: 1.2; font-family: var(--title-face); font-weight: var(--title-weight); letter-spacing: -.018em; }
@@ -162,13 +159,18 @@ body { min-width: 320px; min-height: 100vh; margin: 0; }
   .site-nav { grid-column: 2; grid-row: 1; gap: .35rem; }
   .site-theme-switch button { min-width: 2.25rem; padding: .36rem .4rem; font-size: .62rem; }
   .site-login { min-height: 2rem; padding: .3rem .55rem; font-size: .7rem !important; }
-  .site-profile-control { width: 2rem; height: 2rem; }
   .page { padding: 1rem .85rem 2.5rem; }
   .card { padding: 1rem; }
   .practice-detail { gap: .9rem; }
   .option-editor { grid-template-columns: 1fr; }
   .option-editor .tool-linker { grid-column: auto; flex-wrap: wrap; }
   .editor-actions button { flex: 1; }
+}
+@media (max-width: 420px) {
+  .site-header-inner { grid-template-columns: 1fr auto; }
+  .brand-name { display: none; }
+  .site-nav { grid-column: 2; grid-row: 1; justify-self: end; gap: .2rem; }
+  .section-nav { grid-column: 1 / -1; grid-row: 2; gap: .15rem .8rem; }
 }
 @media (prefers-reduced-motion: reduce) { .app-shell *, .app-shell *::before, .app-shell *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
 
@@ -214,6 +216,26 @@ body { min-width: 320px; min-height: 100vh; margin: 0; }
 }
 .app-theme-night .timeline-topic-swatch-3 { background: var(--app-pop); }
 
+.account-dropdown { position: relative; }
+.account-trigger { display: flex; align-items: center; gap: .45rem; max-width: 16rem; min-height: 2.3rem; padding: .2rem .45rem; border: 1px solid var(--app-rule); border-radius: 3px; background: transparent; list-style: none; cursor: pointer; }
+.account-trigger::-webkit-details-marker { display: none; }
+.account-avatar { display: grid; flex: none; place-items: center; width: 1.65rem; height: 1.65rem; border-radius: 50%; color: var(--app-paper); background: var(--app-accent); font-size: .78rem; font-weight: 700; }
+.account-trigger-label { min-width: 0; max-width: 10rem; color: var(--app-ink); font-size: .78rem; font-weight: 650; overflow-wrap: anywhere; text-align: left; }
+.account-chevron { color: var(--app-muted); font-size: .8rem; }
+.account-panel { position: absolute; z-index: 25; top: calc(100% + .55rem); right: 0; display: grid; gap: .8rem; width: min(20rem, calc(100vw - 1.5rem)); padding: 1rem; border: 1px solid var(--app-rule); border-radius: 3px; background: var(--app-surface); box-shadow: 0 .7rem 2rem rgb(0 0 0 / .16); }
+.account-panel h2 { font-size: 1rem; }
+.account-panel form { display: grid; gap: .5rem; }
+.account-panel form label { color: var(--app-ink); font-weight: 650; }
+.account-panel .primary-as-link { justify-self: start; }
+.create-card { max-width: 720px; }
+.create-back { width: fit-content; color: var(--app-accent) !important; font-size: .85rem; text-decoration: none; }
+.create-back:hover { text-decoration: underline; }
+.create-form { display: grid; gap: .55rem; }
+.create-form input, .create-form textarea { width: 100%; }
+.create-form textarea { resize: vertical; }
+.create-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: .5rem; }
+.create-actions a { color: var(--app-muted); font-size: .86rem; }
+
 
 .section-nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem clamp(.75rem, 1.8vw, 1.4rem); }
 .section-nav a { padding: .4rem 0; font-size: .91rem; color: var(--app-muted); text-decoration: none; }
@@ -221,6 +243,11 @@ body { min-width: 320px; min-height: 100vh; margin: 0; }
 @media (max-width: 760px) {
   .section-nav { grid-row: 2; grid-column: 1 / -1; }
 }
+@media (max-width: 420px) {
+  .app-shell .site-theme-switch button { min-width: 1.85rem; padding: .28rem .3rem; font-size: .6rem; }
+  .app-shell .site-login { padding: .3rem .42rem; }
+  .app-shell .account-trigger { gap: .25rem; max-width: 7rem; padding: .15rem .3rem; }
+  .app-shell .account-avatar { width: 1.45rem; height: 1.45rem; }
+  .app-shell .account-trigger-label { max-width: 3.6rem; overflow: hidden; overflow-wrap: normal; text-overflow: ellipsis; white-space: nowrap; }
+}
 
-.account-controls { display: inline-flex; align-items: baseline; gap: .6rem; margin: 0; }
-.account-controls span { font-size: .85rem; color: var(--app-muted); }
