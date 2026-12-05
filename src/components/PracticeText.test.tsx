@@ -23,3 +23,8 @@ it('renders inline HTTP links in a new tab with opener protection', () => {
   expect(link.getAttribute('target')).toBe('_blank')
   expect(link.getAttribute('rel')).toBe('noopener noreferrer')
 })
+
+it('preserves bracketed link labels as visible text', () => {
+  render(<MemoryRouter><PracticeText text={String.raw`[read [this\]](https://example.org)`} mentions={[]} /></MemoryRouter>)
+  expect(screen.getByRole('link', { name: 'read [this]' }).getAttribute('href')).toBe('https://example.org')
+})

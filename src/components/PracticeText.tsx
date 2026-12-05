@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { ToolMentionLink, type LinkedTool } from './ToolMentionLink'
-import { tokenizePracticeText } from '../lib/practiceText'
+import { parsePracticeLink, tokenizePracticeText } from '../lib/practiceText'
 
 type LinkedMention = { token: string; tool: LinkedTool }
 
@@ -16,8 +16,8 @@ export function PracticeText({ text, mentions, preview = false }: { text: string
     }
     if (token.kind === 'quote') return <span key={token.start} className="practice-quote">{token.text}</span>
     if (token.kind === 'link') {
-      const match = token.text.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i)
-      if (match) return <a key={token.start} href={match[2]} target="_blank" rel="noopener noreferrer">{match[1]}</a>
+      const link = parsePracticeLink(token.text)
+      if (link) return <a key={token.start} href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
     }
     const tool = token.kind === 'mention' ? linked.get(token.text) : undefined
     if (tool) return <ToolMentionLink key={token.start} tool={tool}>{token.text}</ToolMentionLink>

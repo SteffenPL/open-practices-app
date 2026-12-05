@@ -13,7 +13,7 @@ import { getElements } from '../lib/elementService'
 import { getPractice, imageUrl, uploadPracticeImage } from '../lib/practiceService'
 import { generateInstallBlock, installOSLabels, useInstallOS, type InstallCommands } from '../lib/installCommands'
 import { InstallOSPicker } from '../components/InstallOSPicker'
-import { activePracticeMention, tokenizePracticeText } from '../lib/practiceText'
+import { activePracticeMention, parsePracticeLink, tokenizePracticeText } from '../lib/practiceText'
 import { describeSaveError } from '../lib/saveError'
 import type { Element, Practice } from '../lib/types'
 import { GUIDED_CLOSING_MARKER } from './guidedPracticeContent'
@@ -25,8 +25,8 @@ type Anchor = { start: number; end: number; query: string }
 function visibleCharacterCount(value: string): number {
   return tokenizePracticeText(value).reduce((total, token) => {
     if (token.kind === 'code') return total + token.text.replace(/^`+|`+$/g, '').length
-    if (token.kind === 'quote') return total + token.text.slice(1, -1).length
-    if (token.kind === 'link') return total + (token.text.match(/^\[([^\]]+)\]/)?.[1].length ?? token.text.length)
+    if (token.kind === 'quote') return total + token.text.length
+    if (token.kind === 'link') return total + (parsePracticeLink(token.text)?.label.length ?? token.text.length)
     return total + token.text.length
   }, 0)
 }
@@ -181,7 +181,7 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
       setLinkError('Enter link text and a valid HTTP or HTTPS URL.')
       return
     }
-    const escapedLabel = linkText.trim().replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]')
+    const escapedLabel = linkText.trim().replaceAll('\\', '\\\\').replaceAll(']', '\\]')
     const safeUrl = parsed.href.replaceAll('(', '%28').replaceAll(')', '%29')
     insertText(`[${escapedLabel}](${safeUrl})`)
     setLinkForm(false)

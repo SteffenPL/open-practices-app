@@ -15,7 +15,7 @@ const practiceMarkdownComponents = {
   a: ({ href, children }: { href?: string; children?: ReactNode }) =>
     /^https?:\/\//i.test(href ?? '')
       ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
-      : <span>{children}</span>,
+      : <a href={href}>{children}</a>,
 }
 
 function sourceDisplayUrl(rawUrl: string): string {

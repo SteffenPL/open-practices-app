@@ -5,6 +5,12 @@ export type PracticeTextToken = {
   end: number
 }
 
+export function parsePracticeLink(value: string): { label: string; url: string } | null {
+  const match = value.match(/^\[((?:\\.|[^\]\\\n])*)\]\((https?:\/\/[^\s)]+)\)$/i)
+  if (!match) return null
+  return { label: match[1].replace(/\\([\\\[\]])/g, '$1'), url: match[2] }
+}
+
 const quotes: Record<string, string> = { '"': '"', '“': '”' }
 const word = /[\p{L}\p{N}_]/u
 const mention = /^#(?:[\p{L}\p{N}][\p{L}\p{N}_.-]*(?:\/\.?[\p{L}\p{N}_@-]+(?:\.[\p{L}\p{N}_@-]+)*)+|[\p{L}\p{N}][\p{L}\p{N}_-]*)(?:::\/?[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*)?/u
@@ -51,7 +57,7 @@ export function tokenizePracticeText(input: string, editing = false): PracticeTe
       }
     }
     if (char === '[') {
-      const match = input.slice(i).match(/^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/i)
+      const match = input.slice(i).match(/^\[((?:\\.|[^\]\\\n])*)\]\((https?:\/\/[^\s)]+)\)/i)
       if (match) { emit('link', i + match[0].length); continue }
     }
     if (char === '#' && (i === 0 || /[\s([{'“‘,;:!?]/u.test(input[i - 1]))) {
