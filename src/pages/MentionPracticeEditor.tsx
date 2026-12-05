@@ -67,6 +67,7 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
   const [linkText, setLinkText] = useState('')
   const [linkUrl, setLinkUrl] = useState('https://')
   const [linkError, setLinkError] = useState('')
+  const [linkRange, setLinkRange] = useState<{ start: number; end: number } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -173,8 +174,20 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
       showCompletions(next, caret)
     })
   }
-  function insertLink(event: FormEvent) {
-    event.preventDefault()
+  function toggleLinkForm() {
+    if (linkForm) { setLinkForm(false); return }
+    const field = input.current
+    const start = field?.selectionStart ?? body.length
+    const end = field?.selectionEnd ?? start
+    const selected = body.slice(start, end)
+    const current = parsePracticeLink(selected)
+    setLinkRange(current ? { start, end } : null)
+    setLinkText(current?.label ?? '')
+    setLinkUrl(current?.url ?? 'https://')
+    setLinkError('')
+    setLinkForm(true)
+  }
+  function insertLink() {
     let parsed: URL
     try { parsed = new URL(linkUrl) } catch { setLinkError('Enter a valid HTTP or HTTPS URL.'); return }
     if (!['http:', 'https:'].includes(parsed.protocol) || !linkText.trim()) {
@@ -183,11 +196,21 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
     }
     const escapedLabel = linkText.trim().replaceAll('\\', '\\\\').replaceAll(']', '\\]')
     const safeUrl = parsed.href.replaceAll('(', '%28').replaceAll(')', '%29')
-    insertText(`[${escapedLabel}](${safeUrl})`)
+    const value = `[${escapedLabel}](${safeUrl})`
+    const field = input.current
+    const start = linkRange?.start ?? field?.selectionStart ?? body.length
+    const end = linkRange?.end ?? field?.selectionEnd ?? start
+    const next = body.slice(0, start) + value + body.slice(end)
+    setBody(next)
+    requestAnimationFrame(() => {
+      field?.focus()
+      field?.setSelectionRange(start + value.length, start + value.length)
+    })
     setLinkForm(false)
     setLinkText('')
     setLinkUrl('https://')
     setLinkError('')
+    setLinkRange(null)
   }
   function insertTool(tool: CatalogTool, at: Anchor, token = '#' + tool.slug) {
     const suffix = body.slice(at.end)
@@ -241,14 +264,14 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
             <button type="button" onClick={insertToolTrigger}>Tool</button>
             <button type="button" onClick={() => insertText('“prompt”', 1)}>Prompt</button>
             <button type="button" onClick={() => insertText('`command`', 1)}>CLI</button>
-            <button type="button" aria-expanded={linkForm} onClick={() => setLinkForm(open => !open)}>Link</button>
+            <button type="button" aria-expanded={linkForm} onClick={toggleLinkForm}>Link</button>
           </nav>
-          {linkForm && <form className="practice-link-form" onSubmit={insertLink}>
+          {linkForm && <div className="practice-link-form" role="group" aria-label="Insert or edit link">
             <label>Link text<input value={linkText} onChange={event => setLinkText(event.target.value)} required /></label>
             <label>URL<input type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} required placeholder="https://example.com" /></label>
             {linkError && <p role="alert">{linkError}</p>}
-            <button type="submit">Insert link</button>
-          </form>}
+            <button type="button" onClick={insertLink}>{linkRange ? 'Update link' : 'Insert link'}</button>
+          </div>}
           <textarea id="practice-body" ref={input} rows={3} placeholder="What do you do, and how does it help?" required maxLength={150000} value={body}
             aria-describedby="mention-help" aria-autocomplete="list" aria-controls={anchor ? 'mention-choices' : undefined}
             aria-activedescendant={anchor && highlight >= 0 ? 'mention-choice-'+highlight : undefined}
