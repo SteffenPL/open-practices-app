@@ -63,6 +63,10 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
   const [highlight, setHighlight] = useState(-1)
   const [suggestionTop, setSuggestionTop] = useState<number>()
   const [longPost, setLongPost] = useState(false)
+  const [linkForm, setLinkForm] = useState(false)
+  const [linkText, setLinkText] = useState('')
+  const [linkUrl, setLinkUrl] = useState('https://')
+  const [linkError, setLinkError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -156,6 +160,35 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
       field?.setSelectionRange(start + selectOffset, start + selectOffset)
     })
   }
+  function insertToolTrigger() {
+    const field = input.current
+    const start = field?.selectionStart ?? body.length
+    const end = field?.selectionEnd ?? start
+    const next = body.slice(0, start) + '#' + body.slice(end)
+    const caret = start + 1
+    setBody(next)
+    requestAnimationFrame(() => {
+      field?.focus()
+      field?.setSelectionRange(caret, caret)
+      showCompletions(next, caret)
+    })
+  }
+  function insertLink(event: FormEvent) {
+    event.preventDefault()
+    let parsed: URL
+    try { parsed = new URL(linkUrl) } catch { setLinkError('Enter a valid HTTP or HTTPS URL.'); return }
+    if (!['http:', 'https:'].includes(parsed.protocol) || !linkText.trim()) {
+      setLinkError('Enter link text and a valid HTTP or HTTPS URL.')
+      return
+    }
+    const escapedLabel = linkText.trim().replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]')
+    const safeUrl = parsed.href.replaceAll('(', '%28').replaceAll(')', '%29')
+    insertText(`[${escapedLabel}](${safeUrl})`)
+    setLinkForm(false)
+    setLinkText('')
+    setLinkUrl('https://')
+    setLinkError('')
+  }
   function insertTool(tool: CatalogTool, at: Anchor, token = '#' + tool.slug) {
     const suffix = body.slice(at.end)
     const space = !suffix || /^[\p{L}\p{N}#]/u.test(suffix) ? ' ' : ''
@@ -205,15 +238,17 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
         <label className="writing-label" htmlFor="practice-body">Key message</label>
         <div className="mention-input-wrap" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setAnchor(null) }}>
           <nav className="practice-element-toolbar" aria-label="Insert content">
-            <button type="button" onClick={() => {
-              const next = body + '#'
-              setBody(next)
-              requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.length, next.length); showCompletions(next, next.length) })
-            }}>Tool</button>
+            <button type="button" onClick={insertToolTrigger}>Tool</button>
             <button type="button" onClick={() => insertText('“prompt”', 1)}>Prompt</button>
             <button type="button" onClick={() => insertText('`command`', 1)}>CLI</button>
-            <button type="button" onClick={() => insertText('[link text](https://)', 1)}>Link</button>
+            <button type="button" aria-expanded={linkForm} onClick={() => setLinkForm(open => !open)}>Link</button>
           </nav>
+          {linkForm && <form className="practice-link-form" onSubmit={insertLink}>
+            <label>Link text<input value={linkText} onChange={event => setLinkText(event.target.value)} required /></label>
+            <label>URL<input type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} required placeholder="https://example.com" /></label>
+            {linkError && <p role="alert">{linkError}</p>}
+            <button type="submit">Insert link</button>
+          </form>}
           <textarea id="practice-body" ref={input} rows={3} placeholder="What do you do, and how does it help?" required maxLength={150000} value={body}
             aria-describedby="mention-help" aria-autocomplete="list" aria-controls={anchor ? 'mention-choices' : undefined}
             aria-activedescendant={anchor && highlight >= 0 ? 'mention-choice-'+highlight : undefined}
