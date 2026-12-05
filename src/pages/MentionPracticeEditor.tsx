@@ -22,6 +22,15 @@ import './writing-canvas.css'
 
 type Anchor = { start: number; end: number; query: string }
 
+function visibleCharacterCount(value: string): number {
+  return tokenizePracticeText(value).reduce((total, token) => {
+    if (token.kind === 'code') return total + token.text.replace(/^`+|`+$/g, '').length
+    if (token.kind === 'quote') return total + token.text.slice(1, -1).length
+    if (token.kind === 'link') return total + (token.text.match(/^\[([^\]]+)\]/)?.[1].length ?? token.text.length)
+    return total + token.text.length
+  }, 0)
+}
+
 export function MentionPracticeEditor() {
   const { id } = useParams()
   const { session, loading, signInWithGoogle } = useAuth()
@@ -53,6 +62,7 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
   const [createAnchor, setCreateAnchor] = useState<Anchor | null>(null)
   const [highlight, setHighlight] = useState(-1)
   const [suggestionTop, setSuggestionTop] = useState<number>()
+  const [longPost, setLongPost] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -98,6 +108,7 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
       install_command: savedSetup.get(tool.id)?.install_command ?? null, notes: savedSetup.get(tool.id)?.notes ?? null })
   }
   const generated = generateInstallBlock(mentions, os)
+  const visibleLength = visibleCharacterCount(body)
   const hasOverride = overrides[os] !== undefined
   const osName = installOSLabels[os]
   function resetOverride() {
@@ -132,6 +143,18 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
       mirror.remove()
     }
     setHighlight(-1)
+  }
+  function insertText(value: string, selectOffset = value.length) {
+    const field = input.current
+    const start = field?.selectionStart ?? body.length
+    const end = field?.selectionEnd ?? start
+    const next = body.slice(0, start) + value + body.slice(end)
+    setBody(next)
+    setAnchor(null)
+    requestAnimationFrame(() => {
+      field?.focus()
+      field?.setSelectionRange(start + selectOffset, start + selectOffset)
+    })
   }
   function insertTool(tool: CatalogTool, at: Anchor, token = '#' + tool.slug) {
     const suffix = body.slice(at.end)
@@ -181,6 +204,16 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
         <textarea id="practice-title" rows={1} placeholder="Give your practice a title" onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); input.current?.focus() } }} required maxLength={500} value={title} onChange={event => setTitle(event.target.value.replace(/[\r\n]+/g, ' '))} />
         <label className="writing-label" htmlFor="practice-body">Key message</label>
         <div className="mention-input-wrap" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setAnchor(null) }}>
+          <nav className="practice-element-toolbar" aria-label="Insert content">
+            <button type="button" onClick={() => {
+              const next = body + '#'
+              setBody(next)
+              requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next.length, next.length); showCompletions(next, next.length) })
+            }}>Tool</button>
+            <button type="button" onClick={() => insertText('“prompt”', 1)}>Prompt</button>
+            <button type="button" onClick={() => insertText('`command`', 1)}>CLI</button>
+            <button type="button" onClick={() => insertText('[link text](https://)', 1)}>Link</button>
+          </nav>
           <textarea id="practice-body" ref={input} rows={3} placeholder="What do you do, and how does it help?" required maxLength={150000} value={body}
             aria-describedby="mention-help" aria-autocomplete="list" aria-controls={anchor ? 'mention-choices' : undefined}
             aria-activedescendant={anchor && highlight >= 0 ? 'mention-choice-'+highlight : undefined}
@@ -199,6 +232,8 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
             </button>}
           </div>}
         </div>
+        {visibleLength > 500 && !longPost && <p className="practice-length-hint" role="status">{visibleLength} characters. Short posts are easier to scan. <button type="button" onClick={() => setLongPost(true)}>Keep writing</button></p>}
+        {visibleLength > 0 && <span className="practice-length-count" aria-live="polite">{visibleLength} characters</span>}
         <p id="mention-help" className="muted">Mention <kbd>#tool</kbd> or <kbd>#tool::command</kbd> · Use <code>`code`</code> or “quoted prompts”</p></section>
         <details className="writing-install" open={Boolean(generated || hasOverride)}>
           <summary>Install commands</summary>

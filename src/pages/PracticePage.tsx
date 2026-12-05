@@ -75,12 +75,12 @@ export function PracticePage() {
         <h1>{practice.title}</h1>
         {practice.mention_format
           ? <p className="practice-key-message"><PracticeText text={practice.body} mentions={mentions} /></p>
-          : <div className="markdown-body"><Markdown remarkPlugins={[remarkGfm]}>{bodyParts.opening}</Markdown></div>}
+          : <div className="markdown-body"><Markdown remarkPlugins={[remarkGfm]} components={{ a: ({ href, children }) => /^https?:\/\//i.test(href ?? '') ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span> }}>{bodyParts.opening}</Markdown></div>}
         <InstallList legacyTools={practice.mention_format ? undefined : legacyTools} mentions={mentions} title={practice.title} overrides={practice.install_overrides} />
         {image && <img className="practice-image" src={image} alt="" />}
         <LegacyPracticeNotes elements={elements} />
         {!practice.mention_format && bodyParts.closing && <div className="markdown-body practice-closing">
-          <Markdown remarkPlugins={[remarkGfm]}>{bodyParts.closing}</Markdown>
+          <Markdown remarkPlugins={[remarkGfm]} components={{ a: ({ href, children }) => /^https?:\/\//i.test(href ?? '') ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span> }}>{bodyParts.closing}</Markdown>
         </div>}
         <p className="muted practice-meta">
           {practice.author?.avatar_url && (

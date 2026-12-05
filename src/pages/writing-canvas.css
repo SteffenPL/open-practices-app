@@ -12,6 +12,11 @@
 .writing-canvas :is(#practice-title,#practice-body):focus-visible { outline: 2px solid var(--app-accent); outline-offset: .35rem; }
 .writing-canvas #mention-help { margin-top: .65rem; font-size: .75rem; }
 .writing-canvas #mention-help kbd { color: var(--app-accent); font: 700 1em monospace; }
+.writing-canvas .practice-element-toolbar { display: flex; gap: .35rem; margin-bottom: .45rem; }
+.writing-canvas .practice-element-toolbar button { padding: .28rem .55rem; border: 1px solid var(--app-rule); border-radius: 3px; color: var(--app-muted); background: transparent; font-size: .75rem; }
+.writing-canvas .practice-element-toolbar button:hover { color: var(--app-ink); border-color: var(--app-accent); }
+.writing-canvas .practice-length-hint, .writing-canvas .practice-length-count { color: var(--app-muted); font-size: .75rem; }
+.writing-canvas .practice-length-hint button { padding: 0; border: 0; background: none; color: var(--app-accent); text-decoration: underline; }
 .writing-canvas .mention-menu { width: min(100%, 26rem); padding: .35rem; border-radius: 3px; box-shadow: 0 .55rem 1.5rem #0002; }
 .writing-canvas .mention-menu button { display: flex; align-items: center; justify-content: space-between; gap: .65rem; min-height: 2.55rem; overflow-wrap: anywhere; }
 .writing-canvas fieldset > details { padding: .8rem 0; }

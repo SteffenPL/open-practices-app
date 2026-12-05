@@ -15,6 +15,10 @@ export function PracticeText({ text, mentions, preview = false }: { text: string
       return <code key={token.start}>{token.text.slice(fence, -fence)}</code>
     }
     if (token.kind === 'quote') return <span key={token.start} className="practice-quote">{token.text}</span>
+    if (token.kind === 'link') {
+      const match = token.text.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i)
+      if (match) return <a key={token.start} href={match[2]} target="_blank" rel="noopener noreferrer">{match[1]}</a>
+    }
     const tool = token.kind === 'mention' ? linked.get(token.text) : undefined
     if (tool) return <ToolMentionLink key={token.start} tool={tool}>{token.text}</ToolMentionLink>
     return <Fragment key={token.start}>{token.text}</Fragment>

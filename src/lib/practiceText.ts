@@ -1,5 +1,5 @@
 export type PracticeTextToken = {
-  kind: 'text' | 'code' | 'quote' | 'mention'
+  kind: 'text' | 'code' | 'quote' | 'mention' | 'link'
   text: string
   start: number
   end: number
@@ -49,6 +49,10 @@ export function tokenizePracticeText(input: string, editing = false): PracticeTe
         emit('text', newline < 0 ? input.length : newline)
         continue
       }
+    }
+    if (char === '[') {
+      const match = input.slice(i).match(/^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/i)
+      if (match) { emit('link', i + match[0].length); continue }
     }
     if (char === '#' && (i === 0 || /[\s([{'“‘,;:!?]/u.test(input[i - 1]))) {
       const match = input.slice(i).match(mention)
