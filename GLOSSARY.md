@@ -5,7 +5,7 @@ A community platform where people publish working practices and maintain a share
 ## Language
 
 **Practice**:
-A published title and key message describing how someone works. The author can mention Tools and customize the generated install script.
+A human-written post describing how someone works. It has no separate title and can include Tools and setup instructions.
 
 **Tool**:
 A shared catalog entry for a tool people use in their Practices. Its identity includes a name, optional aliases and package handle, and ordered links. The first URL is primary. A tool can list commands that a Practice uses.

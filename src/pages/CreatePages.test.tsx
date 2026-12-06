@@ -20,7 +20,7 @@ describe('public contribution flows', () => {
   it('offers guest actions and a sign-in URL with an allowlisted resume target', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ signedIn: false, loginAvailable: true })))
     render(<PublicSessionProvider><MemoryRouter initialEntries={['/tools/new']}>
-      <><Header theme="day" onThemeChange={() => {}} /><NewToolPage /></>
+      <><Header /><NewToolPage /></>
     </MemoryRouter></PublicSessionProvider>)
 
     const link = await screen.findByRole('link', { name: 'Sign in with Google' })
@@ -35,9 +35,9 @@ describe('public contribution flows', () => {
     render(<MemoryRouter>{kind === 'tool'
       ? <PublicToolsPage />
       : <TimelinePage searchQuery="" onSearchChange={() => {}} />}</MemoryRouter>)
-    expect(screen.getByRole('link', { name: 'New ' + kind }).getAttribute('href')).toBe(kind === 'tool' ? '/tools/new' : '/new')
+    expect(screen.getByRole('link', { name: kind === 'tool' ? 'New tool' : '＋ Share' }).getAttribute('href')).toBe(kind === 'tool' ? '/tools/new' : '/new')
     expect(screen.queryByRole('link', { name: kind === 'tool' ? 'New practice' : 'New tool' })).toBeNull()
-    await screen.findByText(kind === 'tool' ? 'No matching tools.' : 'No practices have been published yet.')
+    await screen.findByText(kind === 'tool' ? 'No matching tools.' : /No practices shared yet/)
   })
 
   it('uses the practice resume target for a guest creating a practice', async () => {
@@ -57,8 +57,7 @@ describe('public contribution flows', () => {
       <Route path="/practice/:id" element={<p>Created practice</p>} />
     </Routes></MemoryRouter></PublicSessionProvider>)
 
-    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'A useful routine' } })
-    fireEvent.change(screen.getByLabelText('Practice'), { target: { value: 'First, check the result.' } })
+    fireEvent.change(await screen.findByLabelText('Practice'), { target: { value: 'A useful routine\n\nFirst, check the result.' } })
     fireEvent.click(screen.getByRole('button', { name: 'Publish practice' }))
 
     expect(await screen.findByText('Created practice')).toBeTruthy()
@@ -66,7 +65,7 @@ describe('public contribution flows', () => {
     expect(request?.[1]).toMatchObject({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Open-Practices': '1' },
-      body: JSON.stringify({ title: 'A useful routine', body: 'First, check the result.' }),
+      body: JSON.stringify({ body: 'A useful routine\n\nFirst, check the result.' }),
     })
   })
 
@@ -77,7 +76,7 @@ describe('public contribution flows', () => {
         : jsonResponse({ id: 'new-tool' }, 201))
     vi.stubGlobal('fetch', fetchMock)
     render(<PublicSessionProvider><MemoryRouter initialEntries={['/tools/new']}><Routes>
-      <Route path="/tools/new" element={<><Header theme="day" onThemeChange={() => {}} /><NewToolPage /></>} />
+      <Route path="/tools/new" element={<><Header /><NewToolPage /></>} />
       <Route path="/tools/:id" element={<p>Created tool</p>} />
     </Routes></MemoryRouter></PublicSessionProvider>)
 

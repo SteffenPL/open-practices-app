@@ -91,7 +91,7 @@ function Composer({ id, userId }: { id?: string; userId: string }) {
         }
         setOriginal(record)
         setOverrides(record.install_overrides ?? {})
-        setTitle(record.title)
+        setTitle(record.title ?? '')
         setBody(content)
         setLegacy(elements)
         setOldMentions(existing)

@@ -39,23 +39,12 @@ def verify(base, snapshot):
         if entry != post:
             raise ValueError("List and detail disagree")
         source = match(posts, ["id"], post)
-        compare(post, source, source.keys())
+        compare(post, source, ["id", "author_id", "image_path", "source_url", "published_at", "last_significant_at", "updated_at", "mention_format", "install_overrides"])
+        for preserved_text in (source.get("title"), source.get("body")):
+            if preserved_text and preserved_text.strip() not in post["body"]:
+                raise ValueError("Legacy title or body was not carried into the body-first Practice")
         author = match(tables["public.profiles"], ["id"], post["author"])
         compare(post["author"], author, ["id", "display_name", "avatar_url"])
-        elements = [row for row in tables["public.elements"] if row["practice_id"] == post["id"]]
-        if len(elements) != len(post["elements"]):
-            raise ValueError("Element count differs")
-        for element in post["elements"]:
-            row = match(elements, ["id"], element)
-            compare(element, row, row.keys())
-            options = [o for o in tables["public.options"] if o["element_id"] == element["id"]]
-            if len(options) != len(element["options"]):
-                raise ValueError("Option count differs")
-            for option in element["options"]:
-                row = match(options, ["id"], option)
-                compare(option, row, row.keys())
-                if option["tool_id"] and option["tool"] != get("/api/tools/" + option["tool_id"]):
-                    raise ValueError("Option tool differs")
         mentions = [row for row in tables["public.practice_tool_mentions"] if row["practice_id"] == post["id"]]
         if len(mentions) != len(post["mentions"]):
             raise ValueError("Mention count differs")

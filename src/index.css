@@ -2,12 +2,29 @@
 * { box-sizing: border-box; }
 body { min-width: 320px; min-height: 100vh; margin: 0; }
 .app-shell {
-  --app-paper: #f5f7f3; --app-surface: #fff; --app-ink: #202821; --app-muted: #657068;
-  --app-rule: #d5ddd5; --app-accent: #456a50; --app-pop: #b2c281; --app-error: #a93232;
-  --title-face: 'Spectral', Georgia, serif; --title-weight: 400;
+  --app-paper: #fff; --app-surface: #fff; --app-ink: #171717; --app-muted: #777;
+  --app-rule: #dedede; --app-accent: #171717; --app-pop: #777; --app-error: #a93232;
+  --title-face: 'Source Sans 3 Variable', system-ui, sans-serif; --title-weight: 650;
   min-height: 100vh; color: var(--app-ink); background: var(--app-paper); color-scheme: light;
   transition: color .2s ease, background-color .2s ease;
 }
+.app-shell.app-theme-night { --app-paper:#fff; --app-surface:#fff; --app-ink:#171717; --app-muted:#777; --app-rule:#dedede; --app-accent:#171717; --app-pop:#777; color-scheme:light; }
+.app-shell { font-size: 17px; }
+.site-header { background:#fff; }
+.site-header-inner { min-height:4rem; max-width:760px; }
+.brand-mark { display:none; }
+.brand-name { font-size:1.05rem; font-weight:750; }
+.section-nav { justify-content:center; }
+.section-nav a { padding:.7rem .4rem; border-bottom:2px solid transparent; color:#666; text-decoration:none; }
+.section-nav a.active { border-color:#171717; color:#171717; }
+.site-login,.account-trigger { border:0; font-size:.92rem!important; }
+.page { max-width:760px; padding-top:1.5rem; }
+.app-shell h1 { font-size:1.7rem; }
+.app-shell p { line-height:1.5; }
+.app-shell button,.app-shell input:not([type='radio']):not([type='checkbox']):not([type='file']),.app-shell textarea { font-size:1rem; }
+.app-shell a.primary-as-link,.app-shell button.primary { background:#171717; color:#fff; border-color:#171717; font-size:.95rem; }
+.app-shell .practice-detail { gap:1rem; }
+.practice-detail > :is(.markdown-body,.practice-key-message) { font-size:1.22rem; line-height:1.65; }
 .app-shell.app-theme-night {
   --app-paper: #0c0d0f; --app-surface: #17191d; --app-ink: #f2f3f5; --app-muted: #a4a8b0;
   --app-rule: #33363c; --app-accent: #ff903e; --app-pop: #ffab68; --app-error: #ff9696;

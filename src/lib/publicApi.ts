@@ -1,11 +1,9 @@
 import type { Practice } from './types'
 import type { PracticeMention } from './mentionService'
 import type { PracticeToolLink } from './elementService'
-import type { Element } from './types'
 
 export interface PublicPractice extends Practice {
   image_url?: string | null
-  elements?: Element[]
   mentions?: PracticeMention[]
 }
 
@@ -35,14 +33,6 @@ export async function getPublicPractice(id: string): Promise<PublicPractice> {
 
 export function practiceTools(practice: PublicPractice): PracticeToolLink[] {
   const tools = new Map<string, PracticeToolLink>()
-  for (const element of practice.elements ?? []) {
-    for (const option of element.options ?? []) {
-      if (option.tool) {
-        const tool = option.tool as typeof option.tool & { slug?: string; install_command?: string | null; website_url?: string | null }
-        tools.set(tool.id, { ...tool, slug: tool.slug || tool.name, install_command: tool.install_command ?? null } as PracticeToolLink)
-      }
-    }
-  }
   for (const mention of practice.mentions ?? []) {
     tools.set(mention.tool.id, { ...mention.tool, slug: mention.tool.slug ?? mention.tool.name })
   }

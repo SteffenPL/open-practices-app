@@ -23,24 +23,24 @@ class ReadOnlyServerTests(unittest.TestCase):
         conn = sqlite3.connect(cls.db_path)
         conn.executescript("""
           CREATE TABLE profiles(id TEXT PRIMARY KEY, display_name TEXT, avatar_url TEXT, created_at TEXT, private_email TEXT);
-          CREATE TABLE practices(id TEXT PRIMARY KEY, author_id TEXT, title TEXT, body TEXT, image_path TEXT, source_url TEXT, published_at TEXT, last_significant_at TEXT, updated_at TEXT, mention_format INTEGER, install_overrides TEXT, private_note TEXT);
-          CREATE TABLE elements(id TEXT PRIMARY KEY, practice_id TEXT, position INTEGER, name TEXT, description TEXT, require_options TEXT, reject_options TEXT);
-          CREATE TABLE options(id TEXT PRIMARY KEY, element_id TEXT, position INTEGER, name TEXT, description TEXT, tool_id TEXT);
+          CREATE TABLE practices(id TEXT PRIMARY KEY, author_id TEXT, body TEXT, image_path TEXT, source_url TEXT, published_at TEXT, last_significant_at TEXT, updated_at TEXT, mention_format INTEGER, install_overrides TEXT, private_note TEXT);
           CREATE TABLE tools(id TEXT PRIMARY KEY, apm_id TEXT, repo_url TEXT, name TEXT, description TEXT, created_at TEXT, slug TEXT, website_url TEXT, install_command TEXT, updated_at TEXT, merged_into TEXT, urls TEXT, name_aliases TEXT, commands TEXT, install_commands TEXT, private_token TEXT);
           CREATE TABLE tool_revisions(id TEXT, tool_id TEXT, editor_id TEXT, action TEXT, before TEXT, after TEXT, created_at TEXT);
           CREATE TABLE practice_tool_setups(practice_id TEXT, tool_id TEXT, install_command TEXT, notes TEXT);
           CREATE TABLE practice_tool_mentions(practice_id TEXT, position INTEGER, tool_id TEXT, token TEXT);
+          CREATE TABLE comments(id TEXT PRIMARY KEY, practice_id TEXT, author_id TEXT, body TEXT, created_at TEXT, updated_at TEXT);
+          CREATE TABLE practice_reactions(practice_id TEXT, owner_id TEXT, created_at TEXT, PRIMARY KEY(practice_id,owner_id));
+          CREATE TABLE saved_practices(practice_id TEXT, owner_id TEXT, created_at TEXT, PRIMARY KEY(practice_id,owner_id));
           INSERT INTO profiles VALUES ('11111111-1111-1111-1111-111111111111','Reader',NULL,'2026-01-01','secret@example.com');
-          INSERT INTO practices VALUES ('22222222-2222-2222-2222-222222222222','11111111-1111-1111-1111-111111111111','Public practice','body',NULL,NULL,'2026-01-01','2026-01-02','2026-01-02',1,'{}','private');
-          INSERT INTO elements VALUES ('33333333-3333-3333-3333-333333333333','22222222-2222-2222-2222-222222222222',0,'Step',NULL,'[]','[]');
+          INSERT INTO practices VALUES ('22222222-2222-2222-2222-222222222222','11111111-1111-1111-1111-111111111111','Public practice body',NULL,NULL,'2026-01-01','2026-01-02','2026-01-02',1,'{}','private');
           INSERT INTO tools VALUES ('44444444-4444-4444-4444-444444444444',NULL,NULL,'Tool',NULL,'2026-01-01','tool',NULL,'run tool','2026-01-01',NULL,'[]','[]','[]','{}','hidden');
-          INSERT INTO options VALUES ('55555555-5555-5555-5555-555555555555','33333333-3333-3333-3333-333333333333',0,'Use tool',NULL,'44444444-4444-4444-4444-444444444444');
           INSERT INTO practice_tool_setups VALUES ('22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','run tool','setup notes');
           INSERT INTO practice_tool_mentions VALUES ('22222222-2222-2222-2222-222222222222',0,'44444444-4444-4444-4444-444444444444','#tool');
+          INSERT INTO comments VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','22222222-2222-2222-2222-222222222222','11111111-1111-1111-1111-111111111111','A reply','2026-01-02','2026-01-02');
         """)
-        conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", ('88888888-8888-8888-8888-888888888888','11111111-1111-1111-1111-111111111111','Other public','body',None,None,'2026-01-01','2026-01-01','2026-01-01',0,'{}','private'))
-        conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", ('66666666-6666-6666-6666-666666666666','11111111-1111-1111-1111-111111111111','Future','body',None,None,'2099-01-01','2099-01-01','2099-01-01',0,'{}','private'))
-        conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", ('77777777-7777-7777-7777-777777777777','11111111-1111-1111-1111-111111111111','Unpublished','body',None,None,None,'2026-01-01','2026-01-01',0,'{}','private'))
+        conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?)", ('88888888-8888-8888-8888-888888888888','11111111-1111-1111-1111-111111111111','Other public',None,None,'2026-01-01','2026-01-01','2026-01-01',0,'{}','private'))
+        conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?)", ('66666666-6666-6666-6666-666666666666','11111111-1111-1111-1111-111111111111','Future',None,None,'2099-01-01','2099-01-01','2099-01-01',0,'{}','private'))
+        conn.execute("INSERT INTO practices VALUES (?,?,?,?,?,?,?,?,?,?,?)", ('77777777-7777-7777-7777-777777777777','11111111-1111-1111-1111-111111111111','Unpublished',None,None,None,'2026-01-01','2026-01-01',0,'{}','private'))
         conn.commit(); conn.close()
         os.environ["SQLITE_DB_PATH"] = str(cls.db_path)
         os.environ["APP_DIST_DIR"] = str(cls.dist_dir)
@@ -120,7 +120,9 @@ class ReadOnlyServerTests(unittest.TestCase):
         self.assertEqual(record["author"]["display_name"], "Reader")
         self.assertNotIn("private_email", record["author"])
         self.assertNotIn("private_note", record)
-        self.assertEqual(record["elements"][0]["options"][0]["tool"]["name"], "Tool")
+        self.assertNotIn("title", record)
+        self.assertNotIn("elements", record)
+        self.assertEqual(record["reply_count"], 1)
         self.assertEqual(record["mentions"][0]["notes"], "setup notes")
         self.assertNotIn("private_token", record["mentions"][0]["tool"])
 
@@ -140,6 +142,18 @@ class ReadOnlyServerTests(unittest.TestCase):
         _, _, body = self.get("/api/tools")
         self.assertEqual(json.loads(body)["items"][0]["name"], "Tool")
 
+    def test_thread_replies_and_practice_actions(self):
+        _, _, body = self.get("/api/practices/22222222-2222-2222-2222-222222222222/comments")
+        self.assertEqual(json.loads(body)["items"][0]["body"], "A reply")
+        with self.post_json("/api/practices/22222222-2222-2222-2222-222222222222/comments", {"body": "Another thought"}) as response:
+            self.assertEqual(response.status, 201)
+        with self.post_json("/api/practices/22222222-2222-2222-2222-222222222222/heart", {}) as response:
+            self.assertTrue(json.load(response)["active"])
+        with self.post_json("/api/practices/22222222-2222-2222-2222-222222222222/heart", {}) as response:
+            self.assertFalse(json.load(response)["active"])
+        with self.post_json("/api/practices/22222222-2222-2222-2222-222222222222/save", {}) as response:
+            self.assertTrue(json.load(response)["active"])
+
     def test_writes_and_private_endpoints_are_rejected(self):
         request = urllib.request.Request(self.base + "/api/practices", data=b"{}", method="POST")
         with self.assertRaises(urllib.error.HTTPError) as err:
@@ -152,13 +166,13 @@ class ReadOnlyServerTests(unittest.TestCase):
     def test_owner_writes_are_authenticated_and_scoped(self):
         from server import google_login
 
-        request = urllib.request.Request(self.base + "/api/practices", data=b'{"title":"X","body":"Y"}', headers={"Content-Type": "application/json", "X-Open-Practices": "1"}, method="POST")
+        request = urllib.request.Request(self.base + "/api/practices", data=b'{"body":"Y"}', headers={"Content-Type": "application/json", "X-Open-Practices": "1"}, method="POST")
         with self.assertRaises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(request)
         self.assertEqual(error.exception.code, 401)
 
         with self.assertRaises(urllib.error.HTTPError) as error:
-            self.post_json("/api/practices", {"title": "Outsider", "body": "Body"}, owner="99999999-9999-9999-9999-999999999999")
+            self.post_json("/api/practices", {"body": "Body"}, owner="99999999-9999-9999-9999-999999999999")
         self.assertEqual(error.exception.code, 401)
 
         with self.assertRaises(urllib.error.HTTPError) as error:
@@ -177,7 +191,7 @@ class ReadOnlyServerTests(unittest.TestCase):
         })) as response:
             self.assertEqual(json.load(response)["displayName"], "Reader New")
 
-        with self.post_json("/api/practices", {"title": "Owner post", "body": "Body"}) as response:
+        with self.post_json("/api/practices", {"body": "Body"}) as response:
             self.assertEqual(response.status, 201)
             practice_id = json.load(response)["id"]
         with sqlite3.connect(self.db_path) as conn:

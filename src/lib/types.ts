@@ -51,7 +51,7 @@ export interface Practice {
   mention_format?: boolean
   id: string
   author_id: string
-  title: string
+  title?: string
   body: string
   image_path: string | null
   source_url: string | null
@@ -59,6 +59,7 @@ export interface Practice {
   last_significant_at: string
   updated_at: string
   author?: Profile | null
+  reply_count?: number
 }
 
 export interface Comment {

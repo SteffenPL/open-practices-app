@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import { googleSignInHref } from '../auth/sessionLinks'
@@ -21,8 +21,9 @@ function SignInPrompt({ kind }: { kind: Kind }) {
 function CreateForm({ kind }: { kind: Kind }) {
   const { session, loading } = usePublicSession()
   const navigate = useNavigate()
-  const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
+  const [showFormat, setShowFormat] = useState(false)
+  const bodyInput = useRef<HTMLTextAreaElement>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [url, setUrl] = useState('')
@@ -36,11 +37,11 @@ function CreateForm({ kind }: { kind: Kind }) {
     event.preventDefault()
     if (busy) return
     setError('')
-    const payload = kind === 'practice' ? { title: title.trim(), body: body.trim() } : {
+    const payload = kind === 'practice' ? { body: body.trim() } : {
       name: name.trim(), description: description.trim(), url: url.trim(),
     }
-    if (kind === 'practice' && (!payload.title || !payload.body)) {
-      setError('Enter a title and practice description.')
+    if (kind === 'practice' && !payload.body) {
+      setError('Write something to share.')
       return
     }
     if (kind === 'tool' && (!payload.name || !payload.description || !/^https?:\/\//i.test(payload.url))) {
@@ -66,6 +67,22 @@ function CreateForm({ kind }: { kind: Kind }) {
     }
   }
 
+  function format(prefix: string, suffix = prefix, placeholder = 'text') {
+    const input = bodyInput.current
+    if (!input) return
+    const start = input.selectionStart
+    const end = input.selectionEnd
+    const selected = body.slice(start, end)
+    const content = selected || placeholder
+    const inserted = `${prefix}${content}${suffix}`
+    const next = `${body.slice(0, start)}${inserted}${body.slice(end)}`
+    setBody(next)
+    requestAnimationFrame(() => {
+      input.focus()
+      input.setSelectionRange(start + prefix.length, start + prefix.length + content.length)
+    })
+  }
+
   const isPractice = kind === 'practice'
   return <main className="page create-page"><section className="card create-card">
     <Link className="create-back" to={isPractice ? '/' : '/tools'}>← {isPractice ? 'Practices' : 'Tools'}</Link>
@@ -73,10 +90,15 @@ function CreateForm({ kind }: { kind: Kind }) {
     <p className="muted">You’re signed in as {session.displayName || 'a contributor'}.</p>
     <form className="create-form" onSubmit={event => void submit(event)}>
       {isPractice ? <>
-        <label htmlFor="practice-title">Title</label>
-        <input id="practice-title" name="title" value={title} onChange={event => setTitle(event.target.value)} required maxLength={160} />
-        <label htmlFor="practice-body">Practice</label>
-        <textarea id="practice-body" name="body" value={body} onChange={event => setBody(event.target.value)} required rows={9} />
+        <div className="share-composer">
+          <div className="share-composer-tools">
+            <button type="button" aria-expanded={showFormat} aria-label="Toggle formatting" onClick={() => setShowFormat(value => !value)}>Aa</button>
+            <span>Share a practice</span>
+          </div>
+          {showFormat && <div className="format-bar" aria-label="Formatting shortcuts"><button type="button" aria-label="Bold" onClick={() => format('**')}><b>B</b></button><button type="button" aria-label="Italic" onClick={() => format('*')}><i>I</i></button><button type="button" aria-label="Inline code" onClick={() => format('`')}>{'<>'}</button><button type="button" aria-label="Bulleted list" onClick={() => format('- ', '', 'item')}>List</button><button type="button" aria-label="Code block" onClick={() => format('```\n', '\n```', 'code')}>Code block</button></div>}
+          <textarea ref={bodyInput} id="practice-body" name="body" aria-label="Practice" placeholder="What have you been practicing?" value={body} onChange={event => setBody(event.target.value)} required rows={7} />
+          <label className="composer-hint" htmlFor="practice-body">A useful setup, workflow, or thing you learned.</label>
+        </div>
       </> : <>
         <label htmlFor="tool-name">Tool name</label>
         <input id="tool-name" name="name" value={name} onChange={event => setName(event.target.value)} required maxLength={120} />

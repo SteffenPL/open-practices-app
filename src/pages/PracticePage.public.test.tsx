@@ -38,13 +38,12 @@ describe('public practice detail', () => {
       <Route path="/practice/:id" element={<PracticePage />} />
     </Routes></MemoryRouter>)
 
-    expect(await screen.findByRole('heading', { name: 'Use an example tool' })).toBeTruthy()
+    expect(await screen.findByText((_content, element) => element?.classList.contains('practice-key-message') ?? false)).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Use an example tool' })).toBeNull()
     expect(screen.getByText((_content, element) => element?.classList.contains('practice-meta') ?? false)).toBeTruthy()
-    expect(screen.getByText('Preparation')).toBeTruthy()
-    expect(screen.getByText('Get ready.')).toBeTruthy()
-    expect(screen.getByText('Install it')).toBeTruthy()
-    expect(screen.getByRole('link', { name: '#example-tool' }).getAttribute('href')).toBe('/tools/tool-1')
-    expect(screen.getByText('npm install example-tool')).toBeTruthy()
+    expect(screen.queryByText('Preparation')).toBeNull()
+    expect(screen.queryByText('Install it')).toBeNull()
+    expect(screen.getByRole('link', { name: '#example-tool::review' }).getAttribute('href')).toBe('/tools/tool-1')
     expect(screen.getByRole('link', { name: 'github.com/acme/repo' }).getAttribute('href')).toBe('https://github.com/acme/repo')
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/practices/practice-1', { headers: { Accept: 'application/json' } }))
   })

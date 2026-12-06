@@ -1,15 +1,11 @@
-import { LegacyPracticeNotes } from '../components/LegacyPracticeNotes'
 import { PracticeText } from '../components/PracticeText'
-import { InstallList } from '../components/MentionSetup'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { getPublicPractice, isSignificantPublicUpdate, practiceTools, publicImageUrl, type PublicPractice } from '../lib/publicApi'
+import { getPublicPractice, isSignificantPublicUpdate, publicImageUrl, type PublicPractice } from '../lib/publicApi'
 import type { PracticeMention } from '../lib/mentionService'
-import type { Element } from '../lib/types'
 import { formatDate } from '../lib/markdown'
-import { splitGuidedPracticeBody } from './guidedPracticeContent'
 
 const practiceMarkdownComponents = {
   a: ({ href, children }: { href?: string; children?: ReactNode }) =>
@@ -26,7 +22,6 @@ function sourceDisplayUrl(rawUrl: string): string {
 export function PracticePage() {
   const { id } = useParams<{ id: string }>()
   const [practice, setPractice] = useState<PublicPractice | null>(null)
-  const [elements, setElements] = useState<Element[]>([])
   const [mentions, setMentions] = useState<PracticeMention[]>([])
   const [error, setError] = useState<string | null>(null)
 
@@ -34,14 +29,12 @@ export function PracticePage() {
     if (!id) return
     let active = true
     setPractice(null)
-    setElements([])
     setMentions([])
     setError(null)
     getPublicPractice(id)
       .then(post => {
         if (active) {
           setPractice(post)
-          setElements(post.elements ?? [])
           setMentions(post.mentions ?? [])
         }
       })
@@ -71,24 +64,16 @@ export function PracticePage() {
     )
   }
 
-  const legacyTools = practiceTools(practice)
   const image = publicImageUrl(practice)
-  const bodyParts = splitGuidedPracticeBody(practice.body)
 
   return (
     <main className="page">
       <article className="practice-detail">
         <Link className="practice-back" to="/">← Practices</Link>
-        <h1>{practice.title}</h1>
         {practice.mention_format
           ? <p className="practice-key-message"><PracticeText text={practice.body} mentions={mentions} /></p>
-          : <div className="markdown-body"><Markdown remarkPlugins={[remarkGfm]} components={practiceMarkdownComponents}>{bodyParts.opening}</Markdown></div>}
-        <InstallList legacyTools={practice.mention_format ? undefined : legacyTools} mentions={mentions} title={practice.title} overrides={practice.install_overrides} />
+          : <div className="markdown-body"><Markdown remarkPlugins={[remarkGfm]} components={practiceMarkdownComponents}>{practice.body}</Markdown></div>}
         {image && <img className="practice-image" src={image} alt="" />}
-        <LegacyPracticeNotes elements={elements} />
-        {!practice.mention_format && bodyParts.closing && <div className="markdown-body practice-closing">
-          <Markdown remarkPlugins={[remarkGfm]} components={practiceMarkdownComponents}>{bodyParts.closing}</Markdown>
-        </div>}
         <p className="muted practice-meta">
           {practice.author?.avatar_url && (
             <img

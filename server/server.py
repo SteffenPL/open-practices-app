@@ -25,11 +25,9 @@ DB_PATH = Path(os.environ.get("SQLITE_DB_PATH", ROOT / "data" / "app.sqlite")).r
 UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
 
 # These are the only columns allowed to cross the public API boundary.
-PRACTICE_FIELDS = ("id", "author_id", "title", "body", "image_path", "source_url",
+PRACTICE_FIELDS = ("id", "author_id", "body", "image_path", "source_url",
                    "published_at", "last_significant_at", "updated_at", "mention_format", "install_overrides")
 PROFILE_FIELDS = ("id", "display_name", "avatar_url")
-ELEMENT_FIELDS = ("id", "practice_id", "position", "name", "description", "require_options", "reject_options")
-OPTION_FIELDS = ("id", "element_id", "position", "name", "description", "tool_id")
 TOOL_FIELDS = ("id", "apm_id", "repo_url", "name", "description", "slug", "website_url", "install_command",
                "install_commands", "updated_at", "merged_into", "urls", "name_aliases", "commands")
 MENTION_FIELDS = ("practice_id", "position", "tool_id", "token")
@@ -80,6 +78,10 @@ def as_json_bool(value):
     return bool(value)
 
 
+def timestamp_now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
 def row_dict(row: sqlite3.Row | None, allow: tuple[str, ...]) -> dict | None:
     if row is None:
         return None
@@ -123,20 +125,7 @@ def practice_detail(conn, practice_id):
     practice["author"] = select_by_id(conn, "profiles", practice.get("author_id"), PROFILE_FIELDS)
     image_path = practice.get("image_path")
     practice["image_url"] = image_path if isinstance(image_path, str) and image_path.startswith(("https://", "http://")) else None
-    elements = []
-    element_fields = ",".join(f'"{name}"' for name in ELEMENT_FIELDS)
-    rows = conn.execute(f"SELECT {element_fields} FROM elements WHERE practice_id=? ORDER BY CAST(position AS INTEGER),id", (practice_id,)).fetchall()
-    for element_row in rows:
-        element = row_dict(element_row, ELEMENT_FIELDS)
-        options = []
-        option_fields = ",".join(f'"{name}"' for name in OPTION_FIELDS)
-        for option_row in conn.execute(f"SELECT {option_fields} FROM options WHERE element_id=? ORDER BY CAST(position AS INTEGER),id", (element["id"],)):
-            option = row_dict(option_row, OPTION_FIELDS)
-            option["tool"] = tool_public(conn, option.get("tool_id")) if option.get("tool_id") else None
-            options.append(option)
-        element["options"] = options
-        elements.append(element)
-    practice["elements"] = elements
+    practice["reply_count"] = conn.execute("SELECT COUNT(*) FROM comments WHERE practice_id=?", (practice_id,)).fetchone()[0]
     practice["mentions"] = []
     mention_fields = ",".join(f'"{name}"' for name in MENTION_FIELDS)
     for mention_row in conn.execute(f"SELECT {mention_fields} FROM practice_tool_mentions WHERE practice_id=? ORDER BY CAST(position AS INTEGER)", (practice_id,)):
@@ -217,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_api(self, path, query):
         if self.command == "POST":
-            if path in {"/api/profile", "/api/practices", "/api/tools"}:
+            if path in {"/api/profile", "/api/practices", "/api/tools"} or re.fullmatch(r"/api/practices/[0-9a-fA-F-]{36}/(comments|heart|save)", path):
                 self.handle_owner_write(path)
             else:
                 self.reject_write()
@@ -232,6 +221,14 @@ class Handler(BaseHTTPRequestHandler):
                     rows = conn.execute("SELECT id FROM practices WHERE published_at IS NOT NULL AND datetime(published_at)<=CURRENT_TIMESTAMP ORDER BY last_significant_at DESC, published_at DESC, id DESC LIMIT ? OFFSET ?", (limit + 1, (page - 1) * limit)).fetchall()
                     practices = [practice_detail(conn, row["id"]) for row in rows[:limit]]
                     self.send_json(200, {"items": practices, "has_more": len(rows) > limit})
+                    return
+                match = re.fullmatch(r"/api/practices/([0-9a-fA-F-]{36})/comments", path)
+                if match:
+                    published = conn.execute("SELECT 1 FROM practices WHERE id=? AND published_at IS NOT NULL AND datetime(published_at)<=CURRENT_TIMESTAMP", (match.group(1),)).fetchone()
+                    if not published:
+                        self.send_json(404, {"error": "Not found."}); return
+                    rows = conn.execute("SELECT c.id,c.practice_id,c.author_id,c.body,c.created_at,p.display_name FROM comments c LEFT JOIN profiles p ON p.id=c.author_id WHERE c.practice_id=? ORDER BY c.created_at,c.id", (match.group(1),)).fetchall()
+                    self.send_json(200, {"items": [dict(row) for row in rows]})
                     return
                 if path.startswith("/api/practices/"):
                     practice_id = path.removeprefix("/api/practices/")
@@ -292,7 +289,10 @@ class Handler(BaseHTTPRequestHandler):
             with writable_database() as conn:
                 if conn.execute("SELECT 1 FROM profiles WHERE id=?", (owner,)).fetchone() is None:
                     raise PermissionError
-                if path == "/api/profile":
+                interaction = re.fullmatch(r"/api/practices/([0-9a-fA-F-]{36})/(comments|heart|save)", path)
+                if interaction:
+                    result = (201, self.practice_interaction(conn, owner, interaction.group(1), interaction.group(2), payload))
+                elif path == "/api/profile":
                     result = (200, self.create_or_update_profile(conn, owner, payload))
                 elif path == "/api/practices":
                     result = (201, self.create_practice(conn, owner, payload))
@@ -323,21 +323,47 @@ class Handler(BaseHTTPRequestHandler):
         return {"displayName": display_name}
 
     def create_practice(self, conn, owner, payload):
-        if set(payload) != {"title", "body"}:
-            raise ValueError("Provide only title and body.")
-        title, body = payload["title"], payload["body"]
-        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 160:
-            raise ValueError("title must contain 1 to 160 characters.")
+        if set(payload) != {"body"}:
+            raise ValueError("Provide only body.")
+        body = payload["body"]
         if not isinstance(body, str) or len(body) > 50000:
             raise ValueError("body must be text up to 50000 characters.")
-        title = title.strip()
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        body = body.strip()
+        if not body:
+            raise ValueError("body must contain text.")
+        now = timestamp_now()
         practice_id = str(uuid.uuid4())
         conn.execute(
-            "INSERT INTO practices (id,author_id,title,body,image_path,source_url,published_at,last_significant_at,updated_at,mention_format,install_overrides) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (practice_id, owner, title, body, None, None, now, now, now, 0, "{}"),
+            "INSERT INTO practices (id,author_id,body,image_path,source_url,published_at,last_significant_at,updated_at,mention_format,install_overrides) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (practice_id, owner, body, None, None, now, now, now, 0, "{}"),
         )
         return {"id": practice_id}
+
+    def practice_interaction(self, conn, owner, practice_id, kind, payload):
+        if conn.execute("SELECT 1 FROM practices WHERE id=? AND published_at IS NOT NULL", (practice_id,)).fetchone() is None:
+            raise ValueError("Practice not found.")
+        table = "practice_reactions" if kind == "heart" else "saved_practices"
+        if kind in {"heart", "save"}:
+            if payload:
+                raise ValueError("This action does not accept fields.")
+            row = conn.execute(f"SELECT 1 FROM {table} WHERE practice_id=? AND owner_id=?", (practice_id, owner)).fetchone()
+            if row:
+                conn.execute(f"DELETE FROM {table} WHERE practice_id=? AND owner_id=?", (practice_id, owner))
+                active = False
+            else:
+                now = timestamp_now()
+                conn.execute(f"INSERT INTO {table}(practice_id,owner_id,created_at) VALUES(?,?,?)", (practice_id, owner, now))
+                active = True
+            return {"active": active}
+        if kind == "comments":
+            body = payload.get("body") if set(payload) == {"body"} else None
+            if not isinstance(body, str) or not body.strip() or len(body) > 10000:
+                raise ValueError("Write a reply up to 10000 characters.")
+            comment_id = str(uuid.uuid4())
+            now = timestamp_now()
+            conn.execute("INSERT INTO comments(id,practice_id,author_id,body,created_at,updated_at) VALUES(?,?,?,?,?,?)", (comment_id, practice_id, owner, body.strip(), now, now))
+            return {"id": comment_id}
+        raise ValueError("Unsupported action.")
 
     def create_tool(self, conn, owner, payload):
         if set(payload) != {"name", "description", "url"}:
@@ -360,7 +386,7 @@ class Handler(BaseHTTPRequestHandler):
         tool_id = str(uuid.uuid4())
         slug_part = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-") or "tool"
         slug = f"{slug_part[:140]}-{tool_id[:8]}"
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        now = timestamp_now()
         fields = {
             "id": tool_id, "apm_id": None, "repo_url": None, "name": name.strip(),
             "description": description.strip() or None, "created_at": now, "slug": slug,

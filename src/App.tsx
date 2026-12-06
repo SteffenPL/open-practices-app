@@ -1,33 +1,15 @@
 import { installOSLabels, useInstallOS, type InstallOS } from './lib/installCommands'
-import { useState } from 'react'
-import { HashRouter, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import { Header } from './components/Header'
 import { TimelinePage } from './pages/TimelinePage'
 import { PracticePage } from './pages/PracticePage'
 import { PublicToolsPage, PublicToolPage } from './pages/PublicToolsPage'
 import { NewPracticePage, NewToolPage } from './pages/CreatePages'
 import { PublicSessionProvider } from './auth/PublicSessionProvider'
-import { PracticesPrototype } from './pages/PracticesPrototype'
 
 function Shell() {
-  const location = useLocation()
   const [os, setOS] = useInstallOS()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [theme, setTheme] = useState<'day' | 'night'>(() => {
-    try {
-      return window.localStorage.getItem('open-practices-theme') === 'night' ? 'night' : 'day'
-    } catch {
-      return 'day'
-    }
-  })
-  const changeTheme = (nextTheme: 'day' | 'night') => {
-    setTheme(nextTheme)
-    try {
-      window.localStorage.setItem('open-practices-theme', nextTheme)
-    } catch {
-      // Theme remains usable if browser storage is unavailable.
-    }
-  }
   const searchQuery = searchParams.get('q') ?? ''
   const changeSearchQuery = (query: string) => {
     setSearchParams((previous) => {
@@ -37,14 +19,9 @@ function Shell() {
       return next
     }, { replace: true })
   }
-  if (location.pathname === '/prototype/practices') {
-    return import.meta.env.DEV
-      ? <PracticesPrototype />
-      : <Navigate to="/" replace />
-  }
   return (
-    <div className={`app-shell app-theme-${theme}`} data-color-mode={theme === 'night' ? 'dark' : 'light'}>
-      <Header theme={theme} onThemeChange={changeTheme} />
+    <div className="app-shell">
+      <Header />
       <Routes>
         <Route path="/" element={<TimelinePage searchQuery={searchQuery} onSearchChange={changeSearchQuery} />} />
         <Route path="/practice/:id" element={<PracticePage />} />
