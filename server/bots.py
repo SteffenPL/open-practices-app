@@ -115,7 +115,7 @@ def issue_token(conn: sqlite3.Connection, profile_id: str, data: dict, *, parent
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
         raise ValueError("Token name must be between 1 and 80 characters.")
     tier = data.get("tier", "read-only")
-    if tier not in TIERS:
+    if not isinstance(tier, str) or tier not in TIERS:
         raise ValueError("tier must be one of read-only, read-write, or read-write-admin.")
     parent_id = parent["token_id"] if parent else None
     if parent and parent["tier"] != "read-write-admin":
@@ -128,6 +128,8 @@ def issue_token(conn: sqlite3.Connection, profile_id: str, data: dict, *, parent
     bot_id = data.get("botId") or (parent["bot_id"] if parent else None)
     if not bot_id and not parent:
         bot_id = ensure_default_bot(conn, profile_id)["id"]
+    if not isinstance(bot_id, str):
+        raise ValueError("Choose a bot owned by this profile.")
     bot = conn.execute("SELECT id FROM bots WHERE id = ? AND owner_profile_id = ?", (bot_id, profile_id)).fetchone()
     if bot is None:
         raise ValueError("Choose a bot owned by this profile.")
