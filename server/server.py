@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
             from server.public_artifacts import handle_route as handle_public_artifact
             conn = get_db()
             try:
-                if handle_public_artifact(self, conn, path):
+                if handle_public_artifact(self, conn, path, parsed.query):
                     return
             finally:
                 conn.close()
