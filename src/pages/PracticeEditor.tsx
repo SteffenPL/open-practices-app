@@ -1,5 +1,5 @@
 import { notifyProfileActivity } from './useProfileRevision'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
@@ -17,12 +17,13 @@ import { RichDocument } from '../rich/RichContent'
 import { PracticeEditorToolbar } from './PracticeEditorToolbar'
 import { EditorLinksPlugin } from '../rich/EditorLinksPlugin'
 import { ArtifactCitationPlugin } from '../rich/ArtifactCitationPlugin'
-import { preserveAuthoredCitationLabels } from '../rich/artifactCitationLabels'
+import { artifactCitationId, ARTIFACT_CITATION_TITLE, isGeneratedArtifactLabel, preserveAuthoredCitationLabels } from '../rich/artifactCitationLabels'
+import { $isLinkNode } from '@lexical/link'
 import { richNodes, richTheme } from '../rich/nodes'
 
 const config = { namespace: 'OpenPractices', theme: richTheme, nodes: [...richNodes, CodeNode, HorizontalRuleNode, ListNode, ListItemNode, QuoteNode], onError(error: Error) { console.error('Could not render Practice content', error) } }
 
-function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState) => void; onEditor: (editor: LexicalEditor) => void }) {
+function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange: (state: EditorState) => void; onEditor: (editor: LexicalEditor) => void; onInitialCitations: (labels: Map<string, {id:string;label:string}>) => void }) {
   const [editor] = useLexicalComposerContext()
   useEffect(() => {
     const formats = IS_BOLD | IS_CODE | IS_ITALIC | IS_STRIKETHROUGH | IS_UNDERLINE
@@ -35,6 +36,21 @@ function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState
     })
     return () => { removeTextTransform(); removeHeadingTransform() }
   }, [editor])
+  useEffect(() => {
+    const labels = new Map<string, {id:string;label:string}>()
+    editor.getEditorState().read(() => {
+      const seen = new Set<string>()
+      for (const text of $getRoot().getAllTextNodes()) {
+        const link = text.getParent()
+        if (!$isLinkNode(link) || seen.has(link.getKey()) || link.getTitle() !== ARTIFACT_CITATION_TITLE) continue
+        seen.add(link.getKey())
+        const id = artifactCitationId(link.getURL())
+        const label = link.getTextContent()
+        if (id && isGeneratedArtifactLabel(label)) labels.set(link.getKey(), { id, label })
+      }
+    })
+    onInitialCitations(labels)
+  }, [editor, onInitialCitations])
   onEditor(editor)
   useEffect(() => { onChange(editor.getEditorState()) }, [editor, onChange])
   return <OnChangePlugin onChange={(state) => onChange(state)} />
@@ -46,6 +62,8 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const editorRef = useRef<LexicalEditor | null>(null)
+  const initialCitationLabels = useRef(new Map<string, {id:string;label:string}>())
+  const saveInitialCitations = useCallback((labels: Map<string, {id:string;label:string}>) => { initialCitationLabels.current = labels }, [])
   const replying = Boolean(discussionId)
   const safeSource = (() => {
     try { const url = new URL(sourceUrl || ''); return url.protocol === 'https:' && url.hostname === 'github.com' ? url.href : undefined }
@@ -59,7 +77,20 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
   async function publish() {
     if (!session?.signedIn || !state) return
     const body = state.toJSON()
-    const persistedBody = !artifactCategory && editUrl && initialBody ? preserveAuthoredCitationLabels(body as unknown as Record<string, unknown>, initialBody) : body
+    const editorLinks = state.read(() => {
+      const links: {key:string;id:string|null;title:string|null;label:string;authoredLabel?:string}[] = []
+      const seen = new Set<string>()
+      for (const text of $getRoot().getAllTextNodes()) {
+        const link = text.getParent()
+        if (!$isLinkNode(link) || seen.has(link.getKey())) continue
+        seen.add(link.getKey())
+        const id = artifactCitationId(link.getURL())
+        const initial = initialCitationLabels.current.get(link.getKey())
+        links.push({key:link.getKey(),id,title:link.getTitle(),label:link.getTextContent(),authoredLabel:initial?.id===id?initial.label:undefined})
+      }
+      return links
+    })
+    const persistedBody = !artifactCategory && editUrl && initialBody ? preserveAuthoredCitationLabels(body as unknown as Record<string, unknown>, editorLinks) : body
     setBusy(true); setError('')
     try {
       const response = await fetch(artifactCategory ? (editUrl || '/api/artifacts') : editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
@@ -89,7 +120,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
           <EditorLinksPlugin />
           <ArtifactCitationPlugin />
           <HistoryPlugin />
-          <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} />
+          <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} onInitialCitations={saveInitialCitations} />
         </div>
       </LexicalComposer>
       {artifactSourceControl}

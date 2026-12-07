@@ -1,24 +1,36 @@
 import { describe, expect, it } from 'vitest'
-import { preserveAuthoredCitationLabels } from './artifactCitationLabels'
+import { preserveAuthoredCitationLabels, type EditorCitationSnapshot } from './artifactCitationLabels'
 
-const permalink = '/artifacts/33333333-3333-4333-8333-333333333333'
+const id = '33333333-3333-4333-8333-333333333333'
+const permalink = `/artifacts/${id}`
 const citation = (label: string) => ({
   type: 'link', url: permalink, title: 'open-practices:artifact-citation',
-  children: [{ type: 'text', text: label, version: 1 }], version: 1,
+  children: [{ type: 'text', text: label, version: 1 }],
 })
+const body = (...links: ReturnType<typeof citation>[]) => ({ root: { type: 'root', children: [{ type: 'paragraph', children: links }] } })
 
 describe('preserveAuthoredCitationLabels', () => {
-  it('keeps generated citation prose as authored when the editor refreshed its display label', () => {
-    const authored = { root: { type: 'root', children: [{ type: 'paragraph', children: [citation('@ada/skills/old-name')] }] } }
-    const refreshed = { root: { type: 'root', children: [{ type: 'paragraph', children: [citation('@ada/skills/new-name')] }] } }
-    const persisted = preserveAuthoredCitationLabels(refreshed, authored)
-    expect(persisted.root).toMatchObject({ children: [{ children: [{ children: [{ text: '@ada/skills/old-name' }] }] }] })
-    expect(refreshed.root).toMatchObject({ children: [{ children: [{ children: [{ text: '@ada/skills/new-name' }] }] }] })
+  it('keeps the authored label tied to a surviving link after an earlier same-artifact mention is deleted', () => {
+    const persisted = preserveAuthoredCitationLabels(body(citation('@ada/skills/new-name')), [
+      { id, title: 'open-practices:artifact-citation', label: '@ada/skills/new-name', authoredLabel: '@ada/skills/second-old-name' },
+    ])
+    expect(persisted.root).toMatchObject({ children: [{ children: [{ children: [{ text: '@ada/skills/second-old-name' }] }] }] })
   })
 
-  it('does not rewrite a custom citation label', () => {
-    const authored = { root: { children: [{ type: 'paragraph', children: [{ ...citation('my own label'), title: null }] }] } }
-    const refreshed = structuredClone(authored)
-    expect(preserveAuthoredCitationLabels(refreshed, authored)).toEqual(authored)
+  it('preserves each authored label when multiple same-artifact mentions remain', () => {
+    const links: EditorCitationSnapshot[] = [
+      { id, title: 'open-practices:artifact-citation', label: '@ada/skills/new-name', authoredLabel: '@ada/skills/first-old-name' },
+      { id, title: 'open-practices:artifact-citation', label: '@ada/skills/new-name', authoredLabel: '@ada/skills/second-old-name' },
+    ]
+    const persisted = preserveAuthoredCitationLabels(body(citation('@ada/skills/new-name'), citation('@ada/skills/new-name')), links)
+    expect(persisted.root).toMatchObject({ children: [{ children: [{ children: [{ text: '@ada/skills/first-old-name' }] }, { children: [{ text: '@ada/skills/second-old-name' }] }] }] })
+  })
+
+  it('does not rewrite a custom label', () => {
+    const custom = { type: 'link', url: permalink, title: null, children: [{ type: 'text', text: 'my own label' }] }
+    const persisted = preserveAuthoredCitationLabels({ root: { children: [{ type: 'paragraph', children: [custom] }] } }, [
+      { id, title: null, label: 'my own label', authoredLabel: undefined },
+    ])
+    expect(persisted.root).toMatchObject({ children: [{ children: [{ children: [{ text: 'my own label' }] }] }] })
   })
 })

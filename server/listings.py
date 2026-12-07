@@ -13,6 +13,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen  
 
 _ID = re.compile(r"^[0-9a-fA-F-]{36}$")
 _NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
+_MAX_GITHUB_JSON_BYTES = 4 * 1024 * 1024
 _EXAMPLES = {
     "skill": [
         {"name": "Anthropic Skills", "url": "https://github.com/anthropics/skills/tree/main/skills"},
@@ -66,7 +67,10 @@ def _github_json(path: str):
         with build_opener(_NoRedirect).open(request, timeout=4) as response:
             if urlsplit(response.geturl()).hostname != "api.github.com":
                 raise SourceVerificationError("GitHub returned an unsafe redirect. Check the source URL and retry.")
-            return json.loads(response.read(512_000).decode("utf-8"))
+            payload = response.read(_MAX_GITHUB_JSON_BYTES + 1)
+            if len(payload) > _MAX_GITHUB_JSON_BYTES:
+                raise SourceVerificationError("GitHub returned a response that is too large to verify safely.")
+            return json.loads(payload.decode("utf-8"))
     except HTTPError as error:
         if error.code in (404, 410):
             raise SourceVerificationError("That repository or folder is missing or not publicly accessible.") from error
@@ -125,7 +129,7 @@ def verify_public_source(parsed: tuple[str, str, str, str, str]) -> tuple[str, s
 _HUMAN_DOCS = ("open-practices.md", "README.md", "AGENTS.md", "SKILL.md")
 
 
-def read_public_documentation(owner: str, repo: str, folder: str, ref: str) -> tuple[str, str] | None:
+def read_public_documentation(owner: str, repo: str, folder: str, ref: str) -> tuple[str, str, str | None] | None:
     """Read the first available human-facing document from an anonymous public source."""
     for filename in _HUMAN_DOCS:
         try:
@@ -141,7 +145,10 @@ def read_public_documentation(owner: str, repo: str, folder: str, ref: str) -> t
             raw = base64.b64decode(data["content"], validate=False).decode("utf-8", errors="replace")
         except (ValueError, UnicodeError):
             continue
-        return filename, raw[:100_000]
+        html_url = data.get("html_url")
+        if not isinstance(html_url, str) or urlsplit(html_url).hostname != "github.com":
+            html_url = None
+        return filename, raw[:100_000], html_url
     return None
 
 
@@ -254,8 +261,15 @@ def delete_listing(conn: sqlite3.Connection, profile_id: str, listing_id: str, *
 
 
 def get_listing_readme(conn: sqlite3.Connection, listing_id: str) -> str | None:
-    row = conn.execute("SELECT github_owner, github_repo, github_folder, github_ref FROM github_listings WHERE id = ?", (listing_id,)).fetchone()
+    row = conn.execute("""SELECT l.id, a.id AS artifact_id, a.deleted_at AS artifact_deleted_at,
+                          COALESCE(a.github_owner,l.github_owner) AS github_owner,
+                          COALESCE(a.github_repo,l.github_repo) AS github_repo,
+                          COALESCE(a.github_folder,l.github_folder) AS github_folder,
+                          COALESCE(a.github_ref,l.github_ref) AS github_ref
+                       FROM github_listings l LEFT JOIN artifacts a ON a.id=l.id WHERE l.id=?""", (listing_id,)).fetchone()
     if row is None:
+        return None
+    if row["artifact_id"] and row["artifact_deleted_at"]:
         return None
     return _readme(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
 
@@ -312,18 +326,6 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
             payload = _body(handler)
         except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
             conn.rollback(); _send(handler, 400, {"error": str(exc)}); return True
-    parsed_source = None
-    if handler.command == "POST" and path == "/api/listings":
-        try:
-            # A prior profile read can leave an implicit transaction open;
-            # never hold SQLite's write lock during anonymous GitHub calls.
-            if conn.in_transaction:
-                conn.commit()
-            parsed_source = verify_public_source(parse_github_source(payload.get("sourceUrl")))
-        except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
-            _send(handler, 400, {"error": str(exc)}); return True
-    if not conn.in_transaction:
-        conn.execute("BEGIN IMMEDIATE")
     authorization = handler.headers.get("Authorization", "")
     actor = None
     if authorization:
@@ -344,6 +346,18 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         profile = ensure_profile(conn, subject)
     from server.groups import primary_id
     primary_profile_id = profile["id"] if actor else primary_id(conn, profile["id"])
+    parsed_source = None
+    if handler.command == "POST" and path == "/api/listings":
+        try:
+            # Authenticate first, then release any identity/token read transaction
+            # before anonymous GitHub calls.
+            if conn.in_transaction:
+                conn.commit()
+            parsed_source = verify_public_source(parse_github_source(payload.get("sourceUrl")))
+        except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            _send(handler, 400, {"error": str(exc)}); return True
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     if handler.command == "POST" and path == "/api/listings":
         try:
             item = add_listing(conn, primary_profile_id, payload.get("category"), payload.get("sourceUrl"), payload.get("name"), actor, parsed_source)

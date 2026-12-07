@@ -42,6 +42,9 @@ class ArtifactApiTests(unittest.TestCase):
         first_item = first.response[1]["item"]
         self.assertEqual(first_item["slug"], "review-a-patch")
         artifact_id = first_item["id"]
+        profile_items=Handler("GET")
+        handle_routes(profile_items,self.conn,"/api/profile/profile-1/artifacts")
+        self.assertIsNone(profile_items.response[1]["items"][0]["editor"])
         self.conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, subject_artifact_id) VALUES ('practice-about-first', 'profile-1', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', ?)", (artifact_id,))
         self.conn.commit()
         edited = Handler("PATCH", {**data, "title": "Review pull requests"})
@@ -63,7 +66,7 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(listed.response[0],200)
         replacement_item=listed.response[1]["items"][0]
         self.assertEqual(replacement_item["title"],"Review pull requests")
-        self.assertEqual(replacement_item["editor"]["display_name"],"Author")
+        self.assertIsNone(replacement_item["editor"])
 
     @patch("server.artifacts.verify_public_source")
     @patch("server.google_login.session_owner", return_value="subject-1")
@@ -235,6 +238,13 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(delete_collection.response[0],405)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM artifacts").fetchone()[0],0)
 
+    def test_composer_subject_lookup_returns_only_subject_fields(self):
+        artifact="11111111-1111-4111-8111-111111111111"
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug) VALUES(?,?,?,?,?)",(artifact,"profile-1","skill","Review","review")); self.conn.commit()
+        handler=Handler("GET")
+        handle_routes(handler,self.conn,f"/api/artifacts/{artifact}")
+        self.assertEqual(handler.response[1]["item"],{"id":artifact,"title":"Review","permalink":f"/artifacts/{artifact}","removed":False})
+
     def test_human_create_from_linked_alias_belongs_to_current_primary(self):
         from server.groups import link_profiles
         self.conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES('profile-2','subject-2','Other')")
@@ -254,6 +264,20 @@ class ArtifactApiTests(unittest.TestCase):
         handler=Handler("GET")
         handle_routes(handler,self.conn,"/api/artifact-address",{"profileId":["profile-1"],"category":["skill"],"title":["Review a patch"]})
         self.assertEqual(handler.response,(200,{"path":"/u/verified-login/skills/review-a-patch-2"}))
+
+    def test_preview_matches_merged_duplicate_assignment_for_create_and_rename(self):
+        from server.groups import link_profiles
+        self.conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES('profile-2','subject-2','Other')")
+        link_profiles(self.conn,"profile-1","profile-2")
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,created_at) VALUES(?,?,?,?,?,?)",("11111111-1111-4111-8111-111111111111","profile-1","skill","Review","review","2026-01-01"))
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,created_at) VALUES(?,?,?,?,?,?)",("22222222-2222-4222-8222-222222222222","profile-2","skill","Review","review","2026-01-02"))
+        self.conn.commit()
+        create=Handler("GET")
+        handle_routes(create,self.conn,"/api/artifact-address",{"profileId":["profile-1"],"category":["skill"],"title":["Review"]})
+        self.assertEqual(create.response[1]["path"],"/u/profile-1/skills/review-2-2")
+        rename=Handler("GET")
+        handle_routes(rename,self.conn,"/api/artifact-address",{"profileId":["profile-1"],"category":["skill"],"title":["Review"],"exclude":["11111111-1111-4111-8111-111111111111"]})
+        self.assertEqual(rename.response[1]["path"],"/u/profile-1/skills/review")
 
 class ArtifactHtmlTests(unittest.TestCase):
     def test_rich_content_escapes_text_and_rejects_unsafe_link_targets(self):
@@ -349,14 +373,14 @@ class PublicArtifactRouteTests(unittest.TestCase):
         self.assertEqual(response.headers_out["Cache-Control"], "public, max-age=0, must-revalidate")
         conn.close()
 
-    @patch("server.public_artifacts.read_public_documentation", return_value=("README.md", "# Human guide\n\nUse <care>fully."))
+    @patch("server.public_artifacts.read_public_documentation", return_value=("README.md", "# Human guide\n\n[Setup](./setup.md)\n\nUse <care>fully.", "https://github.com/owner/repo/blob/feature/review/docs/README.md"))
     def test_public_reader_uses_safe_upstream_human_documentation(self, _read_docs):
         import io
         from server.public_artifacts import handle_route
         conn=sqlite3.connect(":memory:"); conn.row_factory=sqlite3.Row; initialize_schema(conn)
         profile="11111111-1111-4111-8111-111111111111"; artifact="33333333-3333-4333-8333-333333333333"
         conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES(?,?,?)",(profile,"public","Author"))
-        conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo) VALUES(?,?,?,?,?,?,?,?)",(artifact,profile,"skill","Remote","remote","https://github.com/owner/repo","owner","repo")); conn.commit()
+        conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo,github_folder,github_ref) VALUES(?,?,?,?,?,?,?,?,?,?)",(artifact,profile,"skill","Remote","remote","https://github.com/owner/repo/tree/feature/review/docs","owner","repo","docs","feature/review")); conn.commit()
         class Response:
             command="GET"
             def __init__(self): self.wfile=io.BytesIO(); self.headers={}
@@ -365,7 +389,9 @@ class PublicArtifactRouteTests(unittest.TestCase):
             def end_headers(self): pass
         response=Response(); handle_route(response,conn,f"/artifacts/{artifact}"); body=response.wfile.getvalue()
         self.assertIn(b"Human guide",body); self.assertIn(b"&lt;care&gt;fully.",body)
+        self.assertIn(b'href="https://github.com/owner/repo/blob/feature/review/docs/setup.md"',body)
         self.assertNotIn(b"Fallback instructions",body)
+        self.assertNotIn(b"Edited by Author",body)
         conn.close()
 
     def test_permalink_renders_local_rich_text_and_removed_notice(self):
