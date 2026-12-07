@@ -46,7 +46,10 @@ export function Header(_props?: Record<string, never>) {
           <span className="brand-mark" aria-hidden="true">OP</span>
           <span className="brand-name">Open Practices</span>
         </Link>
-        <nav className="section-nav" aria-label="Open Practices"><NavLink to="/" end>Practices</NavLink></nav>
+        <nav className="section-nav" aria-label="Open Practices">
+          <NavLink to="/" end>Practices</NavLink>
+          <NavLink to="/about">About</NavLink>
+        </nav>
         <nav className="site-nav" aria-label="Account">
           {!session?.signedIn && <a className="site-login" href="/auth/google/start">Sign in</a>}
           {session?.signedIn && <AccountMenu />}
