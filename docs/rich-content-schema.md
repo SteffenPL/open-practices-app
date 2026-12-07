@@ -8,7 +8,7 @@ Practices and replies use the same editor. Open the local signed-in composer wit
 | --- | --- |
 | Formatting toolbar | Apply bold, italic, underline, strikethrough, or inline code. Use H1, H2, and H3 for headings. |
 | Block controls | Insert a numbered or bulleted list, blockquote, code block, or horizontal divider. |
-| Links | Type or paste an HTTP(S) URL in a sentence to make it clickable. Published URL labels omit the scheme and the homepage slash. To give a link a label, select the label and use the chain icon. |
+| Links | Type or paste an HTTP(S) URL in a sentence to make it clickable. Both the composer and published post show compact URL labels. Pasted links shorten immediately. Typed links shorten when you finish with a space, start another paragraph, or leave the editor. To give a link a label, select the label and use the chain icon. |
 | Link gallery | External links appear below the text, once per destination. With four or more links, use the arrows to cycle through the gallery. Remove a banner while composing or editing to keep just its inline link. |
 | ＋ | Choose a PNG, JPEG, GIF, or WebP image up to 300 KB. You can also paste an image. |
 | Formatting toggle | Show or hide the formatting toolbar while writing. |

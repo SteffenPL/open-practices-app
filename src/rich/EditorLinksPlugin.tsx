@@ -3,10 +3,12 @@ import { AutoLinkPlugin, createLinkMatcherWithRegExp, type LinkMatcher } from '@
 import { ClickableLinkPlugin } from '@lexical/react/LexicalClickableLinkPlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $isCodeNode } from '@lexical/code'
-import { $getRoot, $isParagraphNode, RootNode } from 'lexical'
+import { $getRoot, $hasUpdateTag, $isParagraphNode, BLUR_COMMAND, COMMAND_PRIORITY_LOW, PASTE_TAG, RootNode } from 'lexical'
 import { $createUrlGalleryNode, safeLink, UrlGalleryNode } from './nodes'
 import { LinkGallery } from './LinkGallery'
 import { collectLinkGalleryItems } from './link-gallery-data'
+
+import { $compactEditorLinks } from './compactLinks'
 
 function trimUrlPunctuation(value: string) {
   let url = value.replace(/[.,!?;:]+$/, '')
@@ -41,6 +43,16 @@ export function EditorLinksPlugin() {
     return editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves }) => {
       if (dirtyElements.size || dirtyLeaves.size) refresh(editorState)
     })
+  }, [editor])
+  useEffect(() => {
+    const removeTransform = editor.registerNodeTransform(RootNode, () => {
+      $compactEditorLinks($hasUpdateTag(PASTE_TAG) || !editor.getRootElement()?.contains(document.activeElement))
+    })
+    const removeBlur = editor.registerCommand(BLUR_COMMAND, () => {
+      $compactEditorLinks(true)
+      return false
+    }, COMMAND_PRIORITY_LOW)
+    return () => { removeTransform(); removeBlur() }
   }, [editor])
   // A hidden decorator would otherwise keep Lexical's empty-draft hint hidden.
   useEffect(() => editor.registerNodeTransform(RootNode, root => {

@@ -46,6 +46,7 @@ test('paste a URL into prose and keep the link in the body', async ({ page }) =>
     field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   })
   await expect(editor.locator('a')).toHaveAttribute('href', 'https://example.org/reference')
+  await expect(editor.locator('a')).toHaveText('example.org/reference')
   await expect(page.locator('.link-gallery-card')).toHaveCount(1)
   await page.context().route('https://example.org/reference', route => route.fulfill({ body: 'Reference' }))
   const opened = page.waitForEvent('popup')

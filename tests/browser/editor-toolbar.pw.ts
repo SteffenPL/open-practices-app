@@ -20,15 +20,15 @@ test('toolbar preserves the editor selection through emoji, mention, and link po
   await page.getByRole('textbox', { name: 'Link URL' }).fill('https://example.com')
   await page.getByRole('button', { name: 'Apply link' }).click()
   await page.keyboard.type('end')
-  await expect(editor).toContainText('Before 🎉 after @Test writer next https://example.com/ end')
+  await expect(editor).toContainText('Before 🎉 after @Test writer next example.com end')
   await expect(editor.locator('a[href="/#/profile/01892bdd-e208-4621-95ed-455459573954"]')).toContainText('@Test writer')
-  await expect(editor.locator('a[href="https://example.com/"]')).toContainText('https://example.com')
+  await expect(editor.locator('a[href="https://example.com/"]')).toContainText('example.com')
 
   await page.keyboard.press('Control+A')
   await page.getByRole('button', { name: 'Add link' }).click()
   await page.getByRole('textbox', { name: 'Link URL' }).fill('https://example.org')
   await page.getByRole('button', { name: 'Apply link' }).click()
-  await expect(editor.locator('a[href="https://example.org/"]')).toContainText('Before 🎉 after @Test writer next https://example.com/ end')
+  await expect(editor.locator('a[href="https://example.org/"]')).toContainText('Before 🎉 after @Test writer next example.com end')
 
   await page.getByRole('button', { name: 'Mention profile' }).click()
   await expect(page.getByRole('textbox', { name: 'Search profiles' })).toBeVisible()

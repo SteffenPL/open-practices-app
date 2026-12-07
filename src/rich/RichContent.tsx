@@ -1,3 +1,4 @@
+import { urlLabelRange } from './compactLinks'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { safeLink, safeImage } from './nodes'
@@ -96,14 +97,13 @@ function safeHref(value: string): string | null {
 function linkLabel(node: Record<string, unknown>, href: string, key: string, fallback: ReactNode) {
   if (!Array.isArray(node.children) || !node.children.every(child => child?.type === 'text' && typeof child.text === 'string')) return fallback
   const text = node.children.map(child => child.text).join('')
-  const scheme = text.match(/^https?:\/\//i)
-  if (!scheme || safeLink(text) !== href) return fallback
-  const end = /^https?:\/\/[^/?#]+\/$/i.test(text) ? text.length - 1 : text.length
+  const range = urlLabelRange(text, href)
+  if (!range) return fallback
   let position = 0
   return node.children.map((child, i) => {
     const start = position
     position += child.text.length
-    const label = text.slice(Math.max(start, scheme[0].length), Math.min(position, end))
+    const label = text.slice(Math.max(start, range.start), Math.min(position, range.end))
     return label ? renderNode({ ...child, text: label }, `${key}-label-${i}`) : null
   })
 }
