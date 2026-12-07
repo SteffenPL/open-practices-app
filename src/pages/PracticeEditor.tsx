@@ -67,7 +67,7 @@ function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange:
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, artifactCategory, artifactTitle, artifactDescription, artifactSource, artifactSourceControl, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactSource?: string; artifactSourceControl?: ReactNode; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
+export function PracticeEditor({ onPublished, onLocalPublish, discussionId, replyToId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, artifactCategory, artifactTitle, artifactDescription, artifactSource, artifactSourceControl, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; onLocalPublish?: (body: Record<string, unknown>) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactSource?: string; artifactSourceControl?: ReactNode; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
   const { session } = usePublicSession()
   const [state, setState] = useState<EditorState | null>(null)
   const [busy, setBusy] = useState(false)
@@ -111,6 +111,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     const persistedBody = !artifactCategory && editUrl && initialBody ? preserveAuthoredCitationLabels(body as unknown as Record<string, unknown>, editorLinks) : body
     setBusy(true); setError('')
     try {
+      if (onLocalPublish) { onLocalPublish(body as unknown as Record<string, unknown>); setState(null); editorRef.current?.update(() => $getRoot().clear()); return }
       const response = await fetch(artifactCategory ? (editUrl || '/api/artifacts') : editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
         method: editUrl ? 'PATCH' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(artifactCategory ? { category: artifactCategory, title: artifactTitle, description: artifactDescription, instructions: JSON.stringify(body), sourceUrl: artifactSource } : editUrl ? { body: persistedBody } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null, subject_artifact_id: subjectArtifact?.id ?? null }),
@@ -157,6 +158,7 @@ export interface PracticeItem {
   permalink: string
   parent_practice_id?: string | null
   parent_permalink?: string | null
+  parent_preview?: { title?: string; body?: Record<string, unknown> | null; permalink?: string; kind?: string } | null
   subject?: ArtifactSubject | null
   author: ContributorIdentity
   editor?: ContributorIdentity | null
@@ -236,6 +238,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
   }
   return <article className="practice-card">
     <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} permalink={`/practices/${item.id}`} />
+    {item.parent_preview && <aside className="practice-parent-preview"><span className="practice-parent-label">In reply to {item.parent_preview.kind || 'Practice'}</span><Link to={(item.parent_preview.permalink || item.parent_permalink || '').replace('/#', '')}>{item.parent_preview.title || 'Original contribution'}</Link>{item.parent_preview.body && <div className="practice-parent-excerpt"><PracticeBody body={item.parent_preview.body} /></div>}</aside>}
     {item.subject && <p className="practice-subject">About: <a href={item.subject.permalink}>{item.subject.title}{item.subject.removed ? ' (removed)' : ''}</a></p>}
     {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && item.body ? <PracticeEditor initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false) }} /> : <PracticeBody body={item.body} />}
     <footer className="practice-actions">

@@ -88,6 +88,11 @@
 .composer-actions button:disabled { opacity: .55; cursor: wait; }
 .composer-signin { margin: .5rem 0 0; color: var(--app-muted); }
 .practice-card { padding: 1.3rem 0 1rem; border-bottom: 1px solid var(--app-rule); }
+.practice-parent-preview { display: grid; gap: .12rem; margin: .7rem 0 .85rem; padding: .55rem .7rem; border-inline-start: 2px solid #aab5ac; background: #f6f7f5; font-size: .88rem; }
+.practice-parent-label { color: var(--app-muted); font-size: .78rem; }
+.practice-parent-preview > a { font-weight: 650; text-decoration: none; }
+.practice-parent-preview > a:hover { text-decoration: underline; }
+.practice-parent-excerpt { max-height: 2.7em; overflow: hidden; color: var(--app-muted); line-height: 1.35; }
 .practice-byline { display: flex; align-items: center; gap: .55rem; margin-bottom: .9rem; }
 .practice-byline time { margin-left: auto; color: var(--app-muted); font-size: .8rem; }
 .practice-byline .practice-permalink { margin-left: auto; color: var(--app-muted); font-size: .8rem; font-weight: 400; text-decoration: none; }

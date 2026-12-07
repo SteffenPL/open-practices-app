@@ -7,12 +7,14 @@ import { AboutPage } from './pages/AboutPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
 import { SearchPage } from './pages/SearchPage'
+import { ThemePreviewPage } from './pages/ThemePreviewPage'
 
 function Shell() {
   return (
     <div className="app-shell">
       <Header />
       <Routes>
+        {import.meta.env.DEV && <Route path="/__theme" element={<ThemePreviewPage />} />}
         <Route path="/" element={<TimelineFeed />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/search" element={<SearchPage />} />
