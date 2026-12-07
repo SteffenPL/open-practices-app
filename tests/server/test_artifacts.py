@@ -213,6 +213,26 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertTrue(handle_route(wrong_port, self.conn, "/api/artifact-citations", {"url": ["https://example.test:444/artifacts/" + artifact_id]}))
         self.assertIsNone(wrong_port.response[1]["item"])
 
+    def test_public_practice_context_refreshes_generated_label_split_by_formatting(self):
+        from server.artifact_citations import citations_for_body, refresh_generated_citation_labels
+        artifact_id = "33333333-3333-4333-8333-333333333333"
+        profile_id = "11111111-1111-4111-8111-111111111111"
+        self.conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES(?,?,?)", (profile_id, "citation-owner", "Citation owner"))
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,created_at) VALUES(?,?,?,?,?,?)", (artifact_id, profile_id, "skill", "Review a patch", "review-a-patch", "2026-01-01"))
+        self.conn.commit()
+        body = {"root": {"type": "root", "children": [{"type": "paragraph", "children": [{
+            "type": "link", "url": "/artifacts/" + artifact_id, "title": "open-practices:artifact-citation",
+            "children": [
+                {"type": "text", "text": "@11111111-1111-4111-8111-111111111111/skills/review-", "format": 1},
+                {"type": "text", "text": "old-name"},
+            ],
+        }]}]}}
+        citations = citations_for_body(self.conn, body)
+        self.assertEqual([item["id"] for item in citations], [artifact_id])
+        refresh_generated_citation_labels(body, citations)
+        children = body["root"]["children"][0]["children"][0]["children"]
+        self.assertEqual("".join(child["text"] for child in children), "@11111111-1111-4111-8111-111111111111/skills/review-a-patch")
+
     @patch("server.google_login.session_owner", return_value="subject-2")
     def test_unrelated_profile_cannot_edit_or_delete(self, _session):
         self.conn.execute("INSERT INTO profiles(id,google_subject) VALUES ('profile-2','subject-2')")
@@ -291,6 +311,28 @@ class ArtifactHtmlTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;bad&lt;/script&gt;", rendered)
         self.assertNotIn("javascript:", rendered)
 
+    def test_rich_content_preserves_linebreak_tabs_dividers_and_artifact_citations(self):
+        from server.public_artifacts import _rich_html
+        artifact = "33333333-3333-4333-8333-333333333333"
+        doc = {"root": {"type": "root", "children": [
+            {"type": "paragraph", "children": [
+                {"type": "text", "text": "before"}, {"type": "linebreak"}, {"type": "text", "text": "after"},
+                {"type": "tab"}, {"type": "text", "text": "indented"},
+                {"type": "link", "url": f"/artifacts/{artifact}", "children": [{"type": "text", "text": "artifact"}]},
+            ]},
+            {"type": "horizontalrule"},
+        ]}}
+        rendered = _rich_html(json.dumps(doc))
+        self.assertIn("before<br>after", rendered)
+        self.assertIn("after\tindented", rendered)
+        self.assertIn(f'href="/artifacts/{artifact}"', rendered)
+        self.assertIn("<hr>", rendered)
+
+    def test_public_rich_html_keeps_numbered_list_start(self):
+        from server.public_artifacts import _rich_html
+        doc = {"root": {"type": "root", "children": [{"type": "list", "listType": "number", "start": 4, "children": [{"type": "listitem", "children": [{"type": "text", "text": "fourth"}]}]}]}}
+        self.assertIn('<ol start="4">', _rich_html(json.dumps(doc)))
+
     def test_skill_markdown_quotes_name_and_keeps_internal_artifact_links(self):
         from server.artifact_markdown import artifact_markdown
         artifact = "33333333-3333-4333-8333-333333333333"
@@ -312,6 +354,28 @@ class ArtifactHtmlTests(unittest.TestCase):
         self.assertIn("## Steps",rendered)
         self.assertIn("- Run `check`",rendered)
         self.assertIn("````\necho ```\n````",rendered)
+
+    def test_skill_markdown_preserves_punctuated_links_and_nested_lists(self):
+        from server.artifact_markdown import instructions_markdown
+        document = {"root": {"type": "root", "children": [
+            {"type": "paragraph", "children": [{"type": "link", "url": "https://example.test/a)b", "children": [{"type": "text", "text": "reference"}]}]},
+            {"type": "list", "listType": "bullet", "children": [
+                {"type": "listitem", "children": [{"type": "text", "text": "outer"}, {"type": "list", "listType": "bullet", "children":[{"type":"listitem","children":[{"type":"text","text":"inner"}]}]}]},
+            ]},
+        ]}}
+        rendered = instructions_markdown(json.dumps(document))
+        self.assertIn(r"[reference](https://example.test/a\)b)", rendered)
+        self.assertIn("- outer\n  - inner", rendered)
+
+    def test_skill_markdown_keeps_dividers_and_numbered_list_start(self):
+        from server.artifact_markdown import instructions_markdown
+        document = {"root": {"type": "root", "children": [
+            {"type": "horizontalrule"},
+            {"type": "list", "listType": "number", "start": 4, "children": [{"type": "listitem", "children": [{"type": "text", "text": "fourth"}]}]},
+        ]}}
+        rendered = instructions_markdown(json.dumps(document))
+        self.assertIn("---", rendered)
+        self.assertIn("4. fourth", rendered)
 
 class PublicArtifactRouteTests(unittest.TestCase):
     def test_public_detail_and_collection_attribute_current_bot_actors(self):

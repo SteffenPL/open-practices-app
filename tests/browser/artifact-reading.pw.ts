@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test'
+
+const profileId = '22222222-2222-4222-8222-222222222222'
+const artifactId = '33333333-3333-4333-8333-333333333333'
+
+function artifactDocument() {
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/artifact.css"><body><header class="artifact-site-header"><a href="/">Open Practices</a></header><main class="artifact-main"><article class="artifact-document"><p class="artifact-byline">By <a href="/#/profile/${profileId}">Ada</a></p><h1>Review a patch</h1><p class="artifact-description">Review code changes carefully.</p><section class="artifact-content"><h2>Instructions</h2><p>Read the diff and report findings.</p></section><p class="artifact-source">Source: <a href="https://github.com/ada/skills">ada/skills</a></p><nav class="artifact-actions" aria-label="Artifact links"><a href="/?about=${artifactId}">Write a Practice about this</a><button type="button" data-copy-link="/artifacts/${artifactId}">Copy link</button></nav><section class="artifact-practices"><h2>Practices about this</h2><ul><li class="artifact-practice-entry"><a href="/#/practices/practice-one">Practice</a> · Ada · <time>2026-12-01</time></li></ul></section></article></main></body></html>`
+}
+
+function artifactCollection() {
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/artifact.css"><body><header class="artifact-site-header"><a href="/">Open Practices</a></header><main class="artifact-main"><h1>Ada’s Skills</h1><ul class="artifact-list"><li class="artifact-list-entry"><h2><a href="/u/${profileId}/skills/review-a-patch">Review a patch</a></h2><p>By Ada</p><p>Source: <a href="https://github.com/ada/skills">ada/skills</a></p><a href="/artifacts/${artifactId}">Permanent link</a></li></ul></main></body></html>`
+}
+
+test('signed-out artifact collections and pages use the Practice reading column', async ({ page }) => {
+  await page.route(`**/u/${profileId}/skills`, route => route.fulfill({ status: 200, contentType: 'text/html', body: artifactCollection() }))
+  await page.route(`**/u/${profileId}/skills/review-a-patch`, route => route.fulfill({ status: 200, contentType: 'text/html', body: artifactDocument() }))
+  await page.route(`**/artifacts/${artifactId}`, route => route.fulfill({ status: 200, contentType: 'text/html', body: artifactDocument() }))
+
+  await page.goto(`/u/${profileId}/skills`)
+  await expect(page.getByRole('heading', { name: 'Ada’s Skills' })).toBeVisible()
+  await page.getByRole('link', { name: 'Review a patch' }).click()
+  await expect(page).toHaveURL(new RegExp(`/u/${profileId}/skills/review-a-patch$`))
+  await expect(page.getByRole('link', { name: 'Write a Practice about this' })).toHaveAttribute('href', `/?about=${artifactId}`)
+  await expect(page.getByRole('button', { name: 'Copy link' })).toHaveAttribute('data-copy-link', `/artifacts/${artifactId}`)
+
+  const main = page.locator('.artifact-main')
+  const geometry = await main.evaluate(element => ({
+    width: element.getBoundingClientRect().width,
+    maxWidth: getComputedStyle(element).maxWidth,
+    background: getComputedStyle(document.body).backgroundColor,
+    overflow: document.documentElement.scrollWidth > window.innerWidth,
+    cardRadius: getComputedStyle(document.querySelector('.artifact-document')!).borderRadius,
+  }))
+  expect(geometry.width).toBeLessThanOrEqual(page.viewportSize()!.width > 760 ? 680 : page.viewportSize()!.width - 32)
+  expect(geometry.background).toBe('rgb(255, 255, 255)')
+  expect(geometry.cardRadius).toBe('0px')
+  expect(geometry.overflow).toBe(false)
+  if (page.viewportSize()!.width > 760) expect(geometry.width).toBeLessThanOrEqual(680)
+})
+
+test('in-profile artifact entries use simple rows and retain the needed actions', async ({ page }) => {
+  await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: false } }))
+  await page.route(`**/api/profile/${profileId}`, route => route.fulfill({ json: { id: profileId, displayName: 'Ada', githubHandle: null, pictureUrl: null } }))
+  await page.route(`**/api/profile/${profileId}/artifacts`, route => route.fulfill({ json: { items: [{
+    id: artifactId, profileId, category: 'skill', title: 'Review a patch', name: 'Review a patch', slug: 'review-a-patch',
+    sourceUrl: 'https://github.com/ada/skills', githubOwner: 'ada', githubRepo: 'skills', githubFolder: '',
+    description: 'Review code changes carefully.', instructions: '', author: { id: profileId, display_name: 'Ada' },
+  }], examples: { skill: [], bundle: [] } } }))
+
+  await page.goto(`/#/profile/${profileId}`)
+  await page.getByRole('tab', { name: 'Skills' }).click()
+  const entry = page.locator('.artifact-entry')
+  await expect(entry.getByRole('link', { name: 'Review a patch' })).toHaveAttribute('href', `/artifacts/${artifactId}`)
+  await expect(entry.getByRole('link', { name: 'Write a Practice about this' })).toHaveAttribute('href', `#/?about=${artifactId}`)
+  await expect(entry.getByRole('link', { name: 'Open artifact' })).toHaveCount(0)
+  const style = await entry.evaluate(element => ({
+    border: getComputedStyle(element).borderTopWidth,
+    radius: getComputedStyle(element).borderRadius,
+  }))
+  expect(style.border).toBe('0px')
+  expect(style.radius).toBe('0px')
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})

@@ -44,21 +44,28 @@
 .listing-form h3, .listing-form label { margin: 0; }
 .listing-form label { display: grid; gap: .35rem; font-weight: 600; }
 .listing-form input { min-height: 2.5rem; width: 100%; padding: .5rem; border: 1px solid var(--app-rule); border-radius: 3px; background: var(--app-surface); color: var(--app-ink); }
-.listing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
-.github-listing { display: grid; align-content: start; gap: .6rem; padding: 1rem; border: 1px solid var(--app-rule); border-radius: 5px; overflow-wrap: anywhere; }
-.github-listing h3, .github-listing p { margin: 0; }
+.listing-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+.artifact-entry { display: grid; align-content: start; gap: .45rem; padding: 1rem 0; border: 0; border-bottom: 1px solid var(--app-rule); border-radius: 0; overflow-wrap: anywhere; }
+.artifact-entry h3, .artifact-entry p { margin: 0; }
+.artifact-entry h3 { font-size: 1.2rem; }
+.artifact-entry h3 a { color: var(--app-ink); text-decoration: none; }
+.artifact-entry h3 a:hover { text-decoration: underline; }
+.artifact-entry .listing-author { color: var(--app-muted); font-size: .9rem; }
+.artifact-entry-actions { display: flex; flex-wrap: wrap; gap: .8rem 1rem; margin-top: .45rem; }
+.artifact-entry-actions button { padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--app-link, var(--app-ink)); text-decoration: underline; text-underline-offset: .15em; cursor: pointer; font: inherit; }
 .listing-attribution { color: var(--app-muted); font-size: .9rem; }
-.github-listing details pre { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
+.artifact-entry details pre { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
 .listing-write { margin-top: .25rem; }
 .listing-remove { justify-self: start; }
 .listing-empty { padding: 1rem 0; }
 .listing-empty h3 { margin-bottom: .3rem; }
 .listing-error { color: var(--app-error); }
 
-.artifact-authoring { display: grid; gap: .8rem; max-width: 52rem; padding: 0; border: 0; }
-.artifact-authoring h3 { margin: 0; }
+.artifact-authoring { display: grid; gap: .55rem; max-width: 52rem; padding: 0; border: 0; }
 .artifact-authoring > label { display: grid; gap: .35rem; font-weight: 600; }
 .artifact-authoring input { min-height: 2.5rem; width: 100%; padding: .5rem; border: 1px solid var(--app-rule); border-radius: 3px; background: var(--app-surface); color: var(--app-ink); }
+.artifact-authoring > p { margin: 0; color: var(--app-muted); font-size: .9rem; overflow-wrap: anywhere; }
+.artifact-authoring .composer-actions > span { display: none; }
 .artifact-github { margin-top: .75rem; }
 .artifact-github summary { cursor: pointer; width: fit-content; color: var(--app-link, var(--app-ink)); text-decoration: underline; }
 .artifact-github label { display: grid; gap: .35rem; max-width: 42rem; margin-top: .75rem; font-weight: 600; }

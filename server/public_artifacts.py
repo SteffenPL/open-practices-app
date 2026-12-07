@@ -14,6 +14,7 @@ from server.listings import read_public_documentation
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
 _COLLECTION = re.compile(r"^/u/([^/]+)/(skills|bundles)(?:/([^/]+))?$")
 _PERMALINK = re.compile(r"^/artifacts/([^/]+)$")
+_ARTIFACT_DESTINATION = re.compile(r"^/artifacts/[0-9a-fA-F-]{36}$")
 
 
 def _escape(value: object) -> str:
@@ -24,15 +25,19 @@ def _source_link(row: sqlite3.Row) -> str:
     if not row["source_url"]:
         return ""
     label = "/".join(part for part in (row["github_owner"], row["github_repo"], row["github_folder"]) if part)
-    return f'<p>Source: <a href="{_escape(row["source_url"])}">{_escape(label)}</a></p>'
+    return f'<p class="artifact-source">Source: <a href="{_escape(row["source_url"])}">{_escape(label)}</a></p>'
 
 
 def _referring_practices(conn: sqlite3.Connection, artifact: sqlite3.Row | dict) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
     rows = conn.execute(
-        """SELECT p.id, p.author_profile_id, p.published_at, p.author_actor_type, p.body,
-                  a.display_name, b.name AS bot_name
+        """SELECT p.id, p.author_profile_id, p.published_at, p.author_actor_type, p.author_bot_id, p.body,
+                  p.editor_actor_type, p.editor_bot_id, p.editor_profile_id,
+                  a.display_name AS author_name, author_bot.name AS author_bot_name,
+                  editor_profile.display_name AS editor_name, editor_bot.name AS editor_bot_name
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id
-           LEFT JOIN bots b ON b.id=p.author_bot_id
+           LEFT JOIN bots author_bot ON author_bot.id=p.author_bot_id
+           LEFT JOIN bots editor_bot ON editor_bot.id=p.editor_bot_id
+           LEFT JOIN profiles editor_profile ON editor_profile.id=COALESCE(p.editor_profile_id, p.author_profile_id)
            WHERE p.subject_artifact_id=? AND p.deleted_at IS NULL
            ORDER BY CASE WHEN p.author_profile_id=? THEN 0 ELSE 1 END, p.published_at DESC, p.id DESC""",
         (artifact["id"], artifact["profile_id"]),
@@ -50,7 +55,29 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
         if rows:
             entries = ""
             for row in rows:
-                author = row["bot_name"] if row["author_actor_type"] == "bot" and row["bot_name"] else row["display_name"] or "Open Practices contributor"
+                owner_id = row["author_profile_id"]
+                owner = row["author_name"] or "Open Practices contributor"
+                author_is_bot = row["author_actor_type"] == "bot" and row["author_bot_id"]
+                author = row["author_bot_name"] if author_is_bot else owner
+                author = author or "Bot"
+                author_identity = f'<a href="/#/profile/{_escape(owner_id)}">{_escape(author)}</a>'
+                if author_is_bot:
+                    author_identity += f' <span class="bot-marker">Bot</span> · owned by <a href="/#/profile/{_escape(owner_id)}">{_escape(owner)}</a>'
+                editor_identity = ""
+                if row["editor_actor_type"]:
+                    editor_is_bot = row["editor_actor_type"] == "bot" and row["editor_bot_id"]
+                    same_actor = (
+                        row["editor_actor_type"] == row["author_actor_type"]
+                        and (row["editor_bot_id"] == row["author_bot_id"] if editor_is_bot else
+                             (row["editor_profile_id"] or owner_id) == owner_id)
+                    )
+                    if not same_actor:
+                        editor_owner_id = row["editor_profile_id"] or owner_id
+                        editor_name = (row["editor_bot_name"] if editor_is_bot else row["editor_name"]) or "Open Practices contributor"
+                        editor_identity = f' · edited by <a href="/#/profile/{_escape(editor_owner_id)}">{_escape(editor_name)}</a>'
+                        if editor_is_bot:
+                            editor_owner = row["editor_name"] or "Open Practices contributor"
+                            editor_identity += f' <span class="bot-marker">Bot</span> · owned by <a href="/#/profile/{_escape(editor_owner_id)}">{_escape(editor_owner)}</a>'
                 try:
                     text = read_content(json.loads(row["body"]))["text"]
                 except (TypeError, ValueError, json.JSONDecodeError):
@@ -59,15 +86,16 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
                 if len(excerpt) > 180:
                     excerpt = excerpt[:177].rstrip() + "…"
                 summary = f"<p>{_escape(excerpt)}</p>" if excerpt else ""
-                entries += f'<li><a href="/#/practices/{_escape(row["id"])}">{_escape(author)}</a> · <time>{_escape(row["published_at"])}</time>{summary}</li>'
-            groups.append(f"<h3>{heading}</h3><ul>{entries}</ul>")
-    return "<section><h2>Practices about this</h2>" + "".join(groups) + "</section>"
+                entries += f'<li><a href="/#/practices/{_escape(row["id"])}">Practice</a> · {author_identity}{editor_identity} · <time>{_escape(row["published_at"])}</time>{summary}</li>'
+            groups.append(f'<section class="artifact-practice-group"><h3>{heading}</h3><ul>{entries}</ul></section>')
+    return '<section class="artifact-practices"><h2>Practices about this</h2>' + "".join(groups) + "</section>"
 
 
 def _page(title: str, body: str) -> str:
-    return ("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<link rel=\"stylesheet\" href=\"/artifact.css\"><script src=\"/artifact-copy-link.js\" defer></script>"
-            f"<title>{_escape(title)} · Open Practices</title><main><p><a href=\"/\">Open Practices</a></p><h1>{_escape(title)}</h1>{body}</main></html>")
+            f"<title>{_escape(title)} · Open Practices</title></head><body><header class=\"artifact-site-header\"><a href=\"/\">Open Practices</a></header>"
+            f"<main class=\"artifact-main\">{body}</main></body></html>")
 
 
 def _send_html(handler, status: int, body: str) -> None:
@@ -91,6 +119,9 @@ def _rich_html(serialized: str) -> str:
     def render(node):
         if not isinstance(node,dict): return ""
         kind=node.get("type")
+        if kind=="linebreak": return "<br>"
+        if kind=="tab": return "\t"
+        if kind=="horizontalrule": return "<hr>"
         if kind=="text":
             text=_escape(node.get("text","")); fmt=node.get("format",0)
             if isinstance(fmt,int):
@@ -108,12 +139,20 @@ def _rich_html(serialized: str) -> str:
         if kind=="quote": return f"<blockquote>{children}</blockquote>"
         if kind=="list":
             tag="ol" if node.get("listType")=="number" else "ul"
-            return f"<{tag}>{children}</{tag}>"
+            start = node.get("start")
+            start_attr = f' start="{start}"' if tag == "ol" and isinstance(start, int) and start > 1 else ""
+            return f"<{tag}{start_attr}>{children}</{tag}>"
         if kind=="listitem": return f"<li>{children}</li>"
         if kind=="code": return f"<pre><code>{children}</code></pre>"
         if kind in ("link","autolink"):
-            url=destination(node.get("url"))
+            raw_url = node.get("url")
+            url = destination(raw_url) or (raw_url if isinstance(raw_url, str) and _ARTIFACT_DESTINATION.fullmatch(raw_url) else None)
             return f'<a href="{_escape(url)}">{children}</a>' if url else children
+        if kind == "url-preview":
+            raw_url = node.get("url")
+            url = destination(raw_url) or (raw_url if isinstance(raw_url, str) and _ARTIFACT_DESTINATION.fullmatch(raw_url) else None)
+            label = _escape(node.get("title") or raw_url or "")
+            return f'<a href="{_escape(url)}">{label}</a>' if url else label
         return children
     return render(doc.get("root",{})) if isinstance(doc,dict) else ""
 
@@ -199,17 +238,17 @@ def _prefers_markdown(accept: str) -> bool:
 def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
     link = f"/artifacts/{quote(row['id'], safe='')}"
     short = row.get("share_path") if isinstance(row, dict) else None
-    address = f'<p>Current address: <a href="{_escape(short)}">{_escape(short)}</a></p>' if short else ""
+    address = f'<p class="artifact-address">Current address: <a href="{_escape(short)}">{_escape(short)}</a></p>' if short else ""
     title = row["title"]
     source = ""
     if row["source_url"]:
         repo = "/".join(part for part in (row["github_owner"], row["github_repo"], row["github_folder"]) if part)
-        source = f'<p>Source: <a href="{_escape(row["source_url"])}">{_escape(repo)}</a></p><p>Use the selected GitHub repository or folder for the current version.</p>'
+        source = f'<p class="artifact-source">Source: <a href="{_escape(row["source_url"])}">{_escape(repo)}</a></p><p class="artifact-note">Use the selected GitHub repository or folder for the current version.</p>'
     instructions = _rich_html(row["instructions"])
     if instructions and row["source_url"]:
-        fallback = f'<section><h2>Fallback instructions</h2>{instructions}</section>'
+        fallback = f'<section class="artifact-content"><h2>Fallback instructions</h2>{instructions}</section>'
     elif instructions:
-        fallback = f'<section><h2>Instructions</h2>{instructions}</section>'
+        fallback = f'<section class="artifact-content"><h2>Instructions</h2>{instructions}</section>'
     else:
         fallback = ""
     human_docs = ""
@@ -222,20 +261,25 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
             folder = "/".join(quote(part, safe="") for part in (row["github_folder"] or "").split("/") if part)
             source_path = "/".join(part for part in (quote(row["github_owner"], safe=""), quote(row["github_repo"], safe=""), "blob", branch, folder, quote(filename, safe="")) if part)
             base_url = base_url or "https://github.com/" + source_path
-            human_docs = f'<section><h2>{_escape(filename)}</h2>{_markdown_html(markdown, base_url)}</section>'
+            human_docs = f'<section class="artifact-content"><h2>{_escape(filename)}</h2>{_markdown_html(markdown, base_url)}</section>'
         else:
-            human_docs = '<section><h2>Documentation</h2><p>No open-practices.md, README.md, AGENTS.md, or SKILL.md is currently available publicly at this source.</p></section>'
-    description = f'<p>{_escape(row["description"])}</p>' if row["description"] else ""
+            human_docs = '<section class="artifact-content"><h2>Documentation</h2><p>No open-practices.md, README.md, AGENTS.md, or SKILL.md is currently available publicly at this source.</p></section>'
+    description = f'<p class="artifact-description">{_escape(row["description"])}</p>' if row["description"] else ""
     author = row["bot_name"] if row["actor_type"] == "bot" and row["bot_name"] else row["display_name"] or "Open Practices contributor"
     same_editor = (row["editor_actor_type"] == row["actor_type"] and
                    (row["editor_bot_id"] == row["actor_bot_id"] if row["editor_actor_type"] == "bot" else row["editor_profile_id"] == row["profile_id"]))
     editor = None if same_editor else row["editor_bot_name"] if row["editor_actor_type"] == "bot" else row["editor_profile_name"]
-    edited = f'<p>Edited by {_escape(editor)}</p>' if editor else ""
-    body = (f'<p>By {_escape(author)}</p>{edited}'
-            f'{description}{source}{fallback}{human_docs}{address}'
-            f'<p><a href="/#/?about={quote(row["id"], safe="")}">Write a Practice about this</a></p>'
-            f'{_referring_practices_html(conn, row)}'
-            f'<p><a href="{link}">{link}</a> <button type="button" data-copy-link="{link}">Copy link</button></p>')
+    creator_url = f'/#/profile/{quote(row["profile_id"], safe="")}'
+    attribution = f'<p class="artifact-byline"><a href="{creator_url}">By {_escape(author)}</a></p>'
+    edited = f'<p class="artifact-byline artifact-edited-by">Edited by {_escape(editor)}</p>' if editor else ""
+    addresses = (f'<div class="artifact-addresses">{address}'
+                 f'<p class="artifact-permalink">Permanent link: <a href="{link}">{link}</a></p></div>')
+    actions = (f'<nav class="artifact-actions" aria-label="Artifact actions">'
+               f'<a href="/#/?about={quote(row["id"], safe="")}">Write a Practice about this</a>'
+               f'<button type="button" data-copy-link="{link}">Copy link</button></nav>')
+    body = (f'<article class="artifact-document"><header class="artifact-document-header"><h1>{_escape(title)}</h1>'
+            f'{attribution}{edited}{description}</header>{source}{fallback}{human_docs}{addresses}{actions}'
+            f'{_referring_practices_html(conn, row)}</article>')
     _send_html(handler, 200, _page(title, body))
 
 
@@ -382,13 +426,28 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
         _send_html(handler, 200, _page(row["title"], "<p>This artifact has been removed by its owner.</p>"))
     else:
         profile, collection_name, rows = resolved["profile"], resolved["collection"], resolved["rows"]
-        cards = []
+        entries = []
         claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (profile["id"],)).fetchone()
         share_profile = claim[0] if claim else profile["id"]
         for row in rows:
             short = f"/u/{quote(share_profile, safe='')}/{collection_name}/{quote(row['current_slug'], safe='')}"
             author = row["bot_name"] if row["actor_type"] == "bot" and row["bot_name"] else row["display_name"]
-            cards.append(f'<article><h2><a href="{short}">{_escape(row["title"])}</a></h2><p>By {_escape(author or "Open Practices contributor")}</p>{_source_link(row)}<p><a href="/artifacts/{_escape(row["id"])}">Permanent link</a></p></article>')
-        body = "".join(cards) if cards else f"<p>No {collection_name} published yet.</p>"
-        _send_html(handler, 200, _page(f"{profile['display_name'] or 'Contributor'}’s {collection_name.title()}", body))
+            attribution = f'<p class="artifact-byline">By {_escape(author or "Open Practices contributor")}</p>'
+            if row["actor_type"] == "bot" and row["bot_name"]:
+                attribution += f' <p class="artifact-byline">Bot · owned by {_escape(row["display_name"] or "Open Practices contributor")}</p>'
+            if row["editor_actor_type"]:
+                editor_is_bot = row["editor_actor_type"] == "bot" and row["editor_bot_name"]
+                same_editor = (row["editor_actor_type"] == row["actor_type"] and
+                               (row["editor_bot_id"] == row["actor_bot_id"] if row["editor_actor_type"] == "bot" else
+                                (row["editor_profile_id"] or row["profile_id"]) == row["profile_id"]))
+                if not same_editor:
+                    editor_name = row["editor_bot_name"] if editor_is_bot else row["editor_profile_name"]
+                    attribution += f' <p class="artifact-byline">Edited by {_escape(editor_name or "Open Practices contributor")}</p>'
+                    if editor_is_bot:
+                        attribution += f' <p class="artifact-byline">Bot · owned by {_escape(row["editor_profile_name"] or row["display_name"] or "Open Practices contributor")}</p>'
+            entries.append(f'<li class="artifact-list-entry"><h2><a href="{short}">{_escape(row["title"])}</a></h2>{attribution}{_source_link(row)}<p class="artifact-permalink">Permanent link: <a href="/artifacts/{_escape(row["id"])}">/artifacts/{_escape(row["id"])}</a></p></li>')
+        heading = f"{profile['display_name'] or 'Contributor'}’s {collection_name.title()}"
+        content = "".join(entries) if entries else f"<li class=\"artifact-list-entry\"><p>No {collection_name} published yet.</p></li>"
+        body = f'<section class="artifact-collection"><h1>{_escape(heading)}</h1><ul class="artifact-list">{content}</ul></section>'
+        _send_html(handler, 200, _page(heading, body))
     return True

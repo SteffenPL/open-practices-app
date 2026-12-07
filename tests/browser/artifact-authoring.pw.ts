@@ -28,6 +28,29 @@ async function installAuthoringMocks(page: import('@playwright/test').Page, fail
   })
 }
 
+test('Skill and Bundle composers keep only the fields needed to publish', async ({ page }) => {
+  await installAuthoringMocks(page)
+  await page.goto('/#/profile/writer')
+
+  await page.getByRole('tab', { name: 'Skills' }).click()
+  await expect(page.getByText('Write reusable instructions for an agent, with an optional public source repository.')).toBeHidden()
+  await page.getByRole('button', { name: 'New Skill' }).click()
+  await expect(page.getByRole('heading', { name: 'Instructions for the agent' })).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: 'New Skill' })).toHaveCount(0)
+  await expect(page.getByLabel('Title')).toBeVisible()
+  await expect(page.getByText(/Short address:/)).toBeVisible()
+  await expect(page.getByLabel('When should an agent use this skill?')).toBeVisible()
+  await expect(page.getByText('Link GitHub (optional)')).toBeVisible()
+
+  await page.getByRole('tab', { name: 'Bundles' }).click()
+  await page.getByRole('button', { name: 'New Bundle' }).click()
+  await expect(page.getByRole('heading', { name: 'How should an agent recreate this bundle?' })).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: 'New Bundle' })).toHaveCount(0)
+  await expect(page.getByLabel('Title')).toBeVisible()
+  await expect(page.getByLabel('When should an agent use this skill?')).toHaveCount(0)
+  await expect(page.getByText('Link GitHub (optional)')).toBeVisible()
+})
+
 test('authoring keeps a GitHub source draft after temporary verification failure', async ({ page }) => {
   await installAuthoringMocks(page, true)
   await page.goto('/#/profile/writer')

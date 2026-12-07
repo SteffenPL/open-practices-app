@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { $isLinkNode } from '@lexical/link'
-import { $getRoot } from 'lexical'
+import { $getRoot, $isTextNode } from 'lexical'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { ARTIFACT_CITATION_TITLE, artifactCitationId, fetchArtifactCitationLabels, isGeneratedArtifactLabel } from './artifactCitationLabels'
 
@@ -35,7 +35,13 @@ export function ArtifactCitationPlugin() {
             const current = id ? labels.get(id) : undefined
             const original = id ? citations.get(id) : undefined
             if (!current || !original || parent.getTextContent() !== original || current === original) continue
-            text.setTextContent(current)
+            const children = parent.getChildren()
+            const firstText = children.find($isTextNode)
+            if (!$isTextNode(firstText)) continue
+            firstText.setTextContent(current)
+            for (const child of children) {
+              if (child !== firstText) child.remove()
+            }
           }
         })
       }).catch(() => {})

@@ -75,11 +75,11 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
     await load()
   }
   return <section className="listing-collection" aria-label="Skills and Bundles">
-    <header><h2>{category === 'skill' ? 'Skills' : 'Bundles'}</h2><p>{category === 'skill' ? 'Write reusable instructions for an agent, with an optional public source repository.' : 'Share a prompt that recreates a bundle, with optional packaging and install conventions.'}</p></header>
+    <header><h2>{category === 'skill' ? 'Skills' : 'Bundles'}</h2></header>
     {showCategoryTabs && <div className="listing-tabs" role="tablist" aria-label="Listing category">
       {(['skill', 'bundle'] as const).map(value => <button key={value} type="button" role="tab" aria-selected={category === value} onClick={() => setCategory(value)}>{value === 'skill' ? 'Skills' : 'Bundles'}</button>)}
     </div>}
-    {isOwner && <div className="artifact-authoring"><h3>{editing ? `Edit ${category === 'skill' ? 'Skill' : 'Bundle'}` : `New ${category === 'skill' ? 'Skill' : 'Bundle'}`}</h3>
+    {isOwner && <div className="artifact-authoring">
       {!composing && !editing ? <button type="button" onClick={() => { setComposing(true); setTitle(''); setDescription(''); setSource('') }}>New {category === 'skill' ? 'Skill' : 'Bundle'}</button> : <>
       <label>Title<input required value={title} onChange={event => setTitle(event.target.value)} /></label>
       <p>Short address: {sharePath || '…'}</p>
@@ -88,17 +88,17 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
       <button type="button" onClick={() => { setComposing(false); setEditing(null) }}>Cancel</button></>}
     </div>}
     {error && <p role="alert" className="listing-error">{error}</p>}
-    {loading ? <p role="status">Loading listings…</p> : items.length ? <div className="listing-grid">{items.map(item => <article className="github-listing" key={item.id}>
+    {loading ? <p role="status">Loading listings…</p> : items.length ? <div className="listing-grid">{items.map(item => <article className="artifact-entry" key={item.id}>
       {item.author && <p className="listing-author"><ActorIdentity person={item.author} /></p>}
       {item.editor && <p className="listing-author">Edited by <ActorIdentity person={item.editor} /></p>}
-      <h3>{item.title || item.name}</h3><p>{item.description}</p>{artifactBody(item.instructions) && <RichDocument body={artifactBody(item.instructions)!} />}
+      <h3><a href={item.id ? `/artifacts/${item.id}` : undefined}>{item.title || item.name}</a></h3><p>{item.description}</p>{artifactBody(item.instructions) && <RichDocument body={artifactBody(item.instructions)!} />}
       {item.sourceUrl && <p className="listing-attribution">Source: <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</a></p>}
-      {item.id && <p><a href={`/artifacts/${item.id}`}>Open artifact</a> <button type="button" onClick={() => void navigator.clipboard.writeText(new URL(`/artifacts/${item.id}`,location.origin).href)}>Copy link</button></p>}
-      {item.id && <Link className="listing-write" to={`/?about=${encodeURIComponent(item.id)}`}>Write a Practice about this</Link>}
-      {isOwner && item.id && item.category === 'skill' && !item.sourceUrl && item.instructions && <p><a href={`/artifacts/${item.id}?download=1`} download="SKILL.md">Download SKILL.md</a></p>}
-      {isOwner && <button type="button" onClick={() => { setEditing(item); setTitle(item.title || item.name); setDescription(item.description || ''); setSource(item.sourceUrl || ''); setComposing(true) }}>Edit</button>}
-      {item.sourceUrl && <Link className="listing-write" to={`/?source=${encodeURIComponent(item.sourceUrl)}`}>Write a Practice using this</Link>}
-      {isOwner && <button type="button" className="listing-remove" onClick={() => void remove(item.id)}>Remove listing</button>}
+      {item.id && <nav className="artifact-entry-actions" aria-label={`${item.title || item.name} actions`}><button type="button" onClick={() => void navigator.clipboard.writeText(new URL(`/artifacts/${item.id}`,location.origin).href)}>Copy link</button><Link to={`/?about=${encodeURIComponent(item.id)}`}>Write a Practice about this</Link>
+        {isOwner && item.category === 'skill' && !item.sourceUrl && item.instructions && <a href={`/artifacts/${item.id}?download=1`} download="SKILL.md">Download SKILL.md</a>}
+        {isOwner && <button type="button" onClick={() => { setEditing(item); setTitle(item.title || item.name); setDescription(item.description || ''); setSource(item.sourceUrl || ''); setComposing(true) }}>Edit</button>}
+        {item.sourceUrl && <Link to={`/?source=${encodeURIComponent(item.sourceUrl)}`}>Write a Practice using this</Link>}
+        {isOwner && <button type="button" className="listing-remove" onClick={() => void remove(item.id)}>Remove</button>}
+      </nav>}
     </article>)}</div> : <div className="listing-empty"><p>{category === 'skill' ? 'No Skills yet. Add a title and instructions agents can reuse.' : 'No Bundles yet. Share the prompt and install details needed to recreate one.'}</p>
       <h3>Examples</h3><ul>{examples[category].map(example => <li key={example.url}><a href={example.url} target="_blank" rel="noreferrer">{example.name}</a></li>)}</ul>
     </div>}

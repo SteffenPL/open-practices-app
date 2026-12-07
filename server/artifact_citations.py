@@ -144,10 +144,11 @@ def refresh_generated_citation_labels(body, citations):
                 parsed = urlsplit(node.get("url", ""))
                 match = _ARTIFACT.fullmatch(parsed.path) if not parsed.netloc else None
                 children = node.get("children")
-                if match and isinstance(children, list) and len(children) == 1:
-                    child = children[0]
-                    if isinstance(child, dict) and child.get("type") == "text" and _GENERATED_LABEL.fullmatch(child.get("text", "")) and match.group(1) in current:
-                        child["text"] = current[match.group(1)]
+                if match and isinstance(children, list) and children and all(isinstance(child, dict) and child.get("type") == "text" for child in children):
+                    label = "".join(child.get("text", "") for child in children)
+                    if _GENERATED_LABEL.fullmatch(label) and match.group(1) in current:
+                        children[0]["text"] = current[match.group(1)]
+                        del children[1:]
             for child in node.values():
                 visit(child)
         elif isinstance(node, list):

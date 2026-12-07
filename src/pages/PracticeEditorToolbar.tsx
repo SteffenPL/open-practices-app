@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
-import { $createLinkNode, TOGGLE_LINK_COMMAND } from '@lexical/link'
+import { $createLinkNode, $isLinkNode, TOGGLE_LINK_COMMAND } from '@lexical/link'
 import { $createHeadingNode, $createQuoteNode, $isHeadingNode } from '@lexical/rich-text'
 import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND, REMOVE_LIST_COMMAND, $isListNode } from '@lexical/list'
 import { ListPlugin } from '@lexical/react/LexicalListPlugin'
@@ -263,23 +263,44 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
     if (!value || !/(?:\/u\/[^\s/]+\/(?:skills|bundles)\/[^\s/]+|\/artifacts\/[0-9a-f-]{36})$/i.test(value)) return false
     event.preventDefault()
     rememberSelection()
+    const pendingTitle = `open-practices:artifact-citation-pending:${crypto.randomUUID()}`
+    editor.update(() => {
+      const selection = restoreSelection()
+      if (!$isRangeSelection(selection)) return
+      const link = $createLinkNode(value, { title: pendingTitle })
+      link.append($createTextNode(value))
+      const trailingSpace = $createTextNode(' ')
+      selection.insertNodes([link, trailingSpace])
+      trailingSpace.selectEnd()
+    })
     void fetch(`/api/artifact-citations?url=${encodeURIComponent(value)}`, { headers: { Accept: 'application/json' } })
       .then(response => response.ok ? response.json() : { item: null })
       .then(payload => {
         const item = payload.item as ArtifactCitation | null
         editor.update(() => {
-          const selection = restoreSelection()
-          if (item && $isRangeSelection(selection)) {
-            const link = $createLinkNode(item.permalink, { title: ARTIFACT_CITATION_TITLE })
-            link.append($createTextNode(item.label))
-            const trailingSpace = $createTextNode(' ')
-            selection.insertNodes([link, trailingSpace])
-            trailingSpace.selectEnd()
-          } else if ($isRangeSelection(selection)) selection.insertText(value)
+          const pending = $getRoot().getAllTextNodes()
+            .map(text => text.getParent())
+            .find(parent => $isLinkNode(parent) && parent.getTitle() === pendingTitle)
+          if (!$isLinkNode(pending)) return
+          if (!item) { pending.setTitle(null); return }
+          pending.setURL(item.permalink)
+          pending.setTitle(ARTIFACT_CITATION_TITLE)
+          const children = pending.getChildren()
+          const firstText = children.find($isTextNode)
+          if ($isTextNode(firstText)) {
+            firstText.setTextContent(item.label)
+            for (const child of children) if (child !== firstText) child.remove()
+          } else {
+            pending.append($createTextNode(item.label))
+          }
         })
-        editor.focus()
       })
-      .catch(() => editor.update(() => { const selection = restoreSelection(); if ($isRangeSelection(selection)) selection.insertText(value) }))
+      .catch(() => editor.update(() => {
+        const pending = $getRoot().getAllTextNodes()
+          .map(text => text.getParent())
+          .find(parent => $isLinkNode(parent) && parent.getTitle() === pendingTitle)
+        if ($isLinkNode(pending)) pending.setTitle(null)
+      }))
     return true
   }
 

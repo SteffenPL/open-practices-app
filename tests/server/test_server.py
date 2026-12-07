@@ -112,15 +112,53 @@ class MinimalServerTests(unittest.TestCase):
         self.assertIn('Accept', collection_headers['Vary'])
         self.assertIn(b'Review a patch', collection_body)
         self.assertIn(b'/u/22222222-2222-4222-8222-222222222222/skills/review-a-patch', collection_body)
+        self.assertIn(b'class="artifact-collection"', collection_body)
+        self.assertIn(b'class="artifact-list-entry"', collection_body)
+        self.assertNotIn(b'<article>', collection_body)
 
         detail_status, _, detail_body = self.get('/u/22222222-2222-4222-8222-222222222222/skills/review-a-patch')
         self.assertEqual(detail_status, 200)
         self.assertIn('Accept', self.get(f'/u/22222222-2222-4222-8222-222222222222/skills/review-a-patch')[1]['Vary'])
         self.assertIn(b'Copy link', detail_body)
         self.assertIn(b'/artifacts/33333333-3333-4333-8333-333333333333', detail_body)
+        self.assertIn(b'class="artifact-document"', detail_body)
+        self.assertIn(b'class="artifact-actions"', detail_body)
         permalink_status, _, permalink_body = self.get('/artifacts/33333333-3333-4333-8333-333333333333')
         self.assertEqual(permalink_status, 200)
         self.assertIn(b'Review a patch', permalink_body)
+
+    def test_artifact_practice_backlinks_show_human_bot_owner_and_editor_attribution(self):
+        from server.db import get_db
+        owner = '20202020-2020-4020-8020-202020202020'
+        editor = '30303030-3030-4030-8030-303030303030'
+        artifact = '40404040-4040-4040-8040-404040404040'
+        human_practice = '50505050-5050-4050-8050-505050505050'
+        bot_practice = '60606060-6060-4060-8060-606060606060'
+        conn = get_db()
+        try:
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'attribution-owner', 'Ada')", (owner,))
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'attribution-editor', 'Grace')", (editor,))
+            conn.execute("INSERT INTO bots(id, owner_profile_id, name, created_at) VALUES ('author-bot', ?, 'Ada Bot', '2026-12-01T00:00:00Z')", (owner,))
+            conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug) VALUES (?, ?, 'skill', 'Review', 'review')", (artifact, owner))
+            for practice_id, profile, actor, bot, editor_type, editor_profile, published in (
+                (human_practice, owner, 'human', None, 'human', editor, '2026-12-01T00:00:00Z'),
+                (bot_practice, owner, 'bot', 'author-bot', None, None, '2026-12-02T00:00:00Z'),
+            ):
+                body = json.dumps({"root": {"type": "root", "children": [{"type": "paragraph", "children": [{"type": "text", "text": practice_id}]}]}})
+                conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, author_actor_type, author_bot_id, editor_actor_type, editor_profile_id, subject_artifact_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (practice_id, profile, body, published, published, actor, bot, editor_type, editor_profile, artifact))
+            conn.commit()
+        finally:
+            conn.close()
+
+        _, _, page = self.get(f'/artifacts/{artifact}')
+        human_position = page.index(f'/#/practices/{human_practice}'.encode())
+        bot_position = page.index(f'/#/practices/{bot_practice}'.encode())
+        self.assertLess(bot_position, human_position)
+        self.assertIn(b'>Ada Bot</a>', page)
+        self.assertIn(b'Bot', page)
+        self.assertIn(b'owned by <a href="/#/profile/' + owner.encode() + b'">Ada</a>', page)
+        self.assertIn(b'edited by <a href="/#/profile/' + editor.encode() + b'">Grace</a>', page)
+        self.assertIn(b'>Practice</a> ' + b'\xc2\xb7' + b' <a href="/#/profile/' + owner.encode() + b'">Ada</a>', page)
 
     def test_public_artifact_backlinks_group_owner_bots_first_and_keep_removed_subject_identity(self):
         from server.db import get_db

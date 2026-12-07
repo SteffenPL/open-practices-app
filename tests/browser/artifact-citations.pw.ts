@@ -42,10 +42,36 @@ test('pasting a recognized short address inserts its permalink destination', asy
   await expect(editor.locator('a')).toHaveText(artifact.label)
 })
 
+test('a delayed pasted citation resolves in place without replacing text typed meanwhile', async ({ page }) => {
+  let finishLookup!: () => void
+  await page.route('**/api/artifact-citations?url=*', async route => {
+    await new Promise<void>(resolve => { finishLookup = resolve })
+    await route.fulfill({ json: { item: artifact } })
+  })
+  const editor = page.getByRole('textbox', { name: 'Practice text' })
+  await editor.fill('Read ')
+  await editor.press('End')
+  await editor.evaluate((field, url) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', url)
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, 'https://open-practices.example/u/steffen/skills/review-a-patch')
+  await expect(editor).toContainText('open-practices.example/u/steffen/skills/review-a-patch')
+  await editor.pressSequentially('after')
+  finishLookup()
+  await expect(editor.locator('a')).toHaveAttribute('href', artifact.permalink)
+  await expect(editor.locator('a')).toHaveText(artifact.label)
+  await expect(editor).toContainText('Read ')
+  await expect(editor).toContainText('after')
+})
+
 test('published and reopened Practices refresh generated labels while preserving custom labels', async ({ page }) => {
   const practiceId = '44444444-4444-4444-8444-444444444444'
   const body = { root: { type: 'root', children: [{ type: 'paragraph', children: [
-    { type: 'link', url: artifact.permalink, title: 'open-practices:artifact-citation', children: [{ type: 'text', text: '@steffen/skills/old-title' }] },
+    { type: 'link', url: artifact.permalink, title: 'open-practices:artifact-citation', children: [
+      { type: 'text', text: '@steffen/skills/old-', format: 1 },
+      { type: 'text', text: 'title' },
+    ] },
     { type: 'text', text: ' and ' },
     { type: 'link', url: artifact.permalink, children: [{ type: 'text', text: 'my own label' }] },
   ] }] } }

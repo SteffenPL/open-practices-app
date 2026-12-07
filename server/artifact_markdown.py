@@ -7,6 +7,15 @@ import re
 from server.content import destination
 
 
+def _markdown_destination(value: str) -> str:
+    """Escape Markdown punctuation without changing the URL destination."""
+    return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)").replace("\n", "%0A").replace("\r", "%0D")
+
+
+def _markdown_label(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+
+
 def _inline(node: dict) -> str:
     kind = node.get("type")
     if kind == "text":
@@ -25,11 +34,11 @@ def _inline(node: dict) -> str:
     if kind in {"link", "autolink"}:
         raw_url = node.get("url")
         url = destination(raw_url) or (raw_url if isinstance(raw_url, str) and re.fullmatch(r"/artifacts/[0-9a-fA-F-]{36}", raw_url) else None)
-        return f"[{children}]({url})" if url else children
+        return f"[{_markdown_label(children)}]({_markdown_destination(url)})" if url else children
     if kind == "url-preview":
         url = destination(node.get("url"))
         label = node.get("title") or url
-        return f"[{label}]({url})" if url else ""
+        return f"[{_markdown_label(str(label))}]({_markdown_destination(url)})" if url else ""
     return children
 
 
@@ -51,16 +60,40 @@ def _block(node: dict) -> str:
         while fence in code:
             fence += "`"
         return f"{fence}\n{code}\n{fence}"
+    if kind == "horizontalrule":
+        return "---"
     if kind == "list":
         numbered = node.get("listType") in {"number", "ol"}
-        lines = []
-        for index, child in enumerate(children, 1):
-            marker = f"{index}. " if numbered else "- "
-            lines.append(marker + _block(child).replace("\n", "\n  "))
-        return "\n".join(lines)
+        start = node.get("start", 1)
+        if not isinstance(start, int) or start < 1:
+            start = 1
+        return "\n".join(_list_item(child, f"{index + start - 1}. " if numbered else "- ") for index, child in enumerate(children, 1))
     if kind == "listitem":
         return "".join(_block(child) if child.get("type") not in {"text", "link", "autolink"} else _inline(child) for child in children).strip()
     return _inline(node).strip()
+
+
+def _list_item(node: dict, marker: str) -> str:
+    """Render a list item while keeping nested blocks on their own indented lines."""
+    children = [child for child in node.get("children", []) if isinstance(child, dict)]
+    inline_parts = []
+    nested_parts = []
+    for child in children:
+        if child.get("type") == "list":
+            nested_parts.append(child)
+        elif child.get("type") in {"text", "link", "autolink", "tab", "linebreak"}:
+            inline_parts.append(_inline(child))
+        else:
+            rendered = _block(child)
+            if rendered:
+                if inline_parts:
+                    inline_parts.append("\n")
+                inline_parts.append(rendered)
+    first = marker + "".join(inline_parts).strip()
+    nested = []
+    for child in nested_parts:
+        nested.extend("  " + line for line in _block(child).splitlines())
+    return "\n".join([first, *nested]) if nested else first
 
 
 def instructions_markdown(serialized: str) -> str:
