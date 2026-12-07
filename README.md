@@ -52,6 +52,17 @@ npm run test:browser
 
 The browser suite checks the signed-in composer at desktop and phone widths. It uses a test session and runs without Google credentials. Pull requests run these checks alongside the component tests, server tests, lint, and production build. See [testing tools and skills](docs/research/testing-tools.md) for the Bombadil evaluation and [editor formatting](docs/rich-content-schema.md#what-authors-can-use) for the supported controls.
 
+For an exploratory browser session, start the app with `npm run dev:examples`. In a second terminal, use the URL printed by Vite (shown below with its default port).
+
+```sh
+npx playwright-cli install-browser chromium
+npx playwright-cli -s=feed open http://localhost:5173 --browser=chromium
+npx playwright-cli -s=feed snapshot
+npx playwright-cli -s=feed close
+```
+
+The CLI comes with `npm ci`. Agents get Microsoft’s companion `playwright-cli` skill through `apm install --frozen`. Prefix the skill’s commands with `npx` to use the project version.
+
 ## Deployment and recovery
 
 See the [operations guide](docs/deployment.md) for deploying a revision, preserving and restoring existing backups, switching back to the old release, and configuring Google sign-in. The [glossary](GLOSSARY.md) and [product design](docs/product-design.md) describe the current product.

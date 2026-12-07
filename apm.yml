@@ -17,6 +17,7 @@ dependencies:
     - git: Leonxlnx/taste-skill
       skills:
         - taste-skill
+    - microsoft/playwright-cli/skills/playwright-cli
   mcp: []
 includes: auto
 scripts: {}

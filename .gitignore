@@ -38,3 +38,4 @@ __pycache__/
 # Playwright artifacts
 /test-results/
 /playwright-report/
+/.playwright-cli/
