@@ -135,8 +135,10 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 try:
                     data = _body(handler)
                     parent_id = data.get("parent_practice_id")
-                    if parent_id is not None and (not isinstance(parent_id, str) or not PRACTICE_ID.fullmatch(parent_id) or get_practice(conn, parent_id) is None):
-                        raise ValueError("Parent Practice not found.")
+                    if parent_id is not None:
+                        parent = get_practice(conn, parent_id) if isinstance(parent_id, str) and PRACTICE_ID.fullmatch(parent_id) else None
+                        if parent is None or parent["deleted"]:
+                            raise ValueError("Parent Practice not found.")
                     item = create_practice(conn, profile, data.get("body"), parent_id)
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     conn.rollback()
@@ -169,6 +171,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 if profile is None:
                     handler.send_json(401, {"error": "Sign in to edit or delete contributions."})
                     return True
+                if reply_id and not conn.execute("SELECT 1 FROM practice_replies WHERE id=? AND practice_id=?", (reply_id, practice_id)).fetchone():
+                    handler.send_json(404, {"error": "Reply not found in this discussion."})
+                    return True
                 try:
                     if handler.command == "PATCH":
                         data = _body(handler)
@@ -196,7 +201,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 practice_id = reply_match.group(1)
                 if handler.command == "GET":
                     parent = get_practice(conn, practice_id)
-                    if parent is None or parent["deleted"]:
+                    if parent is None:
                         handler.send_json(404, {"error": "Practice not found."})
                     else:
                         from server.reactions import decorate_replies
@@ -217,7 +222,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     if profile is None:
                         handler.send_json(401, {"error": "Sign in to reply."})
                         return True
-                    if get_practice(conn, practice_id) is None:
+                    parent = get_practice(conn, practice_id)
+                    if parent is None or parent["deleted"]:
                         handler.send_json(404, {"error": "Practice not found."})
                         return True
                     try:

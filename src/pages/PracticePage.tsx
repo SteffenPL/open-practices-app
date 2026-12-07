@@ -41,9 +41,9 @@ export function PracticePage() {
     {state === 'missing' && <p className="timeline-empty">Practice not found.</p>}
     {state === 'ready' && item && <>
       {item.parent_permalink && <p className="practice-parent">Response to <Link to={item.parent_permalink.replace('/#', '')}>the parent Practice</Link></p>}
-      <PracticeCard item={item} />
-      <div className="practice-response-action"><button type="button" onClick={() => setShowPracticeComposer(value => !value)}>Reply with a practice</button></div>
-      {showPracticeComposer && <PracticeEditor parentPracticeId={id} onPublished={published => {
+      <PracticeCard key={item.id} item={item} onDeleted={() => setItem({ ...item, body: null, deleted: true })} />
+      {!item.deleted && <div className="practice-response-action"><button type="button" onClick={() => setShowPracticeComposer(value => !value)}>Reply with a practice</button></div>}
+      {!item.deleted && showPracticeComposer && <PracticeEditor parentPracticeId={id} onPublished={published => {
         if ('parent_practice_id' in published) setChildren(current => [published, ...current])
         setShowPracticeComposer(false)
       }} />}
@@ -56,10 +56,10 @@ export function PracticePage() {
           <footer><Link to={`/practices/${id}?reply=${reply.id}`}>Link to reply</Link>{!reply.deleted && <button type="button" onClick={() => { setReplyTo(reply.id); setSearchParams({ reply: reply.id }) }}>Reply to this</button>}{session?.profileId === reply.author.id && !reply.deleted && <><button type="button" onClick={() => setEditingReply(editingReply === reply.id ? null : reply.id)}>{editingReply === reply.id ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={async () => { if (!window.confirm('Delete this reply?')) return; const response = await fetch(`/api/practices/${id}/replies/${reply.id}`, { method: 'DELETE', credentials: 'same-origin' }); if (response.ok) setReplies(current => current.map(entry => entry.id === reply.id ? { ...entry, body: null, deleted: true } : entry)); else setActionError('Could not delete this reply.') }}>Delete</button></>}{!reply.deleted && <ReactionActions target="replies" id={reply.id} likeCount={reply.like_count ?? 0} liked={reply.liked_by_me ?? false} />}</footer>
         </article>)}
         {actionError && <p className="composer-error" role="alert">{actionError}</p>}
-        <PracticeEditor key={replyTo ?? 'discussion'} discussionId={id} replyToId={replyTo} onPublished={published => {
+        {!item.deleted && <PracticeEditor key={replyTo ?? 'discussion'} discussionId={id} replyToId={replyTo} onPublished={published => {
           if ('practice_id' in published) setReplies(current => [...current, published])
           setReplyTo(undefined); setSearchParams({})
-        }} />
+        }} />}
       </section>
     </>}
   </div></main>
