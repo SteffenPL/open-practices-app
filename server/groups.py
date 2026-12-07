@@ -5,6 +5,15 @@ import sqlite3
 import re
 
 
+def _save_identity_preference(conn: sqlite3.Connection, profile_id: str, name, picture, custom_name: int, custom_picture: int) -> None:
+    conn.execute(
+        "INSERT INTO profile_identity_preferences(profile_id, display_name, picture_url, custom_display_name, custom_picture) "
+        "VALUES (?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET display_name=excluded.display_name, "
+        "picture_url=excluded.picture_url, custom_display_name=excluded.custom_display_name, custom_picture=excluded.custom_picture",
+        (profile_id, name, picture, custom_name, custom_picture),
+    )
+
+
 def primary_id(conn: sqlite3.Connection, profile_id: str) -> str:
     row = conn.execute("SELECT primary_profile_id FROM profile_group_members WHERE profile_id=?", (profile_id,)).fetchone()
     return row[0] if row else profile_id
@@ -43,8 +52,7 @@ def link_profiles(conn: sqlite3.Connection, first_id: str, second_id: str) -> st
         conn.execute("INSERT INTO profile_group_members(profile_id, primary_profile_id) VALUES (?, ?) "
                      "ON CONFLICT(profile_id) DO UPDATE SET primary_profile_id=excluded.primary_profile_id",
                      (member_id, first_primary))
-        conn.execute("INSERT INTO profile_identity_preferences(profile_id, display_name, picture_url, custom_display_name, custom_picture) VALUES (?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET display_name=excluded.display_name, picture_url=excluded.picture_url, custom_display_name=excluded.custom_display_name, custom_picture=excluded.custom_picture",
-                     (member_id, preference[0], preference[1], preference[2], preference[3]))
+        _save_identity_preference(conn, member_id, preference[0], preference[1], preference[2], preference[3])
     return first_primary
 
 
@@ -65,8 +73,7 @@ def choose_primary(conn: sqlite3.Connection, profile_id: str, new_primary_id: st
         conn.execute("INSERT INTO profile_group_members(profile_id, primary_profile_id) VALUES (?, ?) "
                      "ON CONFLICT(profile_id) DO UPDATE SET primary_profile_id=excluded.primary_profile_id",
                      (member_id, new_primary_id))
-        conn.execute("INSERT INTO profile_identity_preferences(profile_id, display_name, picture_url, custom_display_name, custom_picture) VALUES (?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET display_name=excluded.display_name, picture_url=excluded.picture_url, custom_display_name=excluded.custom_display_name, custom_picture=excluded.custom_picture",
-                     (member_id, chosen_name, chosen_picture, preference[2], preference[3]))
+        _save_identity_preference(conn, member_id, chosen_name, chosen_picture, preference[2], preference[3])
     return members
 
 
@@ -81,17 +88,19 @@ def unlink_profile(conn: sqlite3.Connection, profile_id: str, remove_id: str) ->
     remaining = [member_id for member_id in members if member_id != remove_id]
     primary = primary_id(conn, profile_id)
     preference = conn.execute("SELECT display_name, picture_url, custom_display_name, custom_picture FROM profile_identity_preferences WHERE profile_id=?", (primary,)).fetchone()
-    if remove_id == primary:
+    removed_primary = remove_id == primary
+    if removed_primary:
         primary = remaining[0]
     conn.execute("DELETE FROM profile_group_members WHERE profile_id=?", (remove_id,))
     conn.execute("DELETE FROM profile_identity_preferences WHERE profile_id=?", (remove_id,))
-    if remove_id == primary:
-        next_primary = primary
-        defaults = conn.execute("SELECT display_name, picture_url FROM profiles WHERE id=?", (next_primary,)).fetchone()
+    if removed_primary:
+        defaults = conn.execute("SELECT display_name, picture_url FROM profiles WHERE id=?", (primary,)).fetchone()
         name = preference[0] if preference and preference[2] else defaults[0]
         picture = preference[1] if preference and preference[3] else defaults[1]
         for member_id in remaining:
-            conn.execute("UPDATE profile_identity_preferences SET display_name=?, picture_url=? WHERE profile_id=?", (name, picture, member_id))
+            _save_identity_preference(conn, member_id, name, picture,
+                                      preference[2] if preference else 0,
+                                      preference[3] if preference else 0)
     for member_id in remaining:
         conn.execute("INSERT INTO profile_group_members(profile_id, primary_profile_id) VALUES (?, ?) "
                      "ON CONFLICT(profile_id) DO UPDATE SET primary_profile_id=excluded.primary_profile_id",

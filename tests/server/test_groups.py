@@ -63,6 +63,37 @@ class GroupTests(unittest.TestCase):
         choose_primary(self.conn, self.a["id"], self.b["id"])
         self.assertEqual((get_group_profile(self.conn, self.a["id"])["display_name"], get_group_profile(self.conn, self.a["id"])["picture_url"]), ("Grace", "grace.png"))
 
+    def test_unlinking_primary_from_three_member_group_backfills_remaining_defaults(self):
+        self.conn.execute("UPDATE profiles SET display_name='Ada' WHERE id=?", (self.a["id"],))
+        self.conn.execute("UPDATE profiles SET display_name='Grace' WHERE id=?", (self.b["id"],))
+        self.conn.execute("UPDATE profiles SET display_name='Lin' WHERE id=?", (self.c["id"],))
+        link_profiles(self.conn, self.a["id"], self.b["id"])
+        link_profiles(self.conn, self.a["id"], self.c["id"])
+
+        unlink_profile(self.conn, self.a["id"], self.a["id"])
+
+        new_primary = primary_id(self.conn, self.b["id"])
+        self.assertEqual(get_group_profile(self.conn, self.b["id"])["display_name"], get_profile(self.conn, new_primary)["display_name"])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM profile_identity_preferences WHERE profile_id IN (?, ?)", (self.b["id"], self.c["id"])).fetchone()[0], 2)
+
+    def test_non_custom_group_defaults_follow_owner_admin_updates(self):
+        self.conn.execute("UPDATE profiles SET display_name='Grace' WHERE id=?", (self.b["id"],))
+        link_profiles(self.conn, self.a["id"], self.b["id"])
+        choose_primary(self.conn, self.a["id"], self.b["id"])
+        update_profile(self.conn, self.b["id"], {"displayName": "Updated Google default"}, merged_view=False)
+        self.assertEqual(get_group_profile(self.conn, self.a["id"])["display_name"], "Updated Google default")
+
+    def test_legacy_linked_group_without_preference_rows_can_be_customized_and_unlinked(self):
+        self.conn.execute("UPDATE profiles SET display_name='Ada' WHERE id=?", (self.a["id"],))
+        self.conn.execute("UPDATE profiles SET display_name='Grace' WHERE id=?", (self.b["id"],))
+        link_profiles(self.conn, self.a["id"], self.b["id"])
+        self.conn.execute("DELETE FROM profile_identity_preferences")
+        self.assertEqual(get_group_profile(self.conn, self.b["id"])["display_name"], "Ada")
+        update_profile(self.conn, self.a["id"], {"displayName": "Merged legacy choice"})
+        self.assertEqual(get_group_profile(self.conn, self.b["id"])["display_name"], "Merged legacy choice")
+        unlink_profile(self.conn, self.a["id"], self.a["id"])
+        self.assertEqual(get_profile(self.conn, self.b["id"])["display_name"], "Grace")
+
     def test_human_sessions_use_primary_while_bearer_actors_keep_original_owner(self):
         link_profiles(self.conn, self.a["id"], self.b["id"])
         self.conn.commit()

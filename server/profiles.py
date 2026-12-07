@@ -60,10 +60,13 @@ def get_group_profile(conn: sqlite3.Connection, profile_id: str) -> dict | None:
     if profile is None:
         return None
     row = conn.execute(
-        "SELECT display_name, picture_url FROM profile_identity_preferences WHERE profile_id=?", (primary,)
+        "SELECT display_name, picture_url, custom_display_name, custom_picture FROM profile_identity_preferences WHERE profile_id=?", (primary,)
     ).fetchone()
     if row:
-        profile["display_name"], profile["picture_url"] = row[0], row[1]
+        if row[2]:
+            profile["display_name"] = row[0]
+        if row[3]:
+            profile["picture_url"] = row[1]
     return profile
 
 
@@ -119,11 +122,26 @@ def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[s
     if "pictureUrl" in changes and "picture_custom" in columns and not grouped_primary:
         conn.execute("UPDATE profiles SET picture_custom=1 WHERE id=?", (profile_id,))
     if grouped_primary:
-        for key, column, flag in (("displayName", "display_name", "custom_display_name"),
-                                  ("pictureUrl", "picture_url", "custom_picture")):
-            if key in normalized_changes:
-                conn.executemany(f"UPDATE profile_identity_preferences SET {column}=?, {flag}=1 WHERE profile_id=?",
-                                 [(normalized_changes[key], member) for member in group_members_now])
+        preference = conn.execute(
+            "SELECT display_name, picture_url, custom_display_name, custom_picture FROM profile_identity_preferences WHERE profile_id=?",
+            (profile_id,),
+        ).fetchone()
+        if preference is None:
+            preference = conn.execute(
+                "SELECT display_name, picture_url, display_name_custom, picture_custom FROM profiles WHERE id=?",
+                (profile_id,),
+            ).fetchone()
+        chosen_name = normalized_changes.get("displayName", preference[0])
+        chosen_picture = normalized_changes.get("pictureUrl", preference[1])
+        custom_name = int("displayName" in normalized_changes) or preference[2]
+        custom_picture = int("pictureUrl" in normalized_changes) or preference[3]
+        for member in group_members_now:
+            conn.execute(
+                "INSERT INTO profile_identity_preferences(profile_id, display_name, picture_url, custom_display_name, custom_picture) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET display_name=excluded.display_name, "
+                "picture_url=excluded.picture_url, custom_display_name=excluded.custom_display_name, custom_picture=excluded.custom_picture",
+                (member, chosen_name, chosen_picture, custom_name, custom_picture),
+            )
     return get_group_profile(conn, profile_id) if grouped_primary else get_profile(conn, profile_id)
 
 
