@@ -54,7 +54,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
   }
   return <section className="practice-composer" aria-label={replying ? 'Write a reply' : 'Write a Practice'}>
     <h2>{replying ? (replyToId ? 'Reply to this reply' : 'Join the discussion') : 'Share a practice'}</h2>
-    {!session?.signedIn && <p className="composer-signin">Sign in to {replying ? 'reply' : 'share what works for you'}. <a href="/auth/google/start">Sign in</a></p>}
+    {!session?.signedIn && <p className="composer-signin"><a href="/auth/google/start">Sign in</a> to {replying ? 'reply' : 'share what works for you'}.</p>}
     {session?.signedIn && <>
       <LexicalComposer key={editUrl || (initialBody ? 'initial-body' : safeSource || 'blank')} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">
