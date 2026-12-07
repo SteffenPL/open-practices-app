@@ -34,7 +34,10 @@ def _body(handler):
     if length < 0 or length > MAX_REQUEST_BYTES:
         raise ValueError("Request body is too large.")
     raw = handler.rfile.read(length)
-    data = json.loads(raw.decode("utf-8"))
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except RecursionError as exc:
+        raise ValueError("JSON is too deeply nested.") from exc
     if not isinstance(data, dict):
         raise ValueError("Expected a JSON object.")
     return data
