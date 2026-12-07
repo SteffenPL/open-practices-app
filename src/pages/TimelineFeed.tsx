@@ -79,7 +79,7 @@ function PracticePost({ practice }: { practice: PublicPractice }) {
       <div className="timeline-byline"><Link to={`/practice/${practice.id}`}><b>{authorName}</b><time dateTime={date}>{formatDate(date)}</time></Link></div>
       <div className="timeline-post-body"><Markdown remarkPlugins={[remarkGfm]} components={{ a: ({ href, children }) => /^https?:\/\//i.test(href ?? '') ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <a href={href}>{children}</a> }}>{practice.body}</Markdown></div>
       <div className="timeline-post-actions">
-        <button className={`heart-action${hearted ? ' is-active' : ''}`} aria-pressed={hearted} onClick={() => void action('heart')}><span aria-hidden="true">♥</span><span>Appreciate</span></button>
+        <button className={`heart-action${hearted ? ' is-active' : ''}`} aria-pressed={hearted} onClick={() => void action('heart')}><svg className="heart-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.2-4.35-9.7-8.4C-.6 6.8 5.8 2.2 12 8.1c6.2-5.9 12.6-1.3 9.7 4.5C19.2 16.65 12 21 12 21Z" /></svg><span>Appreciate</span></button>
         <button className={`save-action${saved ? ' is-active' : ''}`} aria-pressed={saved} onClick={() => void action('save')}><span aria-hidden="true">＋</span><span>{saved ? 'Added' : 'Add to my practices'}</span></button>
         <button className="reply-action" aria-expanded={thread} onClick={() => { const opening = !thread; window.dispatchEvent(new CustomEvent('close-practice-thread')); if (opening) setThread(true) }}>{count} {count === 1 ? 'reply' : 'replies'}</button>
       </div>
@@ -93,7 +93,7 @@ export function TimelineFeed({ practices, searchQuery, onSearchChange, loading, 
   const query = searchQuery.trim().toLowerCase()
   const visible = practices.filter(item => !query || `${item.body} ${item.author?.display_name ?? ''}`.toLowerCase().includes(query))
   return <main className="timeline-page"><div className="timeline-shell">
-    <header className="feed-heading"><h1>Open Practices</h1><div className="feed-controls"><input type="search" aria-label="Search practices" placeholder="Search practices" value={searchQuery} onChange={event => onSearchChange(event.target.value)} /><Link className="primary-as-link" to="/new">＋ Share</Link></div></header>
+    <header className="feed-heading"><h1>Feed</h1><div className="feed-controls"><input type="search" aria-label="Search practices" placeholder="Search practices" value={searchQuery} onChange={event => onSearchChange(event.target.value)} /><Link className="primary-as-link" to="/new">＋ Share</Link></div></header>
     <section className="timeline-feed" aria-label="Practices">
       {loading && practices.length === 0 && <p className="timeline-state">Loading practices…</p>}
       {error && <p className="timeline-error" role="alert">{error}</p>}

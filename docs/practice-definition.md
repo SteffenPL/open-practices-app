@@ -1,4 +1,6 @@
-# Practice Definition
+# Practice Definition (retired)
+
+This document describes the previous repository import and sync format. The [product design](./product-design.md) describes how a coding session retrieves a published Practice in the rebuild.
 
 Repository import, Sync and the agent API share a Markdown format. Start with a title in frontmatter and write the key message below it. The optional `image` field is an absolute HTTP or HTTPS image URL. Repository imports retain the source file for future Sync.
 

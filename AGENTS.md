@@ -6,9 +6,15 @@
 
 ## Agent skills
 
+### Codex subagents
+
+When running `implement` or `implement-spec`, delegate coding, tests, and review fixes to the `implementer` role. Use a separate `reviewer` for each standards and spec review. On surfaces that select subagents by model ID, use the model declared in the corresponding [project agent definition](.codex/agents/).
+
 ### Issue tracker
 
-Issues are tracked in GitHub Issues (SteffenPL/open-practices-app) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Use GitHub Issues in SteffenPL/open-practices-app. Before claiming a ticket, dispatching agents through Kata, or handing off a PR, follow the [shared tracker workflow](docs/agents/issue-tracker.md#working-with-others).
+
+When setting up project skills, taking an implementation ticket, or handing off parallel work, follow [Contributing](README.md#contributing).
 
 ### Triage labels
 

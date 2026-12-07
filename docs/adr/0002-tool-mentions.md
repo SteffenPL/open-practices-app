@@ -1,5 +1,7 @@
 # Link tools from the practice text
 
+[ADR 0004](./0004-identify-tools-by-url.md) supersedes the use of handles to identify tools in new Practices.
+
 A reader should be able to learn a practice from its title and key message. Requiring authors to build decision trees made a passing reference to a tool as expensive to write as a full setup guide. Authors now mention a shared Tool by typing its handle in the message and choosing it from autocomplete. A Practice can have zero Tools. Repeated mentions of one Tool share a single setup entry.
 
 Authors decide whether to include each mentioned Tool in their Install List. They may use a suggested command, change it, or add just a setup note. The Practice keeps its own copy of approved commands and notes. Updating a Tool’s suggested command therefore leaves published instructions intact.

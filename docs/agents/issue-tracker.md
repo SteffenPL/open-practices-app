@@ -2,6 +2,12 @@
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
+## Working with others
+
+Create shared tickets on GitHub. Make each ticket understandable without the planning conversation: describe one demonstrable outcome, its acceptance criteria, its parent spec, and any blockers. Before dispatching work, check the GitHub assignee, open blockers, and linked PRs. Record ownership on GitHub. Put scope decisions on the issue and verification results in the linked PR.
+
+An assignee can optionally use Kata to coordinate their agents behind that assignment. Use one-way GitHub-to-Kata sync for this workflow. A Kata claim is local to the Kata project; record public ownership separately on GitHub. Check blocking dependencies on GitHub even when the parent issue appears in Kata. [Kata GitHub sync](https://github.com/kenn-io/kata/blob/main/docs/operations/github-sync.md)
+
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.

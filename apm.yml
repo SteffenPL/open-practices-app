@@ -12,7 +12,8 @@ targets:
   - opencode
 dependencies:
   apm:
-    - mattpocock/skills
+    - git: mattpocock/skills
+      skills: ["*"]
     - git: Leonxlnx/taste-skill
       skills:
         - taste-skill

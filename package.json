@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:examples": "python3 scripts/dev/start-examples.py",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "vitest run",

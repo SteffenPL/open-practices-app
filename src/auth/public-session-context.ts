@@ -4,6 +4,7 @@ export interface PublicSession {
   signedIn: boolean
   loginAvailable: boolean
   displayName?: string | null
+  avatarUrl?: string | null
 }
 
 export interface SessionContextValue {

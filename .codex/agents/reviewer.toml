@@ -1,0 +1,4 @@
+name = "reviewer"
+description = "Reviews a change against the assigned standards or specification."
+model = "gpt-6.2-sol"
+developer_instructions = "Review the assigned diff and report findings with evidence. Leave edits to the implementer."

@@ -59,7 +59,7 @@ function AccountMenu() {
   const displayName = session.displayName?.trim() || 'Profile'
   return <details className="account-dropdown" ref={details}>
     <summary className="account-trigger" aria-label={`Account profile menu, ${displayName}`}>
-      <span className="account-avatar" aria-hidden="true">{session?.displayName?.trim().slice(0, 1).toUpperCase() || '◉'}</span>
+      <span className="account-avatar" aria-hidden="true">{session.avatarUrl ? <img src={session.avatarUrl} alt="" /> : session?.displayName?.trim().slice(0, 1).toUpperCase() || '◉'}</span>
       <span className="account-trigger-label">{displayName}</span>
       <span className="account-chevron" aria-hidden="true">⌄</span>
     </summary>

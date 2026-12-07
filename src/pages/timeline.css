@@ -118,7 +118,8 @@
 .timeline-post-actions { display:flex; justify-content:space-between; gap:.4rem; margin-top:1rem; }
 .app-shell .timeline-post-actions button { min-height:2.4rem; padding:.3rem .45rem; border:0; color:#666; background:transparent; font-size:.9rem; }
 .app-shell .timeline-post-actions button:hover { background:#f5f5f5; }
-.app-shell .timeline-post-actions .heart-action span:first-child { color:#df5363; font-size:1.1rem; }
+.app-shell .timeline-post-actions .heart-action .heart-icon { width:1.1rem; height:1.1rem; flex:none; color:#df5363; fill:currentColor; fill-opacity:0; stroke:currentColor; stroke-width:1.5; stroke-linejoin:round; }
+.app-shell .timeline-post-actions .heart-action.is-active .heart-icon { fill-opacity:1; }
 .app-shell .timeline-post-actions .heart-action.is-active { color:#df5363; }
 .app-shell .timeline-post-actions .save-action span:first-child { color:#26824b; font-size:1.25rem; }
 .app-shell .timeline-post-actions .save-action.is-active { color:#26824b; }

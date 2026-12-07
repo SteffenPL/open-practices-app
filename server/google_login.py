@@ -120,21 +120,26 @@ def handle_google(handler, path):
         owner = session_owner(handler)
         try:
             display_name = None
+            avatar_url = None
             if owner:
                 db = sqlite3.connect(database_path().as_uri() + "?mode=ro", uri=True)
                 try:
-                    row = db.execute("SELECT display_name FROM profiles WHERE id=?", (owner,)).fetchone()
+                    row = db.execute("SELECT display_name, avatar_url FROM profiles WHERE id=?", (owner,)).fetchone()
                     display_name = row[0] if row else None
+                    avatar_url = row[1] if row else None
                 finally:
                     db.close()
         except sqlite3.Error:
             handler.send_json(503, {"error": "Session status is temporarily unavailable."})
             return True
-        handler.send_json(200, {
+        response = {
             "signedIn": owner is not None,
             "loginAvailable": bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")),
             "displayName": display_name,
-        })
+        }
+        if avatar_url:
+            response["avatarUrl"] = avatar_url
+        handler.send_json(200, response)
         return True
     if path not in ("/auth/google/start", "/auth/google/callback"):
         return False
