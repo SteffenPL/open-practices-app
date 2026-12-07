@@ -29,13 +29,15 @@ class PracticesApiTests(unittest.TestCase):
         self.temp.cleanup()
         os.environ.pop("OPEN_PRACTICES_DB", None)
 
-    def request(self, method, path, data=None, cookie=None, bearer=None):
+    def request(self, method, path, data=None, cookie=None, bearer=None, auth_header=None):
         raw = None if data is None else json.dumps(data).encode()
         headers = {"Origin": self.base}
         if cookie:
             headers["Cookie"] = cookie
         if bearer:
             headers["Authorization"] = "Bearer " + bearer
+        if auth_header is not None:
+            headers["Authorization"] = auth_header
         if raw is not None:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(self.base + path, data=raw, headers=headers, method=method)
@@ -305,6 +307,10 @@ class PracticesApiTests(unittest.TestCase):
         self.assertEqual(self.request("POST", f"/api/replies/{reply['item']['id']}/use", cookie=cookie)[0], 404)
         _, readonly = self.request("POST", "/api/tokens", {"tier": "read-only"}, cookie)
         self.assertEqual(self.request("POST", f"/api/practices/{original['item']['id']}/like", bearer=readonly["token"])[0], 403)
+        self.assertEqual(self.request("POST", f"/api/practices/{original['item']['id']}/like", cookie=cookie,
+                                       auth_header="bEaReR invalid")[0], 401)
+        self.assertEqual(self.request("POST", f"/api/practices/{original['item']['id']}/like", cookie=cookie,
+                                       auth_header="Basic invalid")[0], 401)
 
 
 if __name__ == "__main__":
