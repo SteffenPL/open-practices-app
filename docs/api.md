@@ -36,7 +36,9 @@ A successful publication returns HTTP 201, with the public ID and permalink unde
 
 “Use in coding session” on a Practice opens its context endpoint. Callers can fetch that JSON without credentials; its `links.discussion` points to the flat discussion endpoint, and `links.parent_context` and `links.parent_discussion` are present when a parent exists. `permalink` and `parent_permalink` are absolute public URLs. `source_urls` and `image_references` are references only: fetching context does not download or install resources. For a deleted Practice, the context response keeps attribution, timestamps and permalink but returns empty `text`, `source_urls` and `image_references`.
 
-## GitHub listings
+## GitHub listings (current API)
+
+The following endpoints describe the shipped GitHub listing API. The planned artifact HTTP and Markdown contracts are specified in [#41](https://github.com/SteffenPL/open-practices-app/issues/41).
 
 Use `POST /api/listings` with `category` (`skill` or `bundle`), `sourceUrl` and an optional `name`. The source can be a public repository or a folder. Read the listing’s README information with `GET /api/listings/{id}/readme`. Remove a listing with `DELETE /api/listings/{id}`.
 

@@ -11,10 +11,16 @@ A rich-text post describing how someone works. Each Practice can be liked, marke
 A contribution to the discussion under a Practice. “Reply with a practice” publishes a new Practice linked to the one that prompted it.
 
 **Skill**:
-A reusable instruction for an agent that a contributor lists on their profile from a public GitHub repository or a folder within one.
+An agent skill or skill set published as local instructions, a public GitHub repository or folder, or both. A locally authored Skill has a description that tells the agent when to use it and can be expressed as an APM-compatible SKILL.md.
 
 **Bundle**:
-A collection a contributor lists on their profile from a public GitHub repository or folder. The contributor chooses to list it as a Bundle, and GitHub holds its current contents.
+A collection published with a prompt for recreating it, a public GitHub repository or folder, or both.
+
+**Artifact**:
+A maintained Skill or Bundle with a title, original profile owner and permanent citation URL. When present, GitHub is the primary agent source. The owner and authorized write-enabled bots can maintain the artifact at any time.
+
+**Artifact citation**:
+An inline reference to the artifact permalink. Its generated label follows the current short address. A Practice explicitly published about an artifact also appears on that artifact’s page.
 
 **Original profile**:
 The profile to which a contribution belongs, including while it appears on a merged profile.

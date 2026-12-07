@@ -24,3 +24,5 @@ External links store their destination in `url`. A profile mention is a link wit
 A single root-level `url-gallery` node can store `removedUrls`. Dismissing a card preserves the source URL for search, export, and agent context. Older `url-preview` nodes carry their own destination, optional title, and collapsed state.
 
 Gallery cards display direct images and preview images declared by public HTTPS pages through Open Graph or Twitter Card metadata. GitHub repository cards can also use the GitHub API title. A missing or unavailable image leaves the text card usable.
+
+The planned artifact citation extends person mentions with Skill and Bundle autocomplete and pasted short-address resolution. The saved destination is the artifact permalink. See [spec #41](https://github.com/SteffenPL/open-practices-app/issues/41).
