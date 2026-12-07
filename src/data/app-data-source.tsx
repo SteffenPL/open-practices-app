@@ -1,5 +1,5 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react'
-import { feedPreviewData, allPreviewPractices, createPreviewPractice, createPreviewReply, initialPreviewReplies, previewArtifacts, previewProfiles, type FeedPreviewScenario } from '../pages/feed-preview-fixtures'
+import { feedPreviewData, allPreviewPractices, createPreviewPractice, createPreviewReply, initialPreviewReplies, previewArtifacts, previewProfiles, previewWriter, type FeedPreviewScenario } from '../pages/feed-preview-fixtures'
 import type { PracticeItem, ReplyItem } from '../pages/PracticeEditor'
 import type { ArtifactSubject } from '../pages/PracticeEditor'
 
@@ -43,6 +43,14 @@ export function createPreviewDataSource(): AppDataSource {
   const items = new Map<string, PracticeItem>(allItems.map(item => [item.id, item]))
   const replies = new Map<string, ReplyItem[]>(Object.entries(initialPreviewReplies()))
   const publishedIds: string[] = []
+  const profileId = previewWriter.id
+  const profileRecords = new Map(previewProfiles.map(person => [person.id, { id: person.id, displayName: person.display_name, githubHandle: person.id === 'preview-responder' ? 'julespark' : null, pictureUrl: null as string | null }]))
+  const profileRecord = (id: string) => profileRecords.get(id) ?? null
+  const ownProfile = () => profileRecord(profileId)!
+  const linkedProfiles = () => [
+    { ...ownProfile(), primary: true },
+    { ...profileRecord('preview-responder')!, primary: false },
+  ]
   const scenarioItems = () => {
     const ids = [...publishedIds, ...feedPreviewData(scenario).items.map(item => item.id)]
     return [...new Set(ids)].flatMap(id => { const item = items.get(id); return item ? [item] : [] })
@@ -61,6 +69,30 @@ export function createPreviewDataSource(): AppDataSource {
       const feed = scenarioItems().filter(item => !about || item.subject?.id === about)
       return jsonResponse({ items: feed, has_more: false, ...(about ? { about } : {}) })
     }
+    if (path === '/api/profile/github-claim' && method === 'GET') return jsonResponse({ verifiedLogin: null })
+    if (path === '/api/profile/groups' && method === 'GET') return jsonResponse({ members: linkedProfiles() })
+    const profileMatch = path.match(/^\/api\/profile\/([^/]+)(?:\/(activity|practices|used|artifacts))?$/)
+    if (profileMatch && method === 'GET') {
+      const requestedId = decodeURIComponent(profileMatch[1])
+      const identity = profileRecord(requestedId)
+      if (!identity) return jsonResponse({ error: 'Profile not found' }, 404)
+      const section = profileMatch[2]
+      if (!section) return jsonResponse(identity)
+      const authored = [...items.values()].filter(item => item.author.id === requestedId)
+      if (section === 'practices') return jsonResponse({ items: authored })
+      if (section === 'used') return jsonResponse({ items: requestedId === 'preview-responder' ? [{ ...items.get('preview-parent')!, used_at: '2026-12-05T10:24:00.000Z' }] : [] })
+      if (section === 'artifacts') return jsonResponse({ items: (requestedId === 'preview-responder' ? previewArtifacts : []).map(artifact => ({ id: artifact.id, profileId: requestedId, category: artifact.category, name: artifact.title, title: artifact.title, permalink: artifact.permalink, sourceUrl: `https://github.com/adachen/${artifact.category === 'skill' ? 'skills' : 'bundles'}`, githubOwner: 'adachen', githubRepo: artifact.category === 'skill' ? 'skills' : 'bundles', githubFolder: artifact.category, description: artifact.category === 'skill' ? 'Use for focused pull request reviews.' : 'A compact review setup.', author: { id: requestedId, display_name: identity.displayName } })), examples: { skill: [], bundle: [] } })
+      const entries: { type: string; at: string; item: unknown }[] = authored.map(item => ({ type: 'practice', at: item.published_at, item }))
+      if (requestedId === 'preview-responder') entries.push({ type: 'listing', at: '2026-12-06T10:24:00.000Z', item: { id: previewArtifacts[0].id, category: 'skill', name: 'Reviewing a small pull request', title: 'Reviewing a small pull request', permalink: previewArtifacts[0].permalink, githubOwner: 'adachen', githubRepo: 'skills', githubFolder: 'review-small-pull-request', sourceUrl: 'https://github.com/adachen/skills/tree/main/review-small-pull-request' } })
+      return jsonResponse({ items: entries.sort((a, b) => b.at.localeCompare(a.at)) })
+    }
+    if (path === '/api/profile' && method === 'GET') return jsonResponse(ownProfile())
+    if (path === '/api/profile' && method === 'PATCH') {
+      const body = parsedBody(init)
+      Object.assign(ownProfile(), { displayName: body.displayName ?? ownProfile().displayName, pictureUrl: body.pictureUrl ?? ownProfile().pictureUrl, githubHandle: body.githubHandle ?? ownProfile().githubHandle })
+      return jsonResponse(ownProfile())
+    }
+    if (path === '/api/artifact-address' && method === 'GET') return jsonResponse({ path: '/artifacts/preview' })
     const practiceMatch = path.match(/^\/api\/practices\/([^/]+)$/)
     if (practiceMatch && method === 'GET') {
       const payload = getPractice(decodeURIComponent(practiceMatch[1]))

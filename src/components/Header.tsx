@@ -61,7 +61,7 @@ export function Header(_props?: Record<string, never>) {
           <NavLink to="/about">About</NavLink>
         </nav>
         <nav className="site-nav" aria-label="Account">
-          {isPreview ? <span className="site-login muted">Preview</span> : !session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
+          {isPreview ? <><span className="site-login muted">Preview</span><NavLink className="site-login" to="/settings">Settings</NavLink></> : !session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
           {!isPreview && session?.signedIn && <AccountMenu />}
         </nav>
       </div>
