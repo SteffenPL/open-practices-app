@@ -54,7 +54,8 @@ class PracticesApiTests(unittest.TestCase):
         self.assertNotEqual(status, 400, result)
         self.assertEqual(status, 201)
         item = result["item"]
-        self.assertEqual(item["body"], body)
+        self.assertEqual(item["body"]["root"]["type"], "root")
+        self.assertEqual(item["body"]["root"]["children"][0]["children"][0]["text"], "A useful practice.")
         self.assertTrue(item["author"]["id"])
         self.assertTrue(item["published_at"])
         self.assertIn("/", item["permalink"])
@@ -67,6 +68,23 @@ class PracticesApiTests(unittest.TestCase):
         cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "practice-author", 3600)
         self.assertEqual(self.request("POST", "/api/practices", {"body": {}}, cookie)[0], 400)
         self.assertEqual(self.request("GET", "/api/practices")[1], {"items": [], "has_more": False})
+
+    def test_rich_content_is_sanitized_and_image_only_content_is_allowed(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "rich-author", 3600)
+        image_body = {"root": {"type": "root", "version": 1, "children": [{"type": "image", "version": 1, "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l6sAAAAASUVORK5CYII=", "altText": "diagram", "unexpected": "discard me"}], "unexpected": "discard me"}}
+        status, result = self.request("POST", "/api/practices", {"body": image_body}, cookie)
+        self.assertEqual(status, 201, result)
+        image_node = result["item"]["body"]["root"]["children"][0]
+        self.assertEqual(image_node["altText"], "diagram")
+        self.assertNotIn("unexpected", image_node)
+        practice_body = {"root": {"type": "root", "children": [{"type": "paragraph", "children": [{"type": "text", "text": "Discussion start"}]}]}}
+        _, parent = self.request("POST", "/api/practices", {"body": practice_body}, cookie)
+        reply_status, reply_result = self.request("POST", f"/api/practices/{parent['item']['id']}/replies", {"body": image_body}, cookie)
+        self.assertEqual(reply_status, 201, reply_result)
+        self.assertEqual(reply_result["item"]["body"]["root"]["children"][0]["type"], "image")
+        bad_body = {"root": {"type": "root", "children": [{"type": "link", "url": "javascript:alert(1)", "children": [{"type": "text", "text": "unsafe"}]}]}}
+        self.assertEqual(self.request("POST", "/api/practices", {"body": bad_body}, cookie)[0], 400)
 
     def test_replies_are_flat_and_linked_practices_have_parent_permalinks(self):
         from server import google_login
@@ -127,7 +145,7 @@ class PracticesApiTests(unittest.TestCase):
         status, edited = self.request("PATCH", f"/api/practices/{practice_id}", {"body": changed}, cookie)
         self.assertEqual(status, 200)
         self.assertEqual(edited["item"]["published_at"], result["item"]["published_at"])
-        self.assertEqual(edited["item"]["body"], changed)
+        self.assertEqual(edited["item"]["body"]["root"]["children"][0]["children"][0]["text"], "Corrected.")
         _, reply = self.request("POST", f"/api/practices/{practice_id}/replies", {"body": body}, cookie)
         self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}/replies/{reply['item']['id']}", {"body": changed}, cookie)[0], 200)
         conn = get_db()

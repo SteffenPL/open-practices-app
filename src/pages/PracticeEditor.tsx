@@ -5,13 +5,12 @@ import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { LinkNode } from '@lexical/link'
 import { $getRoot, type EditorState, type LexicalEditor } from 'lexical'
 import { Link } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
+import { ReadMore, RichDocument, RichToolbarPlugin, richNodes, richTheme } from '../rich/RichContent'
 
-const theme = { paragraph: 'practice-editor-paragraph' }
-const config = { namespace: 'OpenPractices', theme, nodes: [LinkNode], onError(error: Error) { throw error } }
+const config = { namespace: 'OpenPractices', theme: richTheme, nodes: richNodes, onError(error: Error) { console.error('Could not render Practice content', error) } }
 
 function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState) => void; onEditor: (editor: LexicalEditor) => void }) {
   const [editor] = useLexicalComposerContext()
@@ -39,7 +38,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     if (!session?.signedIn || !state) return
     const body = state.toJSON()
     const text = state.read(() => $getRoot().getTextContent())
-    if (!text.trim()) { setError('Write a sentence before publishing.'); return }
+    if (!text.trim() && !JSON.stringify(body).includes('"type":"image"')) { setError('Add text or an image before publishing.'); return }
     setBusy(true); setError('')
     try {
       const response = await fetch(editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
@@ -61,6 +60,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     {session?.signedIn && <>
       <LexicalComposer key={editUrl || (initialBody ? 'initial-body' : safeSource || 'blank')} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">
+          <RichToolbarPlugin />
           <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label="Practice text" />} placeholder={<div className="practice-editor-placeholder">A sentence is enough to get started…</div>} ErrorBoundary={({ children }) => <>{children}</>} />
           <HistoryPlugin />
           <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} />
@@ -105,10 +105,7 @@ export interface ReplyItem {
 
 export function PracticeBody({ body }: { body: Record<string, unknown> | null }) {
   if (!body) return <p className="practice-deleted">This contribution was deleted.</p>
-  const initialConfig = { ...config, editorState: JSON.stringify(body), editable: false }
-  return <LexicalComposer initialConfig={initialConfig}>
-    <RichTextPlugin contentEditable={<ContentEditable className="practice-body" />} placeholder={null} ErrorBoundary={({ children }) => <>{children}</>} />
-  </LexicalComposer>
+  return <ReadMore><RichDocument body={body} /></ReadMore>
 }
 
 export function PracticeCard({ item: original, onDeleted }: { item: PracticeItem; onDeleted?: (id: string) => void }) {

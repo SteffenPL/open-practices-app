@@ -1,0 +1,9 @@
+# Rich content schema
+
+Practices and replies share the same version 1 Lexical document schema. The root is a `root` node with an array of supported block nodes. Supported blocks are `paragraph`, `heading` (`h1` through `h3`), `url-preview`, and `linebreak`; supported inline nodes are `text` and `link`; `image` is a block decorator node.
+
+Text nodes preserve Lexical's formatting bitmask, detail, mode, and style. Links preserve editable child text and accept only absolute `http` or `https` destinations. URL preview nodes store `url`, optional `title`, and the author's `collapsed` choice. Images store `src`, `altText`, and optional `title`; sources are absolute HTTP(S) URLs or base64 embedded PNG, JPEG, GIF, or WebP data up to 300 KB. The client embeds pasted and uploaded raster files up to 300 KB. Image-only documents are valid.
+
+The API validates and reconstructs this allowlisted structure before persistence. It rejects unsupported node types, unsafe link schemes, oversized/deep trees, malformed text and unsupported headings. Readers render the same schema as React nodes and ignore unknown nodes, so malformed historical data cannot crash a feed. The renderer does not fetch arbitrary destinations. A paragraph containing only a URL displays a compact preview titled with its hostname; readers can collapse it to the link. Authors can insert a URL preview and persist a title, destination, and collapsed choice. The URL remains clickable in either state.
+
+Search, context, and export consumers should treat this versioned Lexical document as the source body and recursively recognize `text`, `link`, and `image` nodes. Link destinations live in `link.url`; embedded image bytes or remote references live in `image.src`. Do not infer arbitrary server-side preview fetches from stored URLs.
