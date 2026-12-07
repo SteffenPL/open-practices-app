@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('author, edit, and remove an artifact from the profile collection', async ({ page }) => {
+async function installAuthoringMocks(page: import('@playwright/test').Page, failFirstSourceSave = false) {
   let items: Array<Record<string, unknown>> = []
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer' } }))
   await page.route('**/api/profile/writer', route => route.fulfill({ json: { id: 'writer', displayName: 'Writer', githubHandle: null, pictureUrl: null } }))
@@ -9,6 +9,11 @@ test('author, edit, and remove an artifact from the profile collection', async (
     const request = route.request()
     if (request.method() === 'POST') {
       const body = request.postDataJSON()
+      if (body.sourceUrl && failFirstSourceSave) {
+        failFirstSourceSave = false
+        await route.fulfill({ status: 400, json: { error: 'GitHub could not verify this source right now. Retry in a moment.' } })
+        return
+      }
       const item = { id: 'artifact-id', slug: 'review-a-patch', title: body.title, name: body.title, category: body.category, description: body.description, instructions: body.instructions, sourceUrl: body.sourceUrl || '' }
       items = [item]
       await route.fulfill({ status: 201, json: { item } })
@@ -21,6 +26,10 @@ test('author, edit, and remove an artifact from the profile collection', async (
       await route.fulfill({ json: { deleted: true } })
     } else await route.fulfill({ json: { item: {} } })
   })
+}
+
+test('authoring keeps a GitHub source draft after temporary verification failure', async ({ page }) => {
+  await installAuthoringMocks(page, true)
   await page.goto('/#/profile/writer')
   await page.getByRole('tab', { name: 'Skills' }).click()
   await page.getByRole('button', { name: 'New Skill' }).click()
@@ -28,12 +37,17 @@ test('author, edit, and remove an artifact from the profile collection', async (
   await expect(page.getByText('Link GitHub (optional)')).toBeVisible()
   await expect(page.getByLabel('Public repository or folder URL')).toBeHidden()
   await page.getByLabel('When should an agent use this skill?').fill('When reviewing code changes')
+  await page.getByText('Link GitHub (optional)').click()
+  await page.getByLabel('Public repository or folder URL').fill('https://github.com/example/skills/tree/main/review')
+  await expect(page.getByText('Agents use GitHub first for the current version. Put human documentation in open-practices.md or README.md.')).toBeVisible()
   const editor = page.getByRole('textbox', { name: 'Instructions for the agent' })
   await editor.fill('Review the diff and report actionable findings.')
-  await page.screenshot({ path: '/tmp/op-artifacts/44-composer-form.png', fullPage: true })
+  await page.getByRole('button', { name: 'Publish artifact' }).click()
+  await expect(page.getByRole('alert')).toContainText('Retry')
+  await expect(editor).toContainText('Review the diff and report actionable findings.')
+  await expect(page.getByLabel('Public repository or folder URL')).toHaveValue('https://github.com/example/skills/tree/main/review')
   await page.getByRole('button', { name: 'Publish artifact' }).click()
   await expect(page.getByText('Review a patch')).toBeVisible()
-  await page.screenshot({ path: '/tmp/op-artifacts/44-composer.png', fullPage: true })
   await page.getByRole('button', { name: 'Edit' }).click()
   await page.getByLabel('Title').fill('Review a pull request')
   await page.getByRole('button', { name: 'Save changes' }).click()
@@ -41,4 +55,21 @@ test('author, edit, and remove an artifact from the profile collection', async (
   page.on('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: 'Remove listing' }).click()
   await expect(page.getByText('No Skills yet. Add a title and instructions agents can reuse.')).toBeVisible()
+})
+
+test('author can download a text-only Skill as SKILL.md', async ({ page }) => {
+  await installAuthoringMocks(page)
+  await page.goto('/#/profile/writer')
+  await page.getByRole('tab', { name: 'Skills' }).click()
+  await page.getByRole('button', { name: 'New Skill' }).click()
+  await page.getByLabel('Title').fill('Review a patch')
+  await page.getByLabel('When should an agent use this skill?').fill('When reviewing code changes')
+  await page.getByRole('textbox', { name: 'Instructions for the agent' }).fill('Review the diff and report actionable findings.')
+  await page.getByRole('button', { name: 'Publish artifact' }).click()
+  await expect(page.getByText('Review a patch')).toBeVisible()
+  await page.route('**/artifacts/artifact-id?download=1', route => route.fulfill({ status: 200, headers: { 'content-type': 'text/markdown; charset=utf-8', 'content-disposition': 'attachment; filename="SKILL.md"' }, body: '---\nname: review-a-patch\n---\n' }))
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download SKILL.md' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('SKILL.md')
 })

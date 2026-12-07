@@ -5,10 +5,11 @@ import html
 import json
 import re
 import sqlite3
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote
 
 from server.groups import member_ids
 from server.content import destination
+from server.listings import read_public_documentation
 
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
 _COLLECTION = re.compile(r"^/u/([^/]+)/(skills|bundles)(?:/([^/]+))?$")
@@ -39,6 +40,7 @@ def _send_html(handler, status: int, body: str) -> None:
     handler.send_header("Content-Length", str(len(encoded)))
     handler.send_header("X-Content-Type-Options", "nosniff")
     handler.send_header("Cache-Control", "public, max-age=60")
+    handler.send_header("Vary", "Accept")
     handler.end_headers()
     if handler.command != "HEAD":
         handler.wfile.write(encoded)
@@ -77,6 +79,34 @@ def _rich_html(serialized: str) -> str:
     return render(doc.get("root",{})) if isinstance(doc,dict) else ""
 
 
+def _markdown_html(markdown: str) -> str:
+    """Render a small safe Markdown subset for upstream human documentation."""
+    blocks = []
+    paragraph = []
+    def inline(value):
+        value = _escape(value)
+        value = re.sub(r"`([^`]+)`", r"<code>\1</code>", value)
+        value = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", value)
+        value = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", value)
+        return value
+    def flush():
+        if paragraph:
+            blocks.append("<p>" + " ".join(inline(line) for line in paragraph) + "</p>")
+            paragraph.clear()
+    for line in markdown.splitlines():
+        heading = re.match(r"^(#{1,3})\s+(.+)$", line)
+        if heading:
+            flush(); level = len(heading.group(1)); blocks.append(f"<h{level+1}>{inline(heading.group(2))}</h{level+1}>")
+        elif not line.strip():
+            flush()
+        elif line.startswith(("- ", "* ")):
+            flush(); blocks.append("<ul><li>" + inline(line[2:]) + "</li></ul>")
+        else:
+            paragraph.append(line)
+    flush()
+    return "".join(blocks)
+
+
 def _detail(handler, row: sqlite3.Row) -> None:
     link = f"/artifacts/{quote(row['id'], safe='')}"
     short = row.get("share_path") if isinstance(row, dict) else None
@@ -88,12 +118,20 @@ def _detail(handler, row: sqlite3.Row) -> None:
         source = f'<p>Source: <a href="{_escape(row["source_url"])}">{_escape(repo)}</a></p><p>Use the selected GitHub repository or folder for the current version.</p>'
     instructions = _rich_html(row["instructions"])
     fallback = f'<section><h2>Fallback instructions</h2>{instructions}</section>' if instructions else ""
+    human_docs = ""
+    if not instructions and row["source_url"]:
+        document = read_public_documentation(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
+        if document:
+            filename, markdown = document
+            human_docs = f'<section><h2>{_escape(filename)}</h2>{_markdown_html(markdown)}</section>'
+        else:
+            human_docs = '<section><h2>Documentation</h2><p>No open-practices.md, README.md, AGENTS.md, or SKILL.md is currently available publicly at this source.</p></section>'
     description = f'<p>{_escape(row["description"])}</p>' if row["description"] else ""
     author = row["bot_name"] if row["actor_type"] == "bot" and row["bot_name"] else row["display_name"] or "Open Practices contributor"
     editor = row["editor_bot_name"] if row["editor_actor_type"] == "bot" else row["editor_profile_name"]
     edited = f'<p>Edited by {_escape(editor)}</p>' if editor else ""
     body = (f'<p>By {_escape(author)}</p>{edited}'
-            f'{description}{source}{fallback}{address}'
+            f'{description}{source}{fallback}{human_docs}{address}'
             f'<p><a href="{link}">{link}</a> <button type="button" data-copy-link="{link}">Copy link</button></p>')
     _send_html(handler, 200, _page(title, body))
 
@@ -180,7 +218,22 @@ def share_labeled_artifact(conn: sqlite3.Connection, row: sqlite3.Row | dict) ->
     return dict(row, share_path=f"/u/{quote(share_profile, safe='')}/{collection}/{quote(current_slug or row['slug'], safe='')}")
 
 
-def handle_route(handler, conn: sqlite3.Connection, path: str) -> bool:
+def _send_markdown(handler, status: int, body: str, download: bool = False) -> None:
+    encoded = body.encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "text/markdown; charset=utf-8")
+    handler.send_header("Content-Length", str(len(encoded)))
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Cache-Control", "public, max-age=60")
+    handler.send_header("Vary", "Accept")
+    if download:
+        handler.send_header("Content-Disposition", 'attachment; filename="SKILL.md"')
+    handler.end_headers()
+    if handler.command != "HEAD":
+        handler.wfile.write(encoded)
+
+
+def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") -> bool:
     """Serve public collection, title address, and immutable artifact pages."""
     resolved = resolve_public_artifact(conn, path)
     if resolved is None:
@@ -189,6 +242,25 @@ def handle_route(handler, conn: sqlite3.Connection, path: str) -> bool:
         handler.send_response(405)
         handler.send_header("Allow", "GET, HEAD")
         handler.end_headers()
+        return True
+    download = parse_qs(query).get("download") == ["1"]
+    accepts_markdown = "text/markdown" in handler.headers.get("Accept", "")
+    from server.artifact_markdown import artifact_markdown, collection_markdown
+    if download or accepts_markdown:
+        if resolved["type"] == "missing":
+            _send_markdown(handler, 404, "# Not found\n\nThis artifact or collection is unavailable.\n")
+        elif resolved["type"] == "removed":
+            row = resolved["artifact"]
+            content = f"# {row['title']}\n\nThis artifact has been removed by its owner.\n"
+            _send_markdown(handler, 410 if download else 200, content, download=download)
+        elif resolved["type"] == "detail":
+            row = dict(resolved["artifact"])
+            if download and (row["category"] != "skill" or row["source_url"]):
+                _send_markdown(handler, 400, "# Download unavailable\n\nOnly text-only Skills can be downloaded as SKILL.md.\n")
+            else:
+                _send_markdown(handler, 200, artifact_markdown(row), download=download)
+        else:
+            _send_markdown(handler, 200, collection_markdown(resolved))
         return True
     if resolved["type"] == "missing":
         _send_html(handler, 404, _page(resolved["title"], "<p>This artifact or collection is unavailable.</p>"))
