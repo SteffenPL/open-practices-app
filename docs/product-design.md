@@ -4,7 +4,7 @@ The rebuild keeps the site URL, deployment VM, OAuth, and current visual design.
 
 ## Publishing and discussion
 
-A Practice has one rich-text body. Authors can add a heading when they want a title. A short passage of prose is enough to publish, and tools and repository links are optional.
+A Practice has one rich-text body. Authors choose its length freely. The composer has no character limit, target length, or length warning. Authors can add a heading when they want a title. A short passage of prose is enough to publish, and tools and repository links are optional.
 
 The home feed shows published Practices newest first. Ordinary replies form one chronological discussion under the Practice. A reply can link to the earlier reply it addresses. Readers can Like a reply. “I use it” and “Reply with a practice” are actions on the Practice. “Reply with a practice” publishes an independent post with its own URL, author, discussion, Likes, and “I use it” actions. Readers can navigate in both directions between the original and the response.
 
