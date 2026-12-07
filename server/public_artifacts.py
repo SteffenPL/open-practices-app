@@ -76,7 +76,9 @@ def _send_html(handler, status: int, body: str) -> None:
     handler.send_header("Content-Type", "text/html; charset=utf-8")
     handler.send_header("Content-Length", str(len(encoded)))
     handler.send_header("X-Content-Type-Options", "nosniff")
-    handler.send_header("Cache-Control", "public, max-age=60")
+    # Require a fresh response so edits, deletions, and visibility changes are
+    # reflected on the next navigation.
+    handler.send_header("Cache-Control", "public, max-age=0, must-revalidate")
     handler.send_header("Vary", "Accept")
     handler.end_headers()
     if handler.command != "HEAD":
@@ -263,7 +265,7 @@ def _send_markdown(handler, status: int, body: str, download: bool = False) -> N
     handler.send_header("Content-Type", "text/markdown; charset=utf-8")
     handler.send_header("Content-Length", str(len(encoded)))
     handler.send_header("X-Content-Type-Options", "nosniff")
-    handler.send_header("Cache-Control", "public, max-age=60")
+    handler.send_header("Cache-Control", "public, max-age=0, must-revalidate")
     handler.send_header("Vary", "Accept")
     if download:
         handler.send_header("Content-Disposition", 'attachment; filename="SKILL.md"')

@@ -192,6 +192,24 @@ class ArtifactHtmlTests(unittest.TestCase):
         self.assertNotIn("javascript:", rendered)
 
 class PublicArtifactRouteTests(unittest.TestCase):
+    def test_public_responses_revalidate_after_artifact_changes(self):
+        import io
+        from server.public_artifacts import handle_route
+        conn=sqlite3.connect(":memory:"); conn.row_factory=sqlite3.Row; initialize_schema(conn)
+        profile="11111111-1111-4111-8111-111111111111"; artifact="33333333-3333-4333-8333-333333333333"
+        conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES(?,?,?)",(profile,"public","Author"))
+        conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug) VALUES(?,?,?,?,?)",(artifact,profile,"bundle","Prompt","prompt")); conn.commit()
+        class Response:
+            command="GET"
+            headers={}
+            def __init__(self): self.wfile=io.BytesIO(); self.headers_out={}
+            def send_response(self,status): self.status=status
+            def send_header(self,key,value): self.headers_out[key]=value
+            def end_headers(self): pass
+        response=Response(); handle_route(response,conn,f"/artifacts/{artifact}")
+        self.assertEqual(response.headers_out["Cache-Control"], "public, max-age=0, must-revalidate")
+        conn.close()
+
     @patch("server.public_artifacts.read_public_documentation", return_value=("README.md", "# Human guide\n\nUse <care>fully."))
     def test_public_reader_uses_safe_upstream_human_documentation(self, _read_docs):
         import io
