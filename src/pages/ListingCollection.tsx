@@ -42,6 +42,7 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
   const [description, setDescription] = useState('')
   const [source, setSource] = useState('')
   const [editing, setEditing] = useState<Listing | null>(null)
+  const [sharePath, setSharePath] = useState('')
   const isOwner = session?.signedIn && session.profileId === profileId
 
   const load = useCallback(async () => {
@@ -57,6 +58,16 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
     finally { setLoading(false) }
   }, [profileId, category])
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (!title.trim()) { setSharePath(''); return }
+    const params = new URLSearchParams({ profileId, category, title, ...(editing ? { exclude: editing.id } : {}) })
+    let active = true
+    fetch(`/api/artifact-address?${params}`, { headers: { Accept: 'application/json' } })
+      .then(async response => response.ok ? await response.json() as { path: string } : null)
+      .then(value => { if (active && value) setSharePath(value.path) })
+      .catch(() => { if (active) setSharePath('') })
+    return () => { active = false }
+  }, [profileId, category, title, editing])
 
   async function remove(id: string) {
     const response = await fetch(`/api/artifacts/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' } })
@@ -71,9 +82,9 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
     {isOwner && <div className="artifact-authoring"><h3>{editing ? `Edit ${category === 'skill' ? 'Skill' : 'Bundle'}` : `New ${category === 'skill' ? 'Skill' : 'Bundle'}`}</h3>
       {!composing && !editing ? <button type="button" onClick={() => { setComposing(true); setTitle(''); setDescription(''); setSource('') }}>New {category === 'skill' ? 'Skill' : 'Bundle'}</button> : <>
       <label>Title<input required value={title} onChange={event => setTitle(event.target.value)} /></label>
-      <p>Short address: /u/{profileId}/{category === 'skill' ? 'skills' : 'bundles'}/{(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')) || '…'}</p>
+      <p>Short address: {sharePath || '…'}</p>
       {category === 'skill' && <label>When should an agent use this skill?<input value={description} onChange={event => setDescription(event.target.value)} /></label>}
-      <PracticeEditor artifactCategory={category} artifactTitle={title} artifactDescription={description} artifactSource={source} artifactSourceControl={<details className="artifact-github"><summary>Link GitHub (optional)</summary><label>Public repository or folder URL<input type="url" value={source} onChange={event => setSource(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" /></label>{source && <p>Agents use GitHub first for the current version. Put human documentation in open-practices.md or README.md.</p>}</details>} editUrl={editing ? `/api/artifacts/${editing.id}` : undefined} onArtifactSaved={() => { setComposing(false); setEditing(null); notifyProfileActivity(); void load() }} onPublished={() => {}} />
+      <PracticeEditor key={editing?.id || 'new-artifact'} initialBody={artifactBody(editing?.instructions)} artifactCategory={category} artifactTitle={title} artifactDescription={description} artifactSource={source} artifactSourceControl={<details className="artifact-github"><summary>Link GitHub (optional)</summary><label>Public repository or folder URL<input type="url" value={source} onChange={event => setSource(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" /></label>{source && <p>Agents use GitHub first for the current version. Put human documentation in open-practices.md or README.md.</p>}</details>} editUrl={editing ? `/api/artifacts/${editing.id}` : undefined} onArtifactSaved={() => { setComposing(false); setEditing(null); notifyProfileActivity(); void load() }} onPublished={() => {}} />
       <button type="button" onClick={() => { setComposing(false); setEditing(null) }}>Cancel</button></>}
     </div>}
     {error && <p role="alert" className="listing-error">{error}</p>}

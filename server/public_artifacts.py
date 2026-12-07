@@ -76,7 +76,9 @@ def _send_html(handler, status: int, body: str) -> None:
     handler.send_header("Content-Type", "text/html; charset=utf-8")
     handler.send_header("Content-Length", str(len(encoded)))
     handler.send_header("X-Content-Type-Options", "nosniff")
-    handler.send_header("Cache-Control", "public, max-age=60")
+    # Require a fresh response so edits, deletions, and visibility changes are
+    # reflected on the next navigation.
+    handler.send_header("Cache-Control", "public, max-age=0, must-revalidate")
     handler.send_header("Vary", "Accept")
     handler.end_headers()
     if handler.command != "HEAD":
@@ -120,28 +122,76 @@ def _markdown_html(markdown: str) -> str:
     """Render a small safe Markdown subset for upstream human documentation."""
     blocks = []
     paragraph = []
+    listing = []
+    code = None
     def inline(value):
-        value = _escape(value)
-        value = re.sub(r"`([^`]+)`", r"<code>\1</code>", value)
-        value = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", value)
-        value = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", value)
-        return value
+        parts = re.split(r"(`[^`]+`|\[[^\]]+\]\([^)]*\)|\*\*[^*]+\*\*|\*[^*]+\*)", value)
+        rendered = []
+        for part in parts:
+            if part.startswith("`") and part.endswith("`"):
+                rendered.append("<code>" + _escape(part[1:-1]) + "</code>")
+            elif part.startswith("["):
+                match = re.fullmatch(r"\[([^\]]+)\]\(([^)]+)\)", part)
+                url = destination(match.group(2)) if match else None
+                rendered.append(f'<a href="{_escape(url)}">{_escape(match.group(1))}</a>' if url else _escape(part))
+            elif part.startswith("**") and part.endswith("**"):
+                rendered.append("<strong>" + _escape(part[2:-2]) + "</strong>")
+            elif part.startswith("*") and part.endswith("*"):
+                rendered.append("<em>" + _escape(part[1:-1]) + "</em>")
+            else:
+                rendered.append(_escape(part))
+        return "".join(rendered)
     def flush():
         if paragraph:
             blocks.append("<p>" + " ".join(inline(line) for line in paragraph) + "</p>")
             paragraph.clear()
+    def flush_list():
+        if listing:
+            blocks.append("<ul>" + "".join("<li>" + inline(item) + "</li>" for item in listing) + "</ul>")
+            listing.clear()
     for line in markdown.splitlines():
+        if line.startswith("```") or line.startswith("~~~"):
+            flush(); flush_list()
+            if code is None: code = []
+            else:
+                blocks.append("<pre><code>" + _escape("\n".join(code)) + "</code></pre>")
+                code = None
+            continue
+        if code is not None:
+            code.append(line)
+            continue
         heading = re.match(r"^(#{1,3})\s+(.+)$", line)
         if heading:
-            flush(); level = len(heading.group(1)); blocks.append(f"<h{level+1}>{inline(heading.group(2))}</h{level+1}>")
+            flush(); flush_list(); level = len(heading.group(1)); blocks.append(f"<h{level+1}>{inline(heading.group(2))}</h{level+1}>")
         elif not line.strip():
-            flush()
+            flush(); flush_list()
         elif line.startswith(("- ", "* ")):
-            flush(); blocks.append("<ul><li>" + inline(line[2:]) + "</li></ul>")
+            flush(); listing.append(line[2:])
         else:
+            flush_list()
             paragraph.append(line)
     flush()
+    flush_list()
+    if code is not None:
+        blocks.append("<pre><code>" + _escape("\n".join(code)) + "</code></pre>")
     return "".join(blocks)
+
+
+def _prefers_markdown(accept: str) -> bool:
+    """Choose Markdown only when it is acceptable and at least as preferred as HTML."""
+    qualities = {}
+    for item in accept.split(","):
+        media, *params = item.strip().lower().split(";")
+        quality = 1.0
+        for param in params:
+            key, _, value = param.strip().partition("=")
+            if key == "q":
+                try: quality = float(value)
+                except ValueError: quality = 0.0
+        qualities[media.strip()] = max(0.0, min(1.0, quality))
+    markdown = qualities.get("text/markdown", qualities.get("text/*", qualities.get("*/*", 0.0)))
+    html = qualities.get("text/html", qualities.get("text/*", qualities.get("*/*", 0.0)))
+    return markdown > html
 
 
 def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
@@ -154,7 +204,12 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
         repo = "/".join(part for part in (row["github_owner"], row["github_repo"], row["github_folder"]) if part)
         source = f'<p>Source: <a href="{_escape(row["source_url"])}">{_escape(repo)}</a></p><p>Use the selected GitHub repository or folder for the current version.</p>'
     instructions = _rich_html(row["instructions"])
-    fallback = f'<section><h2>Fallback instructions</h2>{instructions}</section>' if instructions else ""
+    if instructions and row["source_url"]:
+        fallback = f'<section><h2>Fallback instructions</h2>{instructions}</section>'
+    elif instructions:
+        fallback = f'<section><h2>Instructions</h2>{instructions}</section>'
+    else:
+        fallback = ""
     human_docs = ""
     if not instructions and row["source_url"]:
         document = read_public_documentation(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
@@ -263,7 +318,7 @@ def _send_markdown(handler, status: int, body: str, download: bool = False) -> N
     handler.send_header("Content-Type", "text/markdown; charset=utf-8")
     handler.send_header("Content-Length", str(len(encoded)))
     handler.send_header("X-Content-Type-Options", "nosniff")
-    handler.send_header("Cache-Control", "public, max-age=60")
+    handler.send_header("Cache-Control", "public, max-age=0, must-revalidate")
     handler.send_header("Vary", "Accept")
     if download:
         handler.send_header("Content-Disposition", 'attachment; filename="SKILL.md"')
@@ -283,7 +338,7 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
         handler.end_headers()
         return True
     download = parse_qs(query).get("download") == ["1"]
-    accepts_markdown = "text/markdown" in handler.headers.get("Accept", "")
+    accepts_markdown = _prefers_markdown(handler.headers.get("Accept", ""))
     from server.artifact_markdown import artifact_markdown, collection_markdown
     if download or accepts_markdown:
         if resolved["type"] == "missing":
@@ -315,7 +370,8 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
         share_profile = claim[0] if claim else profile["id"]
         for row in rows:
             short = f"/u/{quote(share_profile, safe='')}/{collection_name}/{quote(row['current_slug'], safe='')}"
-            cards.append(f'<article><h2><a href="{short}">{_escape(row["title"])}</a></h2><p>By {_escape(row["display_name"] or "Open Practices contributor")}</p>{_source_link(row)}<p><a href="/artifacts/{_escape(row["id"])}">Permanent link</a></p></article>')
+            author = row["bot_name"] if row["actor_type"] == "bot" and row["bot_name"] else row["display_name"]
+            cards.append(f'<article><h2><a href="{short}">{_escape(row["title"])}</a></h2><p>By {_escape(author or "Open Practices contributor")}</p>{_source_link(row)}<p><a href="/artifacts/{_escape(row["id"])}">Permanent link</a></p></article>')
         body = "".join(cards) if cards else f"<p>No {collection_name} published yet.</p>"
         _send_html(handler, 200, _page(f"{profile['display_name'] or 'Contributor'}’s {collection_name.title()}", body))
     return True

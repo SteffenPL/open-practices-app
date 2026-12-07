@@ -56,6 +56,18 @@ class ListingsTests(unittest.TestCase):
         self.assertTrue(delete_listing(self.conn, "profile-1", item["id"]))
         self.assertEqual(self.conn.execute("SELECT id FROM practices").fetchone()[0], "practice-1")
 
+    def test_migrated_listing_reads_and_deletes_use_canonical_artifact(self):
+        legacy = add_listing(self.conn, "profile-1", "skill", "https://github.com/owner/repo", "Old title")
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                          (legacy["id"],"profile-1","skill","Current title","current-title","https://github.com/owner/new-repo","owner","new-repo","now"))
+        self.conn.commit()
+        items=list_profile_listings(self.conn,"profile-1","skill")
+        self.assertEqual(len(items),1)
+        self.assertEqual((items[0]["name"],items[0]["sourceUrl"]),("Current title","https://github.com/owner/new-repo"))
+        self.assertTrue(delete_listing(self.conn,"profile-1",legacy["id"]))
+        self.assertIsNotNone(self.conn.execute("SELECT deleted_at FROM artifacts WHERE id=?",(legacy["id"],)).fetchone()[0])
+        self.assertEqual(list_profile_listings(self.conn,"profile-1","skill"),[])
+
     def test_public_empty_category_returns_examples_without_fetching_readmes(self):
         handler = RouteHandler("GET")
         with patch("server.listings.build_opener") as opener:
@@ -65,8 +77,9 @@ class ListingsTests(unittest.TestCase):
         self.assertEqual(len(handler.response[1]["examples"]["skill"]), 2)
         opener.assert_not_called()
 
+    @patch("server.listings.verify_public_source", side_effect=lambda parsed: parsed)
     @patch("server.google_login.session_owner", return_value="subject-1")
-    def test_add_route_uses_current_profile_and_requires_same_origin(self, _session_owner):
+    def test_add_route_uses_current_profile_and_requires_same_origin(self, _session_owner, _verify):
         request = json.dumps({"category": "bundle", "sourceUrl": "https://github.com/owner/repo"}).encode()
         handler = RouteHandler("POST", {"Origin": "https://site.example", "Host": "site.example", "X-Forwarded-Proto": "https", "Content-Length": str(len(request))}, request)
         self.assertTrue(handle_routes(handler, self.conn, "/api/listings", {}))
@@ -76,6 +89,15 @@ class ListingsTests(unittest.TestCase):
         cross_site = RouteHandler("POST", {"Origin": "https://attacker.example", "Host": "site.example"}, request)
         self.assertTrue(handle_routes(cross_site, self.conn, "/api/listings", {}))
         self.assertEqual(cross_site.response[0], 403)
+
+    @patch("server.listings.verify_public_source")
+    @patch("server.google_login.session_owner", return_value="subject-1")
+    def test_add_verifies_public_source_before_taking_write_lock(self, _session_owner, verify):
+        verify.side_effect=lambda parsed: self.assertFalse(self.conn.in_transaction) or parsed
+        request=json.dumps({"category":"skill","sourceUrl":"https://github.com/owner/repo"}).encode()
+        handler=RouteHandler("POST",{"Origin":"https://site.example","Host":"site.example","X-Forwarded-Proto":"https","Content-Length":str(len(request))},request)
+        handle_routes(handler,self.conn,"/api/listings",{})
+        self.assertEqual(handler.response[0],201)
 
     @patch("server.listings.build_opener")
     def test_readme_is_requested_from_trusted_api_with_folder_and_ref(self, build_opener):
@@ -96,6 +118,16 @@ class ListingsTests(unittest.TestCase):
     def test_public_source_verification_checks_exact_folder_and_ref(self, github):
         verify_public_source(parse_github_source("https://github.com/owner/repo/tree/release/skills/tools"))
         github.assert_called_once_with("/repos/owner/repo/contents/skills/tools?ref=release")
+
+    @patch("server.listings._github_json", side_effect=[SourceVerificationError("That repository or folder is missing or not publicly accessible."), []])
+    def test_public_source_verification_resolves_slash_bearing_branch(self, github):
+        original=parse_github_source("https://github.com/owner/repo/tree/feature/review/skills")
+        resolved=verify_public_source(original)
+        self.assertEqual(resolved,("owner","repo","skills","feature/review",original[4]))
+        self.assertEqual([call.args[0] for call in github.call_args_list],[
+            "/repos/owner/repo/contents/review/skills?ref=feature",
+            "/repos/owner/repo/contents/skills?ref=feature%2Freview",
+        ])
 
     @patch("server.listings._github_json")
     def test_human_documentation_uses_required_filename_precedence(self, github):

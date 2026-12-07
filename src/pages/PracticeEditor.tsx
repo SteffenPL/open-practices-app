@@ -17,6 +17,7 @@ import { RichDocument } from '../rich/RichContent'
 import { PracticeEditorToolbar } from './PracticeEditorToolbar'
 import { EditorLinksPlugin } from '../rich/EditorLinksPlugin'
 import { ArtifactCitationPlugin } from '../rich/ArtifactCitationPlugin'
+import { preserveAuthoredCitationLabels } from '../rich/artifactCitationLabels'
 import { richNodes, richTheme } from '../rich/nodes'
 
 const config = { namespace: 'OpenPractices', theme: richTheme, nodes: [...richNodes, CodeNode, HorizontalRuleNode, ListNode, ListItemNode, QuoteNode], onError(error: Error) { console.error('Could not render Practice content', error) } }
@@ -58,11 +59,12 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
   async function publish() {
     if (!session?.signedIn || !state) return
     const body = state.toJSON()
+    const persistedBody = !artifactCategory && editUrl && initialBody ? preserveAuthoredCitationLabels(body as unknown as Record<string, unknown>, initialBody) : body
     setBusy(true); setError('')
     try {
       const response = await fetch(artifactCategory ? (editUrl || '/api/artifacts') : editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
         method: editUrl ? 'PATCH' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(artifactCategory ? { category: artifactCategory, title: artifactTitle, description: artifactDescription, instructions: JSON.stringify(body), sourceUrl: artifactSource } : editUrl ? { body } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null, subject_artifact_id: subjectArtifact?.id ?? null }),
+        body: JSON.stringify(artifactCategory ? { category: artifactCategory, title: artifactTitle, description: artifactDescription, instructions: JSON.stringify(body), sourceUrl: artifactSource } : editUrl ? { body: persistedBody } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null, subject_artifact_id: subjectArtifact?.id ?? null }),
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not publish this Practice.')

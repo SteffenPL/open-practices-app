@@ -96,12 +96,30 @@ def _source_api_path(owner: str, repo: str, folder: str, ref: str, suffix: str =
     return path
 
 
-def verify_public_source(parsed: tuple[str, str, str, str, str]) -> None:
-    """Verify the submitted repository/folder and ref using anonymous GitHub API access."""
+def verify_public_source(parsed: tuple[str, str, str, str, str]) -> tuple[str, str, str, str, str]:
+    """Verify the submitted repository/folder, resolving slash-bearing refs exactly."""
     owner, repo, folder, ref, _ = parsed
-    data = _github_json(_source_api_path(owner, repo, folder, ref))
-    if not isinstance(data, list):
-        raise SourceVerificationError("That GitHub URL must point to a public repository or folder.")
+    candidates = [(folder, ref)]
+    # GitHub refs may contain '/'. Prefer the ordinary first segment when that
+    # exact folder exists, then grow the ref across folder segments as needed.
+    parts = folder.split("/") if folder else []
+    for index, part in enumerate(parts):
+        if part:
+            candidates.append(("/".join(parts[index + 1:]), ref + "/" + "/".join(parts[:index + 1])))
+    missing = None
+    for candidate_folder, candidate_ref in candidates:
+        try:
+            data = _github_json(_source_api_path(owner, repo, candidate_folder, candidate_ref))
+        except SourceVerificationError as error:
+            if "missing or not publicly accessible" in str(error):
+                missing = error
+                continue
+            raise
+        if isinstance(data, list):
+            return (owner, repo, candidate_folder, candidate_ref, parsed[4])
+    if missing:
+        raise missing
+    raise SourceVerificationError("That GitHub URL must point to a public repository or folder.")
 
 
 _HUMAN_DOCS = ("open-practices.md", "README.md", "AGENTS.md", "SKILL.md")
@@ -175,6 +193,11 @@ def list_profile_listings(conn: sqlite3.Connection, profile_id: str, category: s
     result = []
     seen = set()
     for row in rows:
+        # Migrated artifacts are canonical. Do not let the preserved source row
+        # resurrect stale names, URLs, or deleted entries in legacy responses.
+        artifact = conn.execute("SELECT 1 FROM artifacts WHERE id=?", (row["id"],)).fetchone()
+        if artifact:
+            continue
         key = (row["category"], row["github_owner"].lower(), row["github_repo"].lower(), row["github_ref"], row["github_folder"])
         if key in seen:
             continue
@@ -182,13 +205,30 @@ def list_profile_listings(conn: sqlite3.Connection, profile_id: str, category: s
         item = _listing(row)
         item["profileId"] = primary_id(conn, profile_id)
         result.append(item)
+    artifact_rows = conn.execute(
+        "SELECT a.*,p.display_name AS owner_name,p.picture_url AS owner_picture,b.name AS bot_name,b.picture_url AS bot_picture "
+        "FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id "
+        "WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.deleted_at IS NULL "
+        "AND a.source_url IS NOT NULL " + ("AND a.category=? " if category in ("skill", "bundle") else "") + "ORDER BY a.created_at DESC,a.id",
+        (*members, category) if category in ("skill", "bundle") else members,
+    ).fetchall()
+    for row in artifact_rows:
+        item = {"id":row["id"],"profileId":primary_id(conn,profile_id),"category":row["category"],"name":row["title"],"title":row["title"],
+                "sourceUrl":row["source_url"],"githubOwner":row["github_owner"],"githubRepo":row["github_repo"],
+                "githubFolder":row["github_folder"],"slug":row["slug"],"description":row["description"],
+                "permalink":"/artifacts/"+row["id"],"instructions":row["instructions"],"readme":None,"createdAt":row["created_at"],
+                "author":{"type":"bot","is_bot":True,"id":row["profile_id"],"profile_url":f"/#/profile/{row['profile_id']}",
+                          "bot_id":row["actor_bot_id"],"display_name":row["bot_name"] or "Bot","picture_url":row["bot_picture"]}
+                        if row["actor_type"]=="bot" else
+                        {"type":"human","is_bot":False,"id":row["profile_id"],"display_name":row["owner_name"] or "Open Practices contributor","picture_url":row["owner_picture"],"profile_url":f"/#/profile/{row['profile_id']}"}}
+        result.append(item)
     return result
 
 
-def add_listing(conn: sqlite3.Connection, profile_id: str, category: object, source_url: object, name: object = None, actor=None) -> dict:
+def add_listing(conn: sqlite3.Connection, profile_id: str, category: object, source_url: object, name: object = None, actor=None, parsed_source=None) -> dict:
     if category not in ("skill", "bundle"):
         raise ValueError("Choose Skill or Bundle.")
-    owner, repo, folder, ref, url = parse_github_source(source_url)
+    owner, repo, folder, ref, url = parsed_source or parse_github_source(source_url)
     if name is not None and (not isinstance(name, str) or len(name.strip()) > 100):
         raise ValueError("Name must be 100 characters or fewer.")
     label = name.strip() if isinstance(name, str) and name.strip() else f"{owner}/{repo}" + (f"/{folder}" if folder else "")
@@ -205,8 +245,12 @@ def add_listing(conn: sqlite3.Connection, profile_id: str, category: object, sou
 def delete_listing(conn: sqlite3.Connection, profile_id: str, listing_id: str, *, grouped=True) -> bool:
     from server.groups import member_ids
     members = member_ids(conn, profile_id) if grouped else [profile_id]
+    artifact = conn.execute("SELECT id FROM artifacts WHERE id=? AND profile_id IN (" + ",".join("?" for _ in members) + ") AND deleted_at IS NULL", (listing_id, *members)).fetchone()
+    if artifact:
+        from datetime import datetime, timezone
+        conn.execute("UPDATE artifacts SET deleted_at=?,instructions='',description='',slug='!deleted-' || id WHERE id=?", (datetime.now(timezone.utc).isoformat(), listing_id))
     cursor = conn.execute("DELETE FROM github_listings WHERE id = ? AND profile_id IN (" + ",".join("?" for _ in members) + ")", (listing_id, *members))
-    return cursor.rowcount > 0
+    return cursor.rowcount > 0 or bool(artifact)
 
 
 def get_listing_readme(conn: sqlite3.Connection, listing_id: str) -> str | None:
@@ -268,6 +312,16 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
             payload = _body(handler)
         except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
             conn.rollback(); _send(handler, 400, {"error": str(exc)}); return True
+    parsed_source = None
+    if handler.command == "POST" and path == "/api/listings":
+        try:
+            # A prior profile read can leave an implicit transaction open;
+            # never hold SQLite's write lock during anonymous GitHub calls.
+            if conn.in_transaction:
+                conn.commit()
+            parsed_source = verify_public_source(parse_github_source(payload.get("sourceUrl")))
+        except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            _send(handler, 400, {"error": str(exc)}); return True
     if not conn.in_transaction:
         conn.execute("BEGIN IMMEDIATE")
     authorization = handler.headers.get("Authorization", "")
@@ -292,7 +346,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
     primary_profile_id = profile["id"] if actor else primary_id(conn, profile["id"])
     if handler.command == "POST" and path == "/api/listings":
         try:
-            item = add_listing(conn, primary_profile_id, payload.get("category"), payload.get("sourceUrl"), payload.get("name"), actor)
+            item = add_listing(conn, primary_profile_id, payload.get("category"), payload.get("sourceUrl"), payload.get("name"), actor, parsed_source)
             conn.commit()
             _send(handler, 201, {"item": item})
         except (UnicodeError, json.JSONDecodeError, ValueError) as exc:

@@ -49,6 +49,7 @@ test('authoring keeps a GitHub source draft after temporary verification failure
   await page.getByRole('button', { name: 'Publish artifact' }).click()
   await expect(page.getByText('Review a patch')).toBeVisible()
   await page.getByRole('button', { name: 'Edit' }).click()
+  await expect(page.getByRole('textbox', { name: 'Instructions for the agent' })).toContainText('Review the diff and report actionable findings.')
   await page.getByLabel('Title').fill('Review a pull request')
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByText('Review a pull request')).toBeVisible()

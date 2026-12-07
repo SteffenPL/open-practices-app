@@ -6,3 +6,8 @@ h1 { margin: 2rem 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.06; let
 article { margin: 1rem 0; padding: 1.25rem; border: 1px solid #deded7; border-radius: .75rem; background: #fff; }
 article h2 { margin-top: 0; }
 button { padding: .55rem .8rem; border: 1px solid #315f5b; border-radius: .4rem; color: #315f5b; background: #fff; font: inherit; cursor: pointer; }
+img, video { max-width: 100%; height: auto; }
+main { overflow-wrap: anywhere; }
+pre { max-width: 100%; overflow-x: auto; padding: 1rem; border-radius: .5rem; background: #eeeee8; }
+code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+blockquote { margin: 1rem 0; padding-left: 1rem; border-left: 3px solid #b7c7c3; }

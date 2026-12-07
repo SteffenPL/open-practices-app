@@ -46,6 +46,16 @@ Sign-in and linking request `openid profile` to populate optional display-name a
 
 Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `/etc/open-practices/google.env` on the VM, owned by root with mode 0600. Use one assignment per line. Restart `open-practices.service` and visit `https://open-practices.exe.xyz/auth/google/start`. Verify that sign-in returns to the site and that sign-out clears the session. See [Google's web server OAuth guide](https://developers.google.com/identity/protocols/oauth2/web-server).
 
+## GitHub account verification
+
+Create a separate GitHub OAuth app for verifying control of public GitHub logins. Register this exact callback URL:
+
+```text
+https://open-practices.exe.xyz/auth/github/claim/callback
+```
+
+Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `/etc/open-practices/google.env` as separate assignments from the Google OAuth values. The service uses these credentials only for the GitHub account claim flow. Keep the environment file root-owned with mode 0600, then restart `open-practices.service` and verify the account claim flow.
+
 ## Recover the previous website
 
 The previous application remains in Git revision `2b9661e2a011bb26907f27ce20b08f75dc409417`. The legacy VM keeps its authenticated proxy and release at `/srv/open-practices/releases/site.yRmGVYQL`. Its updater timer remains disabled so it cannot rebuild the old site from this branch.

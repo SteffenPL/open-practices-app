@@ -71,6 +71,17 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(results["listings"][0]["id"], listing["id"])
         self.assertEqual(results["listings"][0]["author"]["picture_url"], "https://example.test/bot.png")
 
+    def test_migrated_search_uses_current_artifact_and_omits_removed_artifact(self):
+        old=add_listing(self.conn,"profile-1","skill","https://github.com/owner/old","Old")
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo) VALUES(?,?,?,?,?,?,?,?)",
+                          (old["id"],"profile-1","skill","Current","current","https://github.com/owner/new","owner","new"))
+        self.conn.commit()
+        self.assertEqual(search_destination(self.conn,"https://github.com/owner/old")["listings"],[])
+        current=search_destination(self.conn,"https://github.com/owner/new")["listings"]
+        self.assertEqual([(item["id"],item["title"]) for item in current],[(old["id"],"Current")])
+        self.conn.execute("UPDATE artifacts SET deleted_at='now' WHERE id=?",(old["id"],)); self.conn.commit()
+        self.assertEqual(search_destination(self.conn,"https://github.com/owner/new")["listings"],[])
+
     def test_deleted_practices_and_replies_are_excluded(self):
         practice = create_practice(self.conn, self.profile, body(link("https://example.com/offline")))
         reply = create_reply(self.conn, self.profile, practice["id"], body(link("https://example.com/offline")))

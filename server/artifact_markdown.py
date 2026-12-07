@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from server.content import destination
 
@@ -22,7 +23,8 @@ def _inline(node: dict) -> str:
         return ""
     children = "".join(_inline(child) for child in node.get("children", []) if isinstance(child, dict))
     if kind in {"link", "autolink"}:
-        url = destination(node.get("url"))
+        raw_url = node.get("url")
+        url = destination(raw_url) or (raw_url if isinstance(raw_url, str) and re.fullmatch(r"/artifacts/[0-9a-fA-F-]{36}", raw_url) else None)
         return f"[{children}]({url})" if url else children
     if kind == "url-preview":
         url = destination(node.get("url"))
@@ -86,7 +88,7 @@ def artifact_markdown(row: dict) -> str:
     if row.get("category") == "skill":
         description = row.get("description") or row.get("title") or "Instructions for an agent."
         return ("---\n"
-                f"name: {row.get('slug') or 'artifact'}\n"
+                f"name: {_frontmatter_string(row.get('slug') or 'artifact')}\n"
                 f"description: {_frontmatter_string(description)}\n"
                 "---\n\n"
                 f"{body}\n")
