@@ -80,24 +80,79 @@ export function ReadMore({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  useEffect(() => { const node = ref.current; if (!node) return; const check = () => setOverflow(node.scrollHeight > node.clientHeight + 1 || expanded); check(); if (typeof ResizeObserver === 'undefined') return; const observer = new ResizeObserver(check); observer.observe(node); node.addEventListener('load', check, true); return () => { observer.disconnect(); node.removeEventListener('load', check, true) } }, [children, expanded])
-  return <div className="read-more-shell"><div className={`read-more-content${expanded ? ' is-expanded' : ' is-clamped'}`} ref={ref} style={!expanded ? { maxHeight: '9.3em', overflow: 'hidden' } : undefined}>{children}</div>{overflow && <button className="read-more-toggle" type="button" onClick={() => setExpanded(value => !value)}>{expanded ? 'Read less' : 'Read more'}</button>}</div>
+  const [clampHeight, setClampHeight] = useState<number | null>(null)
+  useEffect(() => {
+    const node = ref.current
+    if (!node) return
+    let frame = 0
+    const check = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const rects: DOMRect[] = []
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+        let textNode: Node | null
+        while ((textNode = walker.nextNode())) {
+          if (!textNode.textContent?.trim()) continue
+          const range = document.createRange()
+          if (typeof range.getClientRects !== 'function') {
+            setOverflow(false)
+            setClampHeight(null)
+            return
+          }
+          range.selectNodeContents(textNode)
+          rects.push(...Array.from(range.getClientRects()))
+        }
+        const tops = [...new Set(rects.filter(rect => rect.height > 0).map(rect => Math.round(rect.top * 2) / 2))].sort((a, b) => a - b)
+        const seventhTop = tops[6]
+        if (seventhTop === undefined) {
+          setOverflow(false)
+          setClampHeight(null)
+          return
+        }
+        setOverflow(true)
+        setClampHeight(Math.max(0, seventhTop - node.getBoundingClientRect().top))
+      })
+    }
+    check()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check)
+    observer?.observe(node)
+    node.addEventListener('load', check, true)
+    document.fonts?.addEventListener?.('loadingdone', check)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer?.disconnect()
+      node.removeEventListener('load', check, true)
+      document.fonts?.removeEventListener?.('loadingdone', check)
+    }
+  }, [children])
+  return <div className="read-more-shell"><div className={`read-more-content${expanded ? ' is-expanded' : ' is-clamped'}`} ref={ref} style={!expanded && clampHeight !== null ? { maxHeight: `${clampHeight}px`, overflow: 'hidden' } : undefined}>{children}</div>{overflow && <button className="read-more-toggle" type="button" onClick={() => setExpanded(value => !value)}>{expanded ? 'Read less' : 'Read more'}</button>}</div>
 }
 
 function urlFromPlainParagraph(node: Record<string, unknown>): string | null {
   const children = node.children
   if (!Array.isArray(children) || children.length !== 1 || !children[0] || typeof children[0] !== 'object') return null
   const child = children[0] as Record<string, unknown>
+  const linkedUrl = child.type === 'link' && typeof child.url === 'string' ? safeLink(child.url) : null
   const candidate = child.type === 'text' ? child.text : child.type === 'link' && Array.isArray(child.children) && child.children.length === 1 && child.children[0] && typeof child.children[0] === 'object' ? (child.children[0] as Record<string, unknown>).text : null
   if (typeof candidate !== 'string' || candidate.trim() !== candidate) return null
   const match = candidate.match(/^https?:\/\/\S+$/i)
-  return match && safeLink(match[0]) ? match[0] : null
+  return match && safeLink(match[0]) ? linkedUrl || match[0] : null
 }
 
 function PreviewCard({ url, title: givenTitle = '', collapsedInitially = false }: { url: string; title?: string; collapsedInitially?: boolean }) {
   const [collapsed, setCollapsed] = useState(collapsedInitially)
+  const [fetchedTitle, setFetchedTitle] = useState('')
   const parsed = new URL(url)
-  const title = givenTitle || parsed.hostname.replace(/^www\./, '')
+  useEffect(() => {
+    if (givenTitle || parsed.hostname !== 'github.com') return
+    const controller = new AbortController()
+    fetch(`/api/preview?url=${encodeURIComponent(url)}`, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal })
+      .then(async response => response.ok ? await response.json() as { title?: unknown } : null)
+      .then(data => { if (data && typeof data.title === 'string') setFetchedTitle(data.title) })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [givenTitle, parsed.hostname, url])
+  const title = givenTitle || fetchedTitle || parsed.hostname.replace(/^www\./, '')
   return collapsed
     ? <p className="standalone-link"><a href={url} target="_blank" rel="noopener noreferrer">{url}</a> <button type="button" onClick={() => setCollapsed(false)}>Show preview</button></p>
     : <aside className="link-preview"><a href={url} target="_blank" rel="noopener noreferrer"><strong>{title}</strong><span>{parsed.pathname === '/' ? url : `${parsed.hostname}${parsed.pathname}`}</span></a><button type="button" onClick={() => setCollapsed(true)} aria-label="Collapse link preview">Show as link</button></aside>
