@@ -23,6 +23,7 @@ class MinimalServerTests(unittest.TestCase):
         legacy = Path(cls.temp_dir.name) / "legacy.sqlite"
         legacy.write_bytes(b"not a database")
         os.environ["SQLITE_DB_PATH"] = str(legacy)
+        os.environ["OPEN_PRACTICES_DB"] = str(Path(cls.temp_dir.name) / "open-practices.sqlite")
         os.environ["APP_DIST_DIR"] = str(cls.dist_dir)
         import server.server as module
         cls.module = importlib.reload(module)
@@ -38,6 +39,7 @@ class MinimalServerTests(unittest.TestCase):
         cls.httpd.server_close()
         cls.temp_dir.cleanup()
         os.environ.pop("SQLITE_DB_PATH", None)
+        os.environ.pop("OPEN_PRACTICES_DB", None)
         os.environ.pop("APP_DIST_DIR", None)
 
     def get(self, path):
@@ -66,7 +68,7 @@ class MinimalServerTests(unittest.TestCase):
             request = urllib.request.Request(self.base + "/api/practices", data=b'{"body":"retired"}', method="POST")
             with self.assertRaises(urllib.error.HTTPError) as error:
                 urllib.request.urlopen(request)
-            self.assertEqual(error.exception.code, 404)
+            self.assertEqual(error.exception.code, 403)
             import http.client
             client = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port)
             try:
@@ -100,7 +102,11 @@ class MinimalServerTests(unittest.TestCase):
                     session_cookie = next(item.split(";", 1)[0] for item in callback.msg.get_all("Set-Cookie") if item.startswith(google_login.SESSION + "="))
                 client.request("GET", "/auth/session", headers={"Cookie": session_cookie})
                 session = client.getresponse()
-                self.assertEqual(json.loads(session.read()), {"signedIn": True, "loginAvailable": True, "displayName": None})
+                body = json.loads(session.read())
+                self.assertEqual(body["signedIn"], True)
+                self.assertEqual(body["loginAvailable"], True)
+                self.assertTrue(body["profileId"])
+                self.assertIsNone(body["displayName"])
             finally:
                 client.close()
 
