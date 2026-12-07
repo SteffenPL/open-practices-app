@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, quote
 
 from server.groups import member_ids
 from server.content import destination
+from server.listings import read_public_documentation
 
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
 _COLLECTION = re.compile(r"^/u/([^/]+)/(skills|bundles)(?:/([^/]+))?$")
@@ -78,6 +79,34 @@ def _rich_html(serialized: str) -> str:
     return render(doc.get("root",{})) if isinstance(doc,dict) else ""
 
 
+def _markdown_html(markdown: str) -> str:
+    """Render a small safe Markdown subset for upstream human documentation."""
+    blocks = []
+    paragraph = []
+    def inline(value):
+        value = _escape(value)
+        value = re.sub(r"`([^`]+)`", r"<code>\1</code>", value)
+        value = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", value)
+        value = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", value)
+        return value
+    def flush():
+        if paragraph:
+            blocks.append("<p>" + " ".join(inline(line) for line in paragraph) + "</p>")
+            paragraph.clear()
+    for line in markdown.splitlines():
+        heading = re.match(r"^(#{1,3})\s+(.+)$", line)
+        if heading:
+            flush(); level = len(heading.group(1)); blocks.append(f"<h{level+1}>{inline(heading.group(2))}</h{level+1}>")
+        elif not line.strip():
+            flush()
+        elif line.startswith(("- ", "* ")):
+            flush(); blocks.append("<ul><li>" + inline(line[2:]) + "</li></ul>")
+        else:
+            paragraph.append(line)
+    flush()
+    return "".join(blocks)
+
+
 def _detail(handler, row: sqlite3.Row) -> None:
     link = f"/artifacts/{quote(row['id'], safe='')}"
     short = row.get("share_path") if isinstance(row, dict) else None
@@ -89,12 +118,20 @@ def _detail(handler, row: sqlite3.Row) -> None:
         source = f'<p>Source: <a href="{_escape(row["source_url"])}">{_escape(repo)}</a></p><p>Use the selected GitHub repository or folder for the current version.</p>'
     instructions = _rich_html(row["instructions"])
     fallback = f'<section><h2>Fallback instructions</h2>{instructions}</section>' if instructions else ""
+    human_docs = ""
+    if not instructions and row["source_url"]:
+        document = read_public_documentation(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
+        if document:
+            filename, markdown = document
+            human_docs = f'<section><h2>{_escape(filename)}</h2>{_markdown_html(markdown)}</section>'
+        else:
+            human_docs = '<section><h2>Documentation</h2><p>No open-practices.md, README.md, AGENTS.md, or SKILL.md is currently available publicly at this source.</p></section>'
     description = f'<p>{_escape(row["description"])}</p>' if row["description"] else ""
     author = row["bot_name"] if row["actor_type"] == "bot" and row["bot_name"] else row["display_name"] or "Open Practices contributor"
     editor = row["editor_bot_name"] if row["editor_actor_type"] == "bot" else row["editor_profile_name"]
     edited = f'<p>Edited by {_escape(editor)}</p>' if editor else ""
     body = (f'<p>By {_escape(author)}</p>{edited}'
-            f'{description}{source}{fallback}{address}'
+            f'{description}{source}{fallback}{human_docs}{address}'
             f'<p><a href="{link}">{link}</a> <button type="button" data-copy-link="{link}">Copy link</button></p>')
     _send_html(handler, 200, _page(title, body))
 

@@ -8,7 +8,7 @@ import sqlite3
 import uuid
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen  # urlopen kept as a compatibility patch seam
 
 
 _ID = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -53,27 +53,91 @@ def parse_github_source(value: object) -> tuple[str, str, str, str, str]:
     return owner, repo, folder, ref, value.strip()
 
 
-def _readme(owner: str, repo: str, folder: str, ref: str) -> str | None:
-    # GitHub's API is the only remote source used. Never fetch the user-supplied URL.
-    path = f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/readme"
-    if folder:
-        path += "/" + quote(folder, safe="/")
-    if ref:
-        path += "?ref=" + quote(ref, safe="")
+class SourceVerificationError(ValueError):
+    """A public GitHub source cannot currently be verified."""
+
+
+def _github_json(path: str):
     request = Request("https://api.github.com" + path, headers={
         "Accept": "application/vnd.github+json", "User-Agent": "OpenPractices/1",
         "X-GitHub-Api-Version": "2022-11-28",
     })
     try:
-        with urlopen(request, timeout=3) as response:
+        with build_opener(_NoRedirect).open(request, timeout=4) as response:
             if urlsplit(response.geturl()).hostname != "api.github.com":
-                return None
-            data = json.loads(response.read(512_000).decode("utf-8"))
-        if not isinstance(data, dict) or data.get("encoding") != "base64" or not isinstance(data.get("content"), str):
+                raise SourceVerificationError("GitHub returned an unsafe redirect. Check the source URL and retry.")
+            return json.loads(response.read(512_000).decode("utf-8"))
+    except HTTPError as error:
+        if error.code in (404, 410):
+            raise SourceVerificationError("That repository or folder is missing or not publicly accessible.") from error
+        if error.code in (401, 403):
+            raise SourceVerificationError("That repository or folder is private or GitHub denied anonymous access.") from error
+        raise SourceVerificationError("GitHub could not verify this source right now. Retry in a moment.") from error
+    except (URLError, TimeoutError, OSError, ValueError, UnicodeError) as error:
+        if isinstance(error, SourceVerificationError):
+            raise
+        raise SourceVerificationError("GitHub could not verify this source right now. Retry in a moment.") from error
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    """GitHub API requests never need redirects; do not follow them off-host."""
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
+def _source_api_path(owner: str, repo: str, folder: str, ref: str, suffix: str = "") -> str:
+    path = f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/contents"
+    if folder:
+        path += "/" + quote(folder, safe="/")
+    if suffix:
+        path += "/" + quote(suffix, safe="")
+    if ref:
+        path += "?ref=" + quote(ref, safe="")
+    return path
+
+
+def verify_public_source(parsed: tuple[str, str, str, str, str]) -> None:
+    """Verify the submitted repository/folder and ref using anonymous GitHub API access."""
+    owner, repo, folder, ref, _ = parsed
+    data = _github_json(_source_api_path(owner, repo, folder, ref))
+    if not isinstance(data, list):
+        raise SourceVerificationError("That GitHub URL must point to a public repository or folder.")
+
+
+_HUMAN_DOCS = ("open-practices.md", "README.md", "AGENTS.md", "SKILL.md")
+
+
+def read_public_documentation(owner: str, repo: str, folder: str, ref: str) -> tuple[str, str] | None:
+    """Read the first available human-facing document from an anonymous public source."""
+    for filename in _HUMAN_DOCS:
+        try:
+            data = _github_json(_source_api_path(owner, repo, folder, ref, filename))
+        except SourceVerificationError as error:
+            # Missing files are ordinary; private, inaccessible, and transient sources are not.
+            if "missing or not publicly accessible" in str(error):
+                continue
             return None
-        raw = base64.b64decode(data["content"], validate=False).decode("utf-8", errors="replace")
-        return raw[:4000]
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError, UnicodeError):
+        if not isinstance(data, dict) or data.get("encoding") != "base64" or not isinstance(data.get("content"), str):
+            continue
+        try:
+            raw = base64.b64decode(data["content"], validate=False).decode("utf-8", errors="replace")
+        except (ValueError, UnicodeError):
+            continue
+        return filename, raw[:100_000]
+    return None
+
+
+def _readme(owner: str, repo: str, folder: str, ref: str) -> str | None:
+    # Compatibility reader; use the same anonymous, hostname-checked API reader.
+    try:
+        data = _github_json(_source_api_path(owner, repo, folder, ref, "README.md"))
+    except SourceVerificationError:
+        return None
+    if not isinstance(data, dict) or data.get("encoding") != "base64" or not isinstance(data.get("content"), str):
+        return None
+    try:
+        return base64.b64decode(data["content"], validate=False).decode("utf-8", errors="replace")[:4000]
+    except (ValueError, UnicodeError):
         return None
 
 
