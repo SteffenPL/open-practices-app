@@ -71,6 +71,15 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(parsed.path)
         if not head and handle_google(self, path):
             return
+        if path.startswith(("/u/", "/artifacts/")):
+            from server.db import get_db
+            from server.public_artifacts import handle_route as handle_public_artifact
+            conn = get_db()
+            try:
+                if handle_public_artifact(self, conn, path):
+                    return
+            finally:
+                conn.close()
         if handle_api(self, path, parsed.query):
             return
         if path.startswith(("/api/", "/auth/", "/rest/", "/storage/", "/functions/", "/rpc/")):
