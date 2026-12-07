@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import './profile.css'
+import { BotTokenSettings } from './BotTokenSettings'
 
 interface ProfileIdentity {
   id: string
@@ -86,5 +87,6 @@ export function ProfileSettingsPage() {
       {saved && <p role="status">Profile updated.</p>}
       <button className="primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
     </form>
+    <BotTokenSettings />
   </main>
 }
