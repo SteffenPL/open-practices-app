@@ -243,6 +243,25 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             _method_not_allowed(handler, "GET, HEAD, PATCH")
             return True
 
+        profile_collection = re.fullmatch(r"/api/profile/([^/]+)/(activity|practices)", path)
+        if profile_collection:
+            if handler.command not in ("GET", "HEAD"):
+                _method_not_allowed(handler, "GET, HEAD")
+                return True
+            profile_id, collection = profile_collection.groups()
+            from server.profiles import get_profile, list_profile_activity, list_profile_practices
+            if get_profile(conn, profile_id) is None:
+                handler.send_json(404, {"error": "Profile not found."})
+                return True
+            if collection == "practices":
+                items = list_profile_practices(conn, profile_id)
+                from server.reactions import decorate_practices
+                decorate_practices(conn, items, _viewer_profile_id(handler, conn))
+                handler.send_json(200, {"items": items})
+            else:
+                handler.send_json(200, {"items": list_profile_activity(conn, profile_id, _viewer_profile_id(handler, conn))})
+            return True
+
         if path.startswith("/api/profile/"):
             if handler.command not in ("GET", "HEAD"):
                 _method_not_allowed(handler, "GET, HEAD")

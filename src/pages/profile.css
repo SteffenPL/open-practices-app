@@ -2,6 +2,16 @@
 .profile-page > header { display: grid; gap: .45rem; margin-bottom: 1.5rem; }
 .profile-identity { display: flex; align-items: center; gap: 1.2rem; min-height: 8rem; }
 .profile-identity > div { display: grid; gap: .25rem; }
+.profile-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin: 1.5rem 0 1.25rem; border-bottom: 1px solid var(--app-rule); }
+.profile-tabs button { padding: .7rem .9rem; border: 0; border-bottom: 2px solid transparent; color: var(--app-muted); background: transparent; cursor: pointer; }
+.profile-tabs button[aria-selected="true"] { border-color: var(--app-ink); color: var(--app-ink); font-weight: 700; }
+.profile-tabpanel { min-height: 12rem; }
+.profile-activity, .profile-practices { display: grid; gap: 1rem; }
+.profile-activity-entry { display: grid; gap: .5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--app-rule); }
+.profile-activity-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: .65rem; margin: 0; color: var(--app-muted); font-weight: 650; }
+.profile-activity-label time { font-size: .85rem; font-weight: 400; }
+.profile-activity-entry h2 { margin: 0; font-size: 1.1rem; }
+.profile-empty { color: var(--app-muted); }
 .profile-picture { display: grid; flex: none; place-items: center; width: 6.5rem; height: 6.5rem; border-radius: 50%; object-fit: cover; background: #171717; color: white; font-size: 2rem; }
 .profile-github, .profile-note { color: var(--app-muted); }
 .used-practices { display: grid; gap: .4rem; margin-top: 2rem; }

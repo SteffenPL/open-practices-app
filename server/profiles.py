@@ -82,3 +82,50 @@ def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[s
     if cursor.rowcount == 0:
         return None
     return get_profile(conn, profile_id)
+
+
+def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[dict]:
+    """List Practices published by this original profile, newest first."""
+    from server.practices import _practice_dto
+    rows = conn.execute(
+        """SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
+           FROM practices p JOIN profiles a ON a.id=p.author_profile_id
+           WHERE p.author_profile_id=? ORDER BY p.published_at DESC, p.id DESC""",
+        (profile_id,),
+    ).fetchall()
+    return [_practice_dto(row) for row in rows]
+
+
+def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None = None) -> list[dict]:
+    """Build chronological public activity from one original profile's records."""
+    from server.practices import _practice_dto, _reply_dto
+    from server.reactions import decorate_practices
+    result: list[dict] = []
+    practices = conn.execute(
+        """SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
+           FROM practices p JOIN profiles a ON a.id=p.author_profile_id
+           WHERE p.author_profile_id=? ORDER BY p.published_at DESC, p.id DESC""",
+        (profile_id,),
+    ).fetchall()
+    published = [_practice_dto(row) for row in practices]
+    decorate_practices(conn, published, viewer_id)
+    result.extend({"type": "practice", "at": item["published_at"], "item": item} for item in published)
+
+    replies = conn.execute(
+        """SELECT r.*, a.id AS author_id, a.display_name, a.picture_url
+           FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id
+           WHERE r.author_profile_id=? ORDER BY r.published_at DESC, r.id DESC""",
+        (profile_id,),
+    ).fetchall()
+    result.extend({"type": "reply", "at": row["published_at"], "item": _reply_dto(row)} for row in replies)
+
+    from server.listings import list_profile_listings
+    for listing in list_profile_listings(conn, profile_id):
+        result.append({"type": "listing", "at": listing["createdAt"], "item": listing})
+
+    from server.reactions import list_used
+    for item in list_used(conn, profile_id, viewer_id):
+        result.append({"type": "use", "at": item["used_at"], "item": item})
+
+    result.sort(key=lambda activity: (activity["at"], activity["item"]["id"]), reverse=True)
+    return result

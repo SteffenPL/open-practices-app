@@ -55,6 +55,46 @@ class MinimalServerTests(unittest.TestCase):
                 urllib.request.urlopen(self.base + path)
             self.assertEqual(error.exception.code, 404)
 
+    def test_public_profile_collections_and_activity_endpoint(self):
+        from server.db import get_db
+        conn = get_db()
+        try:
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES ('profile-activity', 'activity-subject', 'Ada')")
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES ('profile-author', 'author-subject', 'Grace')")
+            conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at) VALUES ('practice-own', 'profile-activity', '{\"root\":{\"type\":\"root\",\"version\":1,\"children\":[]}}', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')")
+            conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at) VALUES ('practice-used', 'profile-author', '{\"root\":{\"type\":\"root\",\"version\":1,\"children\":[]}}', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')")
+            conn.execute("INSERT INTO practice_replies(id, practice_id, author_profile_id, body, published_at, updated_at) VALUES ('reply-own', 'practice-used', 'profile-activity', '{\"root\":{\"type\":\"root\",\"version\":1,\"children\":[]}}', '2026-12-02T00:00:00Z', '2026-12-02T00:00:00Z')")
+            conn.execute("INSERT INTO github_listings(id, profile_id, category, name, source_url, github_owner, github_repo, created_at) VALUES ('listing-own', 'profile-activity', 'skill', 'Listed skill', 'https://github.com/ada/skill', 'ada', 'skill', '2026-12-03T00:00:00Z')")
+            conn.execute("INSERT INTO practice_reactions(profile_id, target_type, target_id, reaction, created_at) VALUES ('profile-activity', 'practice', 'practice-used', 'use', '2026-12-04T00:00:00Z')")
+            conn.commit()
+        finally:
+            conn.close()
+
+        status, _, body = self.get('/api/profile/profile-activity/activity')
+        self.assertEqual(status, 200)
+        activity = json.loads(body)['items']
+        self.assertEqual([item['type'] for item in activity], ['use', 'listing', 'reply', 'practice'])
+        self.assertEqual(activity[0]['item']['author']['id'], 'profile-author')
+        self.assertEqual(activity[0]['item']['used_at'], '2026-12-04T00:00:00Z')
+        self.assertEqual(activity[2]['item']['practice_id'], 'practice-used')
+
+        status, _, body = self.get('/api/profile/profile-activity/practices')
+        self.assertEqual(status, 200)
+        self.assertEqual([item['id'] for item in json.loads(body)['items']], ['practice-own'])
+        status, _, body = self.get('/api/profile/profile-activity/listings?category=skill')
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)['items'][0]['id'], 'listing-own')
+
+        conn = get_db()
+        try:
+            conn.execute("DELETE FROM practice_reactions WHERE profile_id='profile-activity' AND reaction='use'")
+            conn.commit()
+        finally:
+            conn.close()
+        status, _, body = self.get('/api/profile/profile-activity/activity')
+        self.assertEqual(status, 200)
+        self.assertEqual([item['type'] for item in json.loads(body)['items']], ['listing', 'reply', 'practice'])
+
     def test_session_status_signout_and_retired_writes(self):
         from server import google_login
         with patch.dict(os.environ, GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret"):
