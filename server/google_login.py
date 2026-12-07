@@ -107,6 +107,20 @@ def handle_google(handler, path):
             "loginAvailable": bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")),
             "displayName": None,
         }
+        if owner is not None:
+            from server.db import get_db
+            from server.profiles import ensure_profile
+            conn = get_db()
+            try:
+                profile = ensure_profile(conn, owner)
+                conn.commit()
+                response.update({
+                    "profileId": profile["id"],
+                    "displayName": profile["display_name"],
+                    "avatarUrl": profile["picture_url"],
+                })
+            finally:
+                conn.close()
         handler.send_json(200, response)
         return True
     if path not in ("/auth/google/start", "/auth/google/callback"):

@@ -9,15 +9,16 @@ afterEach(() => {
 
 describe('public session navigation', () => {
   it('keeps the OAuth sign in entry point for signed-out visitors', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ signedIn: false }), { status: 200 }))
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(String(input) === '/auth/session' ? { signedIn: false } : { items: [], has_more: false }), { status: 200 }))
     render(<App />)
 
-    const signIn = await screen.findByRole('link', { name: 'Sign in' })
+    const signIn = (await screen.findAllByRole('link', { name: 'Sign in' }))[0]
     expect(signIn.getAttribute('href')).toBe('/auth/google/start')
+    expect(fetchMock.mock.calls.map(call => call[0])).toContain('/api/practices')
   })
 
   it('shows the account menu and POST sign-out form for a signed-in visitor', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ signedIn: true, displayName: 'Ada' }), { status: 200 }))
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => new Response(JSON.stringify(String(input) === '/auth/session' ? { signedIn: true, displayName: 'Ada' } : { items: [], has_more: false }), { status: 200 }))
     render(<App />)
 
     const account = await screen.findByText('Ada')
@@ -28,7 +29,7 @@ describe('public session navigation', () => {
     expect(signOut.closest('form')?.getAttribute('action')).toBe('/auth/logout')
     expect(signOut.closest('form')?.getAttribute('method')).toBe('post')
     expect(screen.queryByLabelText('Display name')).toBeNull()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('/auth/session')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls.map(call => call[0])).toContain('/auth/session')
   })
 })
