@@ -147,6 +147,11 @@ export function ProfileSettingsPage() {
       <a className="button-link" href="/auth/google/link/start">Link another Google account</a>
       {groupError && <p role="alert" className="profile-error">{groupError}</p>}
     </section>
+    <section aria-labelledby="export-title" className="linked-profiles">
+      <h2 id="export-title">Export your data</h2>
+      <p>Download a JSON file with data from all currently linked profiles. Access token secrets are never included.</p>
+      <a className="button-link" href="/api/profile/export" download="open-practices-export.json">Download data export</a>
+    </section>
     <BotTokenSettings key={JSON.stringify([profile?.id, ...members.map(member => member.id)])} />
   </main>
 }

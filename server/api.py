@@ -106,6 +106,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
     query = parse_qs(query_string)
     conn = get_db()
     try:
+        from server.export import handle_routes as handle_export_routes
+        if handle_export_routes(handler, conn, path):
+            return True
         from server.groups import handle_routes as handle_group_routes
         if handle_group_routes(handler, conn, path, query):
             return True
