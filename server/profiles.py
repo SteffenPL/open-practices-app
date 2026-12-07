@@ -193,8 +193,17 @@ def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: 
     result = [{"type": "practice", "at": item["published_at"], "item": item} for item in published]
 
     from server.listings import list_profile_listings
-    for listing in list_profile_listings(conn, profile_id):
+    existing_listings = list_profile_listings(conn, profile_id)
+    for listing in existing_listings:
         result.append({"type": "listing", "at": listing["createdAt"], "item": listing})
+    from server.groups import member_ids
+    members = member_ids(conn, profile_id)
+    rows = conn.execute("SELECT a.*, p.display_name AS owner_name, b.name AS bot_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id WHERE a.profile_id IN ("+','.join('?' for _ in members)+") AND a.deleted_at IS NULL ORDER BY a.created_at DESC,a.id", members).fetchall()
+    legacy_ids = {item["id"] for item in existing_listings}
+    for row in rows:
+        if row["id"] in legacy_ids: continue
+        item = {"id":row["id"],"profileId":row["profile_id"],"category":row["category"],"name":row["title"],"title":row["title"],"slug":row["slug"],"description":row["description"],"instructions":row["instructions"],"sourceUrl":row["source_url"],"githubOwner":row["github_owner"],"githubRepo":row["github_repo"],"githubFolder":row["github_folder"],"createdAt":row["created_at"],"permalink":"/artifacts/"+row["id"],"author":{"id":row["profile_id"],"type":row["actor_type"],"is_bot":row["actor_type"]=="bot","display_name":row["bot_name"] if row["actor_type"]=="bot" else row["owner_name"] or "Open Practices contributor"}}
+        result.append({"type":"listing","at":row["created_at"],"item":item})
 
     from server.reactions import list_used
     for item in list_used(conn, profile_id, viewer_id, viewer_grouped=viewer_grouped):

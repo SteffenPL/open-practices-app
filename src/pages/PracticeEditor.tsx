@@ -1,5 +1,5 @@
 import { notifyProfileActivity } from './useProfileRevision'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
@@ -34,10 +34,11 @@ function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState
     return () => { removeTextTransform(); removeHeadingTransform() }
   }, [editor])
   onEditor(editor)
+  useEffect(() => { onChange(editor.getEditorState()) }, [editor, onChange])
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, sourceUrl, initialBody, editUrl }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string }) {
+export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, sourceUrl, initialBody, editUrl, artifactCategory, artifactTitle, artifactDescription, artifactSource, artifactSourceControl, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactSource?: string; artifactSourceControl?: ReactNode; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
   const { session } = usePublicSession()
   const [state, setState] = useState<EditorState | null>(null)
   const [busy, setBusy] = useState(false)
@@ -58,34 +59,36 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     const body = state.toJSON()
     setBusy(true); setError('')
     try {
-      const response = await fetch(editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
+      const response = await fetch(artifactCategory ? (editUrl || '/api/artifacts') : editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
         method: editUrl ? 'PATCH' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(editUrl ? { body } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null }),
+        body: JSON.stringify(artifactCategory ? { category: artifactCategory, title: artifactTitle, description: artifactDescription, instructions: JSON.stringify(body), sourceUrl: artifactSource } : editUrl ? { body } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null }),
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not publish this Practice.')
-      onPublished(payload.item as PracticeItem | ReplyItem)
+      if (artifactCategory) onArtifactSaved?.(payload.item)
+      else onPublished(payload.item as PracticeItem | ReplyItem)
       setState(null)
       editorRef.current?.update(() => $getRoot().clear())
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not publish this Practice.')
     } finally { setBusy(false) }
   }
-  return <section className="practice-composer" aria-label={replying ? 'Write a reply' : 'Write a Practice'}>
-    <h2>{replying ? (replyToId ? 'Reply to this reply' : 'Join the discussion') : 'Share a practice'}</h2>
+  return <section className="practice-composer" aria-label={artifactCategory ? `Write a ${artifactCategory}` : replying ? 'Write a reply' : 'Write a Practice'}>
+    <h2>{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? 'Instructions for the agent' : replying ? (replyToId ? 'Reply to this reply' : 'Join the discussion') : 'Share a practice'}</h2>
     {!session?.signedIn && <p className="composer-signin"><a href="/auth/google/start">Sign in</a> to {replying ? 'reply' : 'share what works for you'}.</p>}
     {session?.signedIn && <>
       <LexicalComposer key={editUrl || (initialBody ? 'initial-body' : safeSource || 'blank')} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">
           <PracticeEditorToolbar>
-            <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label="Practice text" />} placeholder={<div className="practice-editor-placeholder">A sentence is enough to get started…</div>} ErrorBoundary={({ children }) => <>{children}</>} />
+          <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label={artifactCategory === 'bundle' ? 'Bundle creation prompt' : artifactCategory ? 'Instructions for the agent' : 'Practice text'} />} placeholder={<div className="practice-editor-placeholder">{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? 'Write the instructions for this skill…' : 'A sentence is enough to get started…'}</div>} ErrorBoundary={({ children }) => <>{children}</>} />
           </PracticeEditorToolbar>
           <EditorLinksPlugin />
           <HistoryPlugin />
           <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} />
         </div>
       </LexicalComposer>
-      <div className="composer-actions"><span>{editUrl ? 'Edits keep the original publication time.' : replying ? 'Replies appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : editUrl ? 'Save changes' : replying ? 'Publish reply' : 'Publish practice'}</button></div>
+      {artifactSourceControl}
+      <div className="composer-actions"><span>{artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : replying ? 'Replies appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Publish reply' : 'Publish practice'}</button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
     </>}
   </section>

@@ -1,7 +1,10 @@
 import { ActorIdentity, type ContributorIdentity } from './PracticeEditor'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
+import { PracticeEditor } from './PracticeEditor'
+import { notifyProfileActivity } from './useProfileRevision'
+import { RichDocument } from '../rich/RichContent'
 
 export type ListingCategory = 'skill' | 'bundle'
 interface Listing {
@@ -9,13 +12,23 @@ interface Listing {
   profileId: string
   category: ListingCategory
   name: string
+  title?: string
   sourceUrl: string
   githubOwner: string
   githubRepo: string
   githubFolder: string
   author?: ContributorIdentity
+  description?: string
+  instructions?: string
+  slug?: string
+  permalink?: string
+  editor?: ContributorIdentity
 }
 interface Example { name: string; url: string }
+function artifactBody(value?: string): Record<string, unknown> | undefined {
+  if (!value) return undefined
+  try { return JSON.parse(value) as Record<string, unknown> } catch { return undefined }
+}
 
 export function ListingCollection({ profileId, initialCategory = 'skill', showCategoryTabs = true }: { profileId: string; initialCategory?: ListingCategory; showCategoryTabs?: boolean }) {
   const { session } = usePublicSession()
@@ -23,21 +36,21 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
   const [items, setItems] = useState<Listing[]>([])
   const [examples, setExamples] = useState<Record<ListingCategory, Example[]>>({ skill: [], bundle: [] })
   const [loading, setLoading] = useState(true)
-  const [sourceUrl, setSourceUrl] = useState('')
-  const [name, setName] = useState('')
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [readmes, setReadmes] = useState<Record<string, string | null>>({})
-  const [readmeLoading, setReadmeLoading] = useState<Record<string, boolean>>({})
+  const [composing, setComposing] = useState(false)
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [source, setSource] = useState('')
+  const [editing, setEditing] = useState<Listing | null>(null)
   const isOwner = session?.signedIn && session.profileId === profileId
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const response = await fetch(`/api/profile/${encodeURIComponent(profileId)}/listings?category=${category}`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
+      const response = await fetch(`/api/profile/${encodeURIComponent(profileId)}/artifacts`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not load listings.')
-      setItems(Array.isArray(payload.items) ? payload.items as Listing[] : [])
+      setItems(Array.isArray(payload.items) ? (payload.items as Listing[]).filter(item => item.category === category) : [])
       if (payload.examples) setExamples(payload.examples as Record<ListingCategory, Example[]>)
       setError('')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load listings.') }
@@ -45,57 +58,34 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
   }, [profileId, category])
   useEffect(() => { void load() }, [load])
 
-  async function add(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError('')
-    try {
-      const response = await fetch('/api/listings', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ category, sourceUrl, name }) })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error || 'Could not add this listing.')
-      await load()
-      setSourceUrl(''); setName('')
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not add this listing.') }
-    finally { setBusy(false) }
-  }
   async function remove(id: string) {
-    const response = await fetch(`/api/listings/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    const response = await fetch(`/api/artifacts/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' } })
     if (!response.ok) { setError('Could not remove this listing.'); return }
     await load()
   }
-  async function loadReadme(id: string) {
-    if (id in readmes || readmeLoading[id]) return
-    setReadmeLoading(current => ({ ...current, [id]: true }))
-    try {
-      const response = await fetch(`/api/listings/${encodeURIComponent(id)}/readme`, { headers: { Accept: 'application/json' } })
-      const payload = await response.json()
-      setReadmes(current => ({ ...current, [id]: response.ok && typeof payload.readme === 'string' ? payload.readme : null }))
-    } catch { setReadmes(current => ({ ...current, [id]: null })) }
-    finally { setReadmeLoading(current => ({ ...current, [id]: false })) }
-  }
-
-  return <section className="listing-collection" aria-label="GitHub Skills and Bundles">
-    <header><h2>{category === 'skill' ? 'Skills' : 'Bundles'}</h2><p>Public GitHub repositories and folders contributors recommend.</p></header>
+  return <section className="listing-collection" aria-label="Skills and Bundles">
+    <header><h2>{category === 'skill' ? 'Skills' : 'Bundles'}</h2><p>{category === 'skill' ? 'Write reusable instructions for an agent, with an optional public source repository.' : 'Share a prompt that recreates a bundle, with optional packaging and install conventions.'}</p></header>
     {showCategoryTabs && <div className="listing-tabs" role="tablist" aria-label="Listing category">
       {(['skill', 'bundle'] as const).map(value => <button key={value} type="button" role="tab" aria-selected={category === value} onClick={() => setCategory(value)}>{value === 'skill' ? 'Skills' : 'Bundles'}</button>)}
     </div>}
-    {isOwner && <form className="listing-form" onSubmit={add}>
-      <h3>List a {category === 'skill' ? 'Skill' : 'Bundle'}</h3>
-      <label>Public GitHub repository or folder URL<input type="url" required value={sourceUrl} onChange={event => setSourceUrl(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" /></label>
-      <label>Display name (optional)<input value={name} maxLength={100} onChange={event => setName(event.target.value)} /></label>
-      <button disabled={busy}>{busy ? 'Adding…' : `Add ${category}`}</button>
-    </form>}
+    {isOwner && <div className="artifact-authoring"><h3>{editing ? `Edit ${category === 'skill' ? 'Skill' : 'Bundle'}` : `New ${category === 'skill' ? 'Skill' : 'Bundle'}`}</h3>
+      {!composing && !editing ? <button type="button" onClick={() => { setComposing(true); setTitle(''); setDescription(''); setSource('') }}>New {category === 'skill' ? 'Skill' : 'Bundle'}</button> : <>
+      <label>Title<input required value={title} onChange={event => setTitle(event.target.value)} /></label>
+      <p>Short address: /u/{profileId}/{category === 'skill' ? 'skills' : 'bundles'}/{(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')) || '…'}</p>
+      {category === 'skill' && <label>When should an agent use this skill?<input value={description} onChange={event => setDescription(event.target.value)} /></label>}
+      <PracticeEditor artifactCategory={category} artifactTitle={title} artifactDescription={description} artifactSource={source} artifactSourceControl={<details className="artifact-github"><summary>Link GitHub (optional)</summary><label>Public repository or folder URL<input type="url" value={source} onChange={event => setSource(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" /></label>{source && <p>Agents use GitHub first for the current version. Put human documentation in open-practices.md or README.md.</p>}</details>} editUrl={editing ? `/api/artifacts/${editing.id}` : undefined} onArtifactSaved={() => { setComposing(false); setEditing(null); notifyProfileActivity(); void load() }} onPublished={() => {}} />
+      <button type="button" onClick={() => { setComposing(false); setEditing(null) }}>Cancel</button></>}
+    </div>}
     {error && <p role="alert" className="listing-error">{error}</p>}
     {loading ? <p role="status">Loading listings…</p> : items.length ? <div className="listing-grid">{items.map(item => <article className="github-listing" key={item.id}>
       {item.author && <p className="listing-author"><ActorIdentity person={item.author} /></p>}
-      <h3>{item.name}</h3><p><a href={item.sourceUrl} target="_blank" rel="noreferrer">View on GitHub ↗</a></p>
-      <p className="listing-attribution">Source: <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</a></p>
-      <details onToggle={event => { if (event.currentTarget.open) void loadReadme(item.id) }}><summary>README information</summary>
-        {readmeLoading[item.id] && <p>Loading README…</p>}
-        {readmes[item.id] && <pre>{readmes[item.id]}</pre>}
-        {item.id in readmes && !readmes[item.id] && <p>No README is available through GitHub.</p>}
-      </details>
-      <Link className="listing-write" to={`/?source=${encodeURIComponent(item.sourceUrl)}`}>Write a Practice using this</Link>
+      <h3>{item.title || item.name}</h3><p>{item.description}</p>{artifactBody(item.instructions) && <RichDocument body={artifactBody(item.instructions)!} />}
+      {item.sourceUrl && <p className="listing-attribution">Source: <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</a></p>}
+      {item.id && <p><a href={`/artifacts/${item.id}`}>Open artifact</a> <button type="button" onClick={() => void navigator.clipboard.writeText(new URL(`/artifacts/${item.id}`,location.origin).href)}>Copy link</button></p>}
+      {isOwner && <button type="button" onClick={() => { setEditing(item); setTitle(item.title || item.name); setDescription(item.description || ''); setSource(item.sourceUrl || ''); setComposing(true) }}>Edit</button>}
+      {item.sourceUrl && <Link className="listing-write" to={`/?source=${encodeURIComponent(item.sourceUrl)}`}>Write a Practice using this</Link>}
       {isOwner && <button type="button" className="listing-remove" onClick={() => void remove(item.id)}>Remove listing</button>}
-    </article>)}</div> : <div className="listing-empty"><p>No {category === 'skill' ? 'Skills' : 'Bundles'} listed yet. Contributors can recommend any public repository or folder.</p>
+    </article>)}</div> : <div className="listing-empty"><p>{category === 'skill' ? 'No Skills yet. Add a title and instructions agents can reuse.' : 'No Bundles yet. Share the prompt and install details needed to recreate one.'}</p>
       <h3>Examples</h3><ul>{examples[category].map(example => <li key={example.url}><a href={example.url} target="_blank" rel="noreferrer">{example.name}</a></li>)}</ul>
     </div>}
   </section>

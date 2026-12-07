@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 import sqlite3
 from urllib.parse import quote
 
 from server.groups import member_ids
+from server.content import destination
 
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
 _COLLECTION = re.compile(r"^/u/([^/]+)/(skills|bundles)(?:/([^/]+))?$")
@@ -42,11 +44,54 @@ def _send_html(handler, status: int, body: str) -> None:
         handler.wfile.write(encoded)
 
 
+def _rich_html(serialized: str) -> str:
+    try: doc=json.loads(serialized)
+    except (TypeError,ValueError): return ""
+    def render(node):
+        if not isinstance(node,dict): return ""
+        kind=node.get("type")
+        if kind=="text":
+            text=_escape(node.get("text","")); fmt=node.get("format",0)
+            if isinstance(fmt,int):
+                for bit,tag in ((1,"strong"),(2,"em"),(4,"s"),(8,"u"),(16,"code")):
+                    if fmt & bit: text=f"<{tag}>{text}</{tag}>"
+            return text
+        if kind=="image":
+            src=node.get("src","")
+            return f'<img src="{_escape(src)}" alt="{_escape(node.get("altText",""))}">' if isinstance(src,str) and (src.startswith("data:image/") or destination(src)) else ""
+        children="".join(render(child) for child in node.get("children",[]) if isinstance(child,dict))
+        if kind=="heading":
+            tag=node.get("tag") if node.get("tag") in ("h1","h2","h3") else "h2"
+            return f"<{tag}>{children}</{tag}>"
+        if kind=="paragraph": return f"<p>{children}</p>"
+        if kind=="quote": return f"<blockquote>{children}</blockquote>"
+        if kind=="list":
+            tag="ol" if node.get("listType")=="number" else "ul"
+            return f"<{tag}>{children}</{tag}>"
+        if kind=="listitem": return f"<li>{children}</li>"
+        if kind=="code": return f"<pre><code>{children}</code></pre>"
+        if kind in ("link","autolink"):
+            url=destination(node.get("url"))
+            return f'<a href="{_escape(url)}">{children}</a>' if url else children
+        return children
+    return render(doc.get("root",{})) if isinstance(doc,dict) else ""
+
+
 def _detail(handler, row: sqlite3.Row) -> None:
     link = f"/artifacts/{quote(row['id'], safe='')}"
     title = row["title"]
-    body = (f'<p>By {_escape(row["display_name"] or "Open Practices contributor")}</p>'
-            f'{_source_link(row)}'
+    source = ""
+    if row["source_url"]:
+        repo = "/".join(part for part in (row["github_owner"], row["github_repo"], row["github_folder"]) if part)
+        source = f'<p>Source: <a href="{_escape(row["source_url"])}">{_escape(repo)}</a></p><p>Use the selected GitHub repository or folder for the current version.</p>'
+    instructions = _rich_html(row["instructions"])
+    fallback = f'<section><h2>Fallback instructions</h2>{instructions}</section>' if instructions else ""
+    description = f'<p>{_escape(row["description"])}</p>' if row["description"] else ""
+    author = row["bot_name"] if row["actor_type"] == "bot" and row["bot_name"] else row["display_name"] or "Open Practices contributor"
+    editor = row["editor_bot_name"] if row["editor_actor_type"] == "bot" else row["editor_profile_name"]
+    edited = f'<p>Edited by {_escape(editor)}</p>' if editor else ""
+    body = (f'<p>By {_escape(author)}</p>{edited}'
+            f'{description}{source}{fallback}'
             f'<p><a href="{link}">{link}</a> <button type="button" data-copy-link="{link}">Copy link</button></p>')
     _send_html(handler, 200, _page(title, body))
 
@@ -62,10 +107,11 @@ def resolve_public_artifact(conn: sqlite3.Connection, path: str) -> dict | None:
         if not _UUID.fullmatch(artifact_id):
             return {"type": "missing", "title": "Artifact not found"}
         row = conn.execute(
-            "SELECT a.*, p.display_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id WHERE a.id=? AND a.deleted_at IS NULL",
+            "SELECT a.*, p.display_name, b.name AS bot_name, eb.name AS editor_bot_name, ep.display_name AS editor_profile_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.id=?",
             (artifact_id,),
         ).fetchone()
-        return {"type": "detail", "artifact": row} if row else {"type": "missing", "title": "Artifact not found"}
+        if row is None: return {"type": "missing", "title": "Artifact not found"}
+        return {"type": "removed" if row["deleted_at"] else "detail", "artifact": row}
 
     profile_id, collection_name, slug = collection.groups()
     if not _UUID.fullmatch(profile_id):
@@ -77,12 +123,12 @@ def resolve_public_artifact(conn: sqlite3.Connection, path: str) -> dict | None:
     members = member_ids(conn, profile_id)
     if slug is not None:
         row = conn.execute(
-            "SELECT a.*, p.display_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.slug=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id LIMIT 1",
+            "SELECT a.*, p.display_name, b.name AS bot_name, eb.name AS editor_bot_name, ep.display_name AS editor_profile_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.slug=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id LIMIT 1",
             (*members, category, slug),
         ).fetchone()
         return {"type": "detail", "artifact": row} if row else {"type": "missing", "title": "Artifact not found"}
     rows = conn.execute(
-        "SELECT a.*, p.display_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id",
+        "SELECT a.*, p.display_name, b.name AS bot_name, eb.name AS editor_bot_name, ep.display_name AS editor_profile_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id",
         (*members, category),
     ).fetchall()
     return {"type": "collection", "profile": profile, "category": category,
@@ -103,6 +149,9 @@ def handle_route(handler, conn: sqlite3.Connection, path: str) -> bool:
         _send_html(handler, 404, _page(resolved["title"], "<p>This artifact or collection is unavailable.</p>"))
     elif resolved["type"] == "detail":
         _detail(handler, resolved["artifact"])
+    elif resolved["type"] == "removed":
+        row = resolved["artifact"]
+        _send_html(handler, 200, _page(row["title"], "<p>This artifact has been removed by its owner.</p>"))
     else:
         profile, collection_name, rows = resolved["profile"], resolved["collection"], resolved["rows"]
         cards = []

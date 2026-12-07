@@ -167,6 +167,9 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             ON artifacts(profile_id, category, created_at DESC, id);
         """
     )
+    artifact_columns = {row[1] for row in conn.execute("PRAGMA table_info(artifacts)")}
+    if "editor_profile_id" not in artifact_columns:
+        conn.execute("ALTER TABLE artifacts ADD COLUMN editor_profile_id TEXT")
     _migrate_github_listings(conn)
     conn.commit()
 

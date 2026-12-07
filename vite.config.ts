@@ -18,6 +18,8 @@ export default defineConfig({
     proxy: {
       '/api': `http://127.0.0.1:${process.env.VITE_API_PORT || process.env.PORT || '3110'}`,
       '/auth': `http://127.0.0.1:${process.env.VITE_API_PORT || process.env.PORT || '3110'}`,
+      '/artifacts': `http://127.0.0.1:${process.env.VITE_API_PORT || process.env.PORT || '3110'}`,
+      '/u': `http://127.0.0.1:${process.env.VITE_API_PORT || process.env.PORT || '3110'}`,
     },
   } : undefined,
   optimizeDeps: {
