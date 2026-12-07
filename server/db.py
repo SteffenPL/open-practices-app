@@ -39,6 +39,12 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             picture_url TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS profile_group_members (
+            profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+            primary_profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS profile_group_members_primary
+            ON profile_group_members(primary_profile_id, profile_id);
         CREATE TABLE IF NOT EXISTS practices (
             id TEXT PRIMARY KEY,
             author_profile_id TEXT NOT NULL REFERENCES profiles(id),
@@ -115,5 +121,3 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE github_listings ADD COLUMN actor_type TEXT NOT NULL DEFAULT 'human'")
     if "actor_bot_id" not in listing_columns:
         conn.execute("ALTER TABLE github_listings ADD COLUMN actor_bot_id TEXT")
-    from server.bots import initialize_bot_schema
-    initialize_bot_schema(conn)

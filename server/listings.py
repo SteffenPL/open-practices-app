@@ -98,13 +98,27 @@ def _listing(row) -> dict:
 
 
 def list_profile_listings(conn: sqlite3.Connection, profile_id: str, category: str | None = None) -> list[dict]:
-    sql = "SELECT l.*, p.display_name AS owner_name, p.picture_url AS owner_picture, b.name AS bot_name, b.picture_url AS bot_picture FROM github_listings l JOIN profiles p ON p.id=l.profile_id LEFT JOIN bots b ON b.id=l.actor_bot_id WHERE l.profile_id = ?"
-    args: list[object] = [profile_id]
+    from server.groups import member_ids, primary_id
+    members = member_ids(conn, profile_id)
+    sql = "SELECT l.*, p.display_name AS owner_name, p.picture_url AS owner_picture, b.name AS bot_name, b.picture_url AS bot_picture FROM github_listings l JOIN profiles p ON p.id=l.profile_id LEFT JOIN bots b ON b.id=l.actor_bot_id WHERE l.profile_id IN (" + ",".join("?" for _ in members) + ")"
+    args: list[object] = list(members)
     if category in ("skill", "bundle"):
         sql += " AND l.category = ?"
         args.append(category)
     rows = conn.execute(sql + " ORDER BY l.created_at DESC, l.id", args).fetchall()
-    return [_listing(row) for row in rows]
+    # Preserve each source row for unlinking, while presenting an equivalent
+    # repo/folder/category listing only once in the merged profile.
+    result = []
+    seen = set()
+    for row in rows:
+        key = (row["category"], row["github_owner"].lower(), row["github_repo"].lower(), row["github_ref"], row["github_folder"])
+        if key in seen:
+            continue
+        seen.add(key)
+        item = _listing(row)
+        item["profileId"] = primary_id(conn, profile_id)
+        result.append(item)
+    return result
 
 
 def add_listing(conn: sqlite3.Connection, profile_id: str, category: object, source_url: object, name: object = None, actor=None) -> dict:
@@ -124,8 +138,10 @@ def add_listing(conn: sqlite3.Connection, profile_id: str, category: object, sou
     return _listing(row)
 
 
-def delete_listing(conn: sqlite3.Connection, profile_id: str, listing_id: str) -> bool:
-    cursor = conn.execute("DELETE FROM github_listings WHERE id = ? AND profile_id = ?", (listing_id, profile_id))
+def delete_listing(conn: sqlite3.Connection, profile_id: str, listing_id: str, *, grouped=True) -> bool:
+    from server.groups import member_ids
+    members = member_ids(conn, profile_id) if grouped else [profile_id]
+    cursor = conn.execute("DELETE FROM github_listings WHERE id = ? AND profile_id IN (" + ",".join("?" for _ in members) + ")", (listing_id, *members))
     return cursor.rowcount > 0
 
 
@@ -199,6 +215,8 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         if not subject:
             _send(handler, 401, {"error": "Sign in to manage listings."}); return True
         profile = ensure_profile(conn, subject)
+    from server.groups import primary_id
+    primary_profile_id = profile["id"] if actor else primary_id(conn, profile["id"])
     if handler.command == "POST" and path == "/api/listings":
         try:
             length = int(handler.headers.get("Content-Length", "0"))
@@ -208,7 +226,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
             payload = json.loads(raw.decode("utf-8"))
             if not isinstance(payload, dict):
                 raise ValueError("Expected a JSON object.")
-            item = add_listing(conn, profile["id"], payload.get("category"), payload.get("sourceUrl"), payload.get("name"), actor)
+            item = add_listing(conn, primary_profile_id, payload.get("category"), payload.get("sourceUrl"), payload.get("name"), actor)
             conn.commit()
             _send(handler, 201, {"item": item})
         except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
@@ -216,7 +234,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         return True
     if handler.command == "DELETE" and listing_match:
         listing_id = listing_match.group(1)
-        if not _ID.fullmatch(listing_id) or not delete_listing(conn, profile["id"], listing_id):
+        if not _ID.fullmatch(listing_id) or not delete_listing(conn, profile["id"], listing_id, grouped=not actor):
             _send(handler, 404, {"error": "Listing not found."})
         else:
             conn.commit(); _send(handler, 200, {"deleted": True})

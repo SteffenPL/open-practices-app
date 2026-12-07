@@ -9,11 +9,12 @@ import os
 import secrets
 import time
 from urllib.error import URLError
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 CALLBACK = "https://open-practices.exe.xyz/auth/google/callback"
 FLOW = "__Host-op-flow"
+LINK_FLOW = "__Host-op-link-flow"
 SESSION = "__Host-op-session"
 # A restart signs out existing sessions. No long-lived application key to back up.
 SIGNING_KEY = secrets.token_bytes(32)
@@ -102,6 +103,15 @@ def sign_out(handler):
     reply(handler, 303, location="/", cookies=[cookie(SESSION, "", 0), cookie(FLOW, "", 0)])
 
 
+def _same_site_navigation(handler) -> bool:
+    origin = handler.headers.get("Origin")
+    host = handler.headers.get("Host", "")
+    proto = handler.headers.get("X-Forwarded-Proto", "https").split(",", 1)[0].strip()
+    if origin:
+        return origin == f"{proto}://{host}" or (origin == "null" and handler.headers.get("Sec-Fetch-Site") == "same-origin")
+    return handler.headers.get("Sec-Fetch-Site") in ("same-origin", "none")
+
+
 def handle_google(handler, path):
     if path == "/auth/session":
         owner = session_owner(handler)
@@ -116,6 +126,9 @@ def handle_google(handler, path):
             conn = get_db()
             try:
                 profile = ensure_profile(conn, owner)
+                from server.groups import primary_id
+                from server.profiles import get_profile
+                profile = get_profile(conn, primary_id(conn, profile["id"]))
                 conn.commit()
                 response.update({
                     "profileId": profile["id"],
@@ -125,6 +138,27 @@ def handle_google(handler, path):
             finally:
                 conn.close()
         handler.send_json(200, response)
+        return True
+    if path == "/auth/google/link/start":
+        client_id = os.environ.get("GOOGLE_CLIENT_ID")
+        secret = os.environ.get("GOOGLE_CLIENT_SECRET")
+        source = session_owner(handler)
+        if not source:
+            reply(handler, 401, "Sign in before linking another profile.")
+            return True
+        if not _same_site_navigation(handler):
+            reply(handler, 403, "Open profile settings to link another account.")
+            return True
+        if not client_id or not secret:
+            reply(handler, 503, "Google sign-in is awaiting configuration.")
+            return True
+        verifier = secrets.token_urlsafe(48)
+        params = urlencode(dict(client_id=client_id, redirect_uri=CALLBACK, response_type="code",
+                                scope="openid", state=digest("link-state:" + verifier),
+                                code_challenge=digest(verifier), code_challenge_method="S256",
+                                prompt="select_account"))
+        reply(handler, 303, location="https://accounts.google.com/o/oauth2/v2/auth?" + params,
+              cookies=[cookie(LINK_FLOW, sign(LINK_FLOW, source + ":" + verifier, 600), 600)])
         return True
     if path not in ("/auth/google/start", "/auth/google/callback"):
         return False
@@ -142,15 +176,48 @@ def handle_google(handler, path):
     else:
         query = parse_qs(urlsplit(handler.path).query)
         flow = verified(cookie_value(handler, FLOW), FLOW)
-        verifier = flow or ""
+        link_flow = verified(cookie_value(handler, LINK_FLOW), LINK_FLOW)
         clear = cookie(FLOW, "", 0)
-        if not verifier or query.get("state") != [digest("state:" + verifier)] or len(query.get("code", [])) != 1:
-            reply(handler, 400, "Sign-in expired or cancelled.", cookies=[clear])
+        clear_link = cookie(LINK_FLOW, "", 0)
+        source_subject = None
+        verifier = ""
+        if link_flow:
+            try:
+                candidate_subject, candidate_verifier = link_flow.split(":", 1)
+                if query.get("state") == [digest("link-state:" + candidate_verifier)]:
+                    source_subject, verifier = candidate_subject, candidate_verifier
+            except ValueError:
+                pass
+        if not verifier and flow and query.get("state") == [digest("state:" + flow)]:
+            verifier = flow
+        if not verifier or len(query.get("code", [])) != 1:
+            reply(handler, 400, "Sign-in expired or cancelled.", cookies=[clear, clear_link])
             return True
         try:
             owner = google_subject(query["code"][0], verifier, client_id, secret)
         except (URLError, OSError, ValueError, TypeError, KeyError):
-            reply(handler, 502, "Sign-in could not be completed.", cookies=[clear])
+            reply(handler, 502, "Sign-in could not be completed.", cookies=[clear, clear_link])
+            return True
+        if source_subject:
+            if owner == source_subject:
+                reply(handler, 303, location="/#/settings?linkError=" + quote("Choose a different Google account to link."), cookies=[clear_link])
+                return True
+            from server.db import get_db
+            from server.groups import link_profiles
+            from server.profiles import ensure_profile
+            conn = get_db()
+            try:
+                source = ensure_profile(conn, source_subject)
+                target = ensure_profile(conn, owner)
+                link_profiles(conn, source["id"], target["id"])
+                conn.commit()
+            except ValueError as exc:
+                conn.rollback()
+                reply(handler, 303, location="/#/settings?linkError=" + quote(str(exc)), cookies=[clear_link])
+                return True
+            finally:
+                conn.close()
+            reply(handler, 303, location="/#/settings", cookies=[clear_link])
             return True
         reply(handler, 303, location="/", cookies=[clear, cookie(SESSION, sign(SESSION, owner, 3600), 3600)])
     return True

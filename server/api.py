@@ -49,6 +49,9 @@ def _profile_for(handler, conn):
         return None
     from server.profiles import ensure_profile
     profile = ensure_profile(conn, subject)
+    from server.groups import primary_id
+    from server.profiles import get_profile
+    profile = get_profile(conn, primary_id(conn, profile["id"]))
     conn.commit()
     return profile
 
@@ -80,8 +83,9 @@ def _viewer_profile_id(handler, conn):
         return None
     from server.profiles import ensure_profile
     profile = ensure_profile(conn, subject)
+    from server.groups import primary_id
     conn.commit()
-    return profile["id"]
+    return primary_id(conn, profile["id"])
 
 
 def _profile_dto(profile):
@@ -100,6 +104,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
     query = parse_qs(query_string)
     conn = get_db()
     try:
+        from server.groups import handle_routes as handle_group_routes
+        if handle_group_routes(handler, conn, path, query):
+            return True
         from server.bots import handle_routes as handle_bot_routes
         if handle_bot_routes(handler, conn, path, query):
             return True
@@ -332,7 +339,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 _method_not_allowed(handler, "GET, HEAD")
                 return True
             from server.profiles import get_profile
-            profile = get_profile(conn, path[len("/api/profile/"):])
+            from server.groups import primary_id
+            requested_id = path[len("/api/profile/"):]
+            profile = get_profile(conn, primary_id(conn, requested_id))
             if profile:
                 handler.send_json(200, _profile_dto(profile))
             else:
