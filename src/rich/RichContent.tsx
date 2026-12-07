@@ -103,7 +103,21 @@ function ImagePastePlugin() {
   useEffect(() => editor.registerCommand(PASTE_COMMAND, event => {
     if (!(event instanceof ClipboardEvent)) return false
     const image = Array.from(event.clipboardData?.items ?? []).find(item => item.kind === 'file' && /^image\/(png|jpeg|gif|webp)$/.test(item.type))
-    if (!image) return false
+    if (!image) {
+      const pasted = event.clipboardData?.getData('text/plain').trim()
+      const url = pasted && !/\s/.test(pasted) ? safeLink(pasted) : null
+      const selection = $getSelection()
+      if (!url || !$isRangeSelection(selection) || !selection.isCollapsed()) return false
+      const block = selection.anchor.getNode().getTopLevelElement()
+      if (!block || block.getType() !== 'paragraph' || block.getTextContent().trim()) return false
+      event.preventDefault()
+      const preview = $createUrlPreviewNode(url)
+      block.replace(preview)
+      const next = $createParagraphNode()
+      preview.insertAfter(next)
+      next.selectStart()
+      return true
+    }
     const file = image.getAsFile()
     if (!file || file.size > 300_000) return false
     event.preventDefault()
