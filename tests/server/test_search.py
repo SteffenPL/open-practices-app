@@ -57,6 +57,20 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(results["listings"][0]["githubFolder"], "tools/alpha")
         self.assertEqual(search_destination(self.conn, "https://github.com/owner/repo/tree/main/tools/beta")["listings"], [])
 
+    def test_search_results_keep_bot_author_and_current_listing_identity(self):
+        self.conn.execute("INSERT INTO bots(id, owner_profile_id, name, picture_url, is_default, created_at) VALUES ('bot-1', 'profile-1', 'Search bot', 'https://example.test/bot.png', 0, 'now')")
+        actor = {"actor_type": "bot", "bot_id": "bot-1"}
+        url = "https://github.com/owner/repo"
+        practice = create_practice(self.conn, self.profile, body(link(url)), actor=actor)
+        reply = create_reply(self.conn, self.profile, practice["id"], body(link(url)), actor=actor)
+        listing = add_listing(self.conn, "profile-1", "skill", url, actor=actor)
+        results = search_destination(self.conn, url)
+        self.assertEqual(results["practices"][0]["author"]["display_name"], "Search bot")
+        self.assertTrue(results["practices"][0]["author"]["is_bot"])
+        self.assertEqual(results["replies"][0]["author"]["bot_id"], "bot-1")
+        self.assertEqual(results["listings"][0]["id"], listing["id"])
+        self.assertEqual(results["listings"][0]["author"]["picture_url"], "https://example.test/bot.png")
+
     def test_deleted_practices_and_replies_are_excluded(self):
         practice = create_practice(self.conn, self.profile, body(link("https://example.com/offline")))
         reply = create_reply(self.conn, self.profile, practice["id"], body(link("https://example.com/offline")))

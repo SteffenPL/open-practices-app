@@ -6,7 +6,7 @@ import sqlite3
 
 from server.content import destination, read_content
 from server.listings import _listing
-from server.practices import _practice_dto, _reply_dto
+from server.practices import _practice_dto, _reply_dto, _attribution_select, _attribution_joins
 
 
 def search_destination(conn: sqlite3.Connection, value: object) -> dict:
@@ -17,8 +17,8 @@ def search_destination(conn: sqlite3.Connection, value: object) -> dict:
 
     practices = []
     rows = conn.execute(
-        """SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
-           FROM practices p JOIN profiles a ON a.id=p.author_profile_id
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('p', 'a')}
+           FROM practices p JOIN profiles a ON a.id=p.author_profile_id {_attribution_joins('p')}
            WHERE p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC"""
     ).fetchall()
     for row in rows:
@@ -28,8 +28,8 @@ def search_destination(conn: sqlite3.Connection, value: object) -> dict:
 
     replies = []
     rows = conn.execute(
-        """SELECT r.*, a.id AS author_id, a.display_name, a.picture_url
-           FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id
+        f"""SELECT r.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('r', 'a')}
+           FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id {_attribution_joins('r')}
            JOIN practices p ON p.id=r.practice_id
            WHERE r.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY r.published_at DESC, r.id DESC"""
     ).fetchall()
@@ -40,8 +40,9 @@ def search_destination(conn: sqlite3.Connection, value: object) -> dict:
 
     listings = []
     rows = conn.execute(
-        """SELECT l.*, p.display_name AS profile_name
-           FROM github_listings l JOIN profiles p ON p.id=l.profile_id
+        """SELECT l.*, p.display_name AS profile_name, p.display_name AS owner_name, p.picture_url AS owner_picture,
+           b.name AS bot_name, b.picture_url AS bot_picture
+           FROM github_listings l JOIN profiles p ON p.id=l.profile_id LEFT JOIN bots b ON b.id=l.actor_bot_id
            ORDER BY l.created_at DESC, l.id"""
     ).fetchall()
     for row in rows:
