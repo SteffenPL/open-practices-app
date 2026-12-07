@@ -15,6 +15,8 @@ from urllib.request import Request, urlopen
 CALLBACK = "https://open-practices.exe.xyz/auth/google/callback"
 FLOW = "__Host-op-flow"
 LINK_FLOW = "__Host-op-link-flow"
+GITHUB_CLAIM_FLOW = "__Host-op-github-claim-flow"
+GITHUB_CALLBACK = "https://open-practices.exe.xyz/auth/github/claim/callback"
 SESSION = "__Host-op-session"
 # A restart signs out existing sessions. No long-lived application key to back up.
 SIGNING_KEY = secrets.token_bytes(32)
@@ -89,6 +91,76 @@ def google_subject(code, verifier, client_id, client_secret, include_profile=Fal
     return subject
 
 
+def github_identity(code, client_id, client_secret):
+    """Exchange a short-lived OAuth code for the stable public GitHub identity."""
+    payload = json.dumps({"client_id": client_id, "client_secret": client_secret,
+                          "code": code, "redirect_uri": GITHUB_CALLBACK}).encode()
+    with urlopen(Request("https://github.com/login/oauth/access_token", data=payload,
+                         headers={"Accept": "application/json", "Content-Type": "application/json"}), timeout=10) as response:
+        access_token = json.load(response)["access_token"]
+    with urlopen(Request("https://api.github.com/user", headers={"Authorization": "Bearer " + access_token,
+                         "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+                         "User-Agent": "Open-Practices"}), timeout=10) as response:
+        identity = json.load(response)
+    if not isinstance(identity.get("id"), int) or not isinstance(identity.get("login"), str) or not identity["login"]:
+        raise ValueError("Missing GitHub identity")
+    return identity
+
+
+def _handle_github_claim(handler, path):
+    if path == "/auth/github/claim/start":
+        owner = session_owner(handler)
+        if not owner:
+            reply(handler, 401, "Sign in before verifying GitHub."); return True
+        if not _same_site_navigation(handler):
+            reply(handler, 403, "Open profile settings to verify GitHub."); return True
+        client_id, secret = os.environ.get("GITHUB_CLIENT_ID"), os.environ.get("GITHUB_CLIENT_SECRET")
+        if not client_id or not secret:
+            reply(handler, 503, "GitHub verification is awaiting configuration."); return True
+        verifier = secrets.token_urlsafe(48)
+        params = urlencode(dict(client_id=client_id, redirect_uri=GITHUB_CALLBACK, scope="read:user",
+                                state=digest("github-claim:" + verifier)))
+        reply(handler, 303, location="https://github.com/login/oauth/authorize?" + params,
+              cookies=[cookie(GITHUB_CLAIM_FLOW, sign(GITHUB_CLAIM_FLOW, owner + ":" + verifier, 600), 600)])
+        return True
+    if path != "/auth/github/claim/callback":
+        return False
+    query = parse_qs(urlsplit(handler.path).query)
+    flow = verified(cookie_value(handler, GITHUB_CLAIM_FLOW), GITHUB_CLAIM_FLOW)
+    clear = cookie(GITHUB_CLAIM_FLOW, "", 0)
+    try:
+        owner, verifier = flow.split(":", 1) if flow else ("", "")
+    except ValueError:
+        owner, verifier = "", ""
+    if not owner or session_owner(handler) != owner or query.get("state") != [digest("github-claim:" + verifier)] or len(query.get("code", [])) != 1:
+        reply(handler, 400, "GitHub verification expired or cancelled.", cookies=[clear]); return True
+    client_id, secret = os.environ.get("GITHUB_CLIENT_ID"), os.environ.get("GITHUB_CLIENT_SECRET")
+    try:
+        identity = github_identity(query["code"][0], client_id, secret)
+    except (URLError, OSError, ValueError, TypeError, KeyError):
+        reply(handler, 303, location="/#/settings?githubClaimError=verification-failed", cookies=[clear]); return True
+    from server.db import get_db
+    from server.profiles import ensure_profile
+    conn = get_db()
+    try:
+        profile = ensure_profile(conn, owner)
+        # Replace a claim only after uniqueness checks pass; a conflict leaves the old claim intact.
+        conflict = conn.execute("SELECT profile_id FROM github_account_claims WHERE (github_user_id=? OR github_login=?) AND profile_id<>?",
+                                (str(identity["id"]), identity["login"], profile["id"])).fetchone()
+        if conflict:
+            conn.rollback()
+            reply(handler, 303, location="/#/settings?githubClaimError=already-claimed", cookies=[clear]); return True
+        conn.execute("INSERT INTO github_account_claims(profile_id,github_user_id,github_login) VALUES(?,?,?) "
+                     "ON CONFLICT(profile_id) DO UPDATE SET github_user_id=excluded.github_user_id, github_login=excluded.github_login, verified_at=CURRENT_TIMESTAMP",
+                     (profile["id"], str(identity["id"]), identity["login"]))
+        conn.execute("UPDATE profiles SET github_handle=? WHERE id=?", (identity["login"], profile["id"]))
+        conn.commit()
+    finally:
+        conn.close()
+    reply(handler, 303, location="/#/settings?githubClaim=" + quote(identity["login"]), cookies=[clear])
+    return True
+
+
 def session_owner(handler):
     # A token request must never inherit an accompanying browser session.
     if handler.headers.get("Authorization") is not None:
@@ -116,6 +188,8 @@ def _same_site_navigation(handler) -> bool:
 
 
 def handle_google(handler, path):
+    if _handle_github_claim(handler, path):
+        return True
     if path == "/auth/session":
         owner = session_owner(handler)
         response = {
