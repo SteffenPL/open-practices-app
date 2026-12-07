@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { PracticePage } from './PracticePage'
 import { PublicSessionContext } from '../auth/public-session-context'
@@ -35,5 +35,21 @@ describe('Practice discussion', () => {
     render(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter initialEntries={[`/practices/${childId}`]}><Routes><Route path="/practices/:id" element={<PracticePage />} /></Routes></MemoryRouter></PublicSessionContext.Provider>)
     expect(await screen.findByText('A child Practice')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'the parent Practice' }).getAttribute('href')).toBe(`/practices/${parentId}`)
+  })
+
+  it('shows edit and delete actions only for the signed-in owner', async () => {
+    const parentId = '12345678-1234-1234-1234-123456789abc'
+    const replyId = 'abcdefab-1234-1234-1234-123456789abc'
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      item: { id: parentId, body: body('Owner Practice'), published_at: '2026-12-07T10:00:00Z', permalink: `/#/practices/${parentId}`, author: { id: 'p1', display_name: 'Ada' } },
+      replies: [{ id: replyId, practice_id: parentId, body: body('Owner reply'), published_at: '2026-12-07T10:05:00Z', permalink: `/#/practices/${parentId}?reply=${replyId}`, reply_to_id: null, author: { id: 'p1', display_name: 'Ada' } }],
+      child_practices: [],
+    }), { status: 200 }))
+    render(<PublicSessionContext.Provider value={{ session: { signedIn: true, loginAvailable: true, profileId: 'p1' }, loading: false, refresh: async () => {} }}><MemoryRouter initialEntries={[`/practices/${parentId}`]}><Routes><Route path="/practices/:id" element={<PracticePage />} /></Routes></MemoryRouter></PublicSessionContext.Provider>)
+    expect(await screen.findByText('Owner reply')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1])
+    expect(await screen.findByRole('button', { name: 'Save changes' })).toBeTruthy()
   })
 })

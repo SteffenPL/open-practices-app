@@ -38,7 +38,7 @@ export function TimelineFeed() {
         {loading && <p className="timeline-empty" role="status">Loading practices…</p>}
         {error && <p className="timeline-error" role="alert">{error}</p>}
         {!loading && !error && items.length === 0 && <p className="timeline-empty">No practices shared yet.</p>}
-        {items.map(item => <PracticeCard key={item.id} item={item} />)}
+        {items.map(item => <PracticeCard key={item.id} item={item} onDeleted={id => setItems(current => current.filter(entry => entry.id !== id))} />)}
         {hasMore && <button type="button" disabled={loadingMore} onClick={() => void load(items[items.length - 1])}>{loadingMore ? 'Loading…' : 'Load more practices'}</button>}
       </section>
     </div>

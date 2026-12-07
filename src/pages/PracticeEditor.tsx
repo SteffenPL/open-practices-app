@@ -19,7 +19,7 @@ function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, sourceUrl }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; sourceUrl?: string }) {
+export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, sourceUrl, initialBody, editUrl }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string }) {
   const { session } = usePublicSession()
   const [state, setState] = useState<EditorState | null>(null)
   const [busy, setBusy] = useState(false)
@@ -30,10 +30,11 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     try { const url = new URL(sourceUrl || ''); return url.protocol === 'https:' && url.hostname === 'github.com' ? url.href : undefined }
     catch { return undefined }
   })()
-  const initialConfig = safeSource ? {
+  const sourceConfig = safeSource ? {
     ...config,
     editorState: JSON.stringify({ root: { children: [{ children: [{ children: [{ detail: 0, format: 0, mode: 'normal', style: '', text: safeSource, type: 'text', version: 1 }], direction: null, format: '', indent: 0, type: 'link', version: 1, url: safeSource, rel: null, target: null, title: null }], direction: null, format: '', indent: 0, type: 'paragraph', version: 1 }], direction: null, format: '', indent: 0, type: 'root', version: 1 } }),
   } : config
+  const initialConfig = initialBody ? { ...config, editorState: JSON.stringify(initialBody) } : sourceConfig
   async function publish() {
     if (!session?.signedIn || !state) return
     const body = state.toJSON()
@@ -41,13 +42,13 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     if (!text.trim()) { setError('Write a sentence before publishing.'); return }
     setBusy(true); setError('')
     try {
-      const response = await fetch(replying ? `/api/practices/${discussionId}/replies` : '/api/practices', {
-        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null }),
+      const response = await fetch(editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
+        method: editUrl ? 'PATCH' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(editUrl ? { body } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null }),
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not publish this Practice.')
-      onPublished(payload.item as PracticeItem)
+      onPublished(payload.item as PracticeItem | ReplyItem)
       setState(null)
       editorRef.current?.update(() => $getRoot().clear())
     } catch (cause) {
@@ -58,14 +59,14 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     <h2>{replying ? (replyToId ? 'Reply to this reply' : 'Join the discussion') : 'Share a practice'}</h2>
     {!session?.signedIn && <p className="composer-signin">Sign in to {replying ? 'reply' : 'share what works for you'}. <a href="/auth/google/start">Sign in</a></p>}
     {session?.signedIn && <>
-      <LexicalComposer key={safeSource || 'blank'} initialConfig={initialConfig}>
+      <LexicalComposer key={editUrl || (initialBody ? 'initial-body' : safeSource || 'blank')} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">
           <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label="Practice text" />} placeholder={<div className="practice-editor-placeholder">A sentence is enough to get started…</div>} ErrorBoundary={({ children }) => <>{children}</>} />
           <HistoryPlugin />
           <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} />
         </div>
       </LexicalComposer>
-      <div className="composer-actions"><span>{replying ? 'Replies appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy}>{busy ? 'Publishing…' : replying ? 'Publish reply' : 'Publish practice'}</button></div>
+      <div className="composer-actions"><span>{editUrl ? 'Edits keep the original publication time.' : replying ? 'Replies appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : editUrl ? 'Save changes' : replying ? 'Publish reply' : 'Publish practice'}</button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
     </>}
   </section>
@@ -73,7 +74,8 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
 
 export interface PracticeItem {
   id: string
-  body: Record<string, unknown>
+  body: Record<string, unknown> | null
+  deleted?: boolean
   published_at: string
   updated_at?: string
   permalink: string
@@ -90,7 +92,8 @@ export interface PracticeItem {
 export interface ReplyItem {
   id: string
   practice_id: string
-  body: Record<string, unknown>
+  body: Record<string, unknown> | null
+  deleted?: boolean
   published_at: string
   updated_at?: string
   permalink: string
@@ -100,18 +103,32 @@ export interface ReplyItem {
   liked_by_me?: boolean
 }
 
-export function PracticeBody({ body }: { body: Record<string, unknown> }) {
+export function PracticeBody({ body }: { body: Record<string, unknown> | null }) {
+  if (!body) return <p className="practice-deleted">This contribution was deleted.</p>
   const initialConfig = { ...config, editorState: JSON.stringify(body), editable: false }
   return <LexicalComposer initialConfig={initialConfig}>
     <RichTextPlugin contentEditable={<ContentEditable className="practice-body" />} placeholder={null} ErrorBoundary={({ children }) => <>{children}</>} />
   </LexicalComposer>
 }
 
-export function PracticeCard({ item }: { item: PracticeItem }) {
+export function PracticeCard({ item: original, onDeleted }: { item: PracticeItem; onDeleted?: (id: string) => void }) {
+  const { session } = usePublicSession()
+  const [item, setItem] = useState(original)
+  const [editing, setEditing] = useState(false)
+  const [error, setError] = useState('')
+  const owner = session?.signedIn && session.profileId === item.author.id
+  async function remove() {
+    if (!window.confirm('Delete this Practice? Its public text and images will be removed.')) return
+    const response = await fetch(`/api/practices/${item.id}`, { method: 'DELETE', credentials: 'same-origin' })
+    if (!response.ok) { setError('Could not delete this Practice.'); return }
+    onDeleted?.(item.id)
+    setItem({ ...item, body: null, deleted: true })
+  }
   return <article className="practice-card">
     <header className="practice-byline"><span className="practice-avatar" aria-hidden="true">{item.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{item.author.display_name}</strong><time dateTime={item.published_at}>{new Date(item.published_at).toLocaleString()}</time></header>
-    <PracticeBody body={item.body} />
-    <footer><Link to={`/practices/${item.id}`} aria-label="Open Practice">Open discussion</Link><ReactionActions target="practices" id={item.id} likeCount={item.like_count ?? 0} liked={item.liked_by_me ?? false} useCount={item.use_count} used={item.used_by_me} /></footer>
+    {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && item.body ? <PracticeEditor initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false) }} /> : <PracticeBody body={item.body} />}
+    <footer><Link to={`/practices/${item.id}`} aria-label="Open Practice">Open discussion</Link>{owner && !item.deleted && <><button type="button" onClick={() => setEditing(value => !value)}>{editing ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={() => void remove()}>Delete</button></>}{!item.deleted && <ReactionActions target="practices" id={item.id} likeCount={item.like_count ?? 0} liked={item.liked_by_me ?? false} useCount={item.use_count} used={item.used_by_me} />}</footer>
+    {error && <p role="alert" className="composer-error">{error}</p>}
   </article>
 }
 
