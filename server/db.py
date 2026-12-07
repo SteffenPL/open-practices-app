@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from threading import Lock
 from pathlib import Path
+
+_schema_lock = Lock()
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,8 +21,9 @@ def get_db() -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
-    initialize_schema(conn)
+    with _schema_lock:
+        conn.execute("PRAGMA journal_mode = WAL")
+        initialize_schema(conn)
     return conn
 
 

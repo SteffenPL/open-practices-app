@@ -68,11 +68,11 @@ def ensure_default_bot(conn: sqlite3.Connection, profile_id: str) -> dict:
     if row is None:
         bot_id = str(uuid.uuid4())
         conn.execute(
-            "INSERT INTO bots (id, owner_profile_id, name, is_default, created_at) VALUES (?, ?, ?, 1, ?)",
+            "INSERT INTO bots (id, owner_profile_id, name, is_default, created_at) VALUES (?, ?, ?, 1, ?) ON CONFLICT DO NOTHING",
             (bot_id, profile_id, "Default bot", _stamp(_now())),
         )
         row = conn.execute(
-            "SELECT id, owner_profile_id, name, picture_url, is_default FROM bots WHERE id = ?", (bot_id,)
+            "SELECT id, owner_profile_id, name, picture_url, is_default FROM bots WHERE owner_profile_id = ? AND is_default = 1", (profile_id,)
         ).fetchone()
     return _dict(row, ("id", "owner_profile_id", "name", "picture_url", "is_default"))
 
