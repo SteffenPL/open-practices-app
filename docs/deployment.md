@@ -1,16 +1,16 @@
 # Operating Open Practices
 
-The production origin is `https://open-practices.exe.xyz`. The exe.dev HTTPS proxy forwards to nginx on port 3108. A systemd service runs Python on loopback port 3109. Releases live under `/opt/open-practices/releases/<commit>` and `current` selects the active release. The application starts with empty state and does not import or read the retired catalog database.
+The production origin is `https://open-practices.exe.xyz`. The exe.dev HTTPS proxy forwards to nginx on port 3108. A systemd service runs Python on loopback port 3109. Releases live under `/opt/open-practices/releases/<commit>` and `current` selects the active release. The application stores its data in a dedicated SQLite database. The service manager creates its private state directory before startup.
 
 ## Deploy a revision
 
-On a checkout with SSH access to the existing VM, Node 24, and Python 3.12, run `scripts/deploy/release`. It builds the committed revision in a clean directory, runs the project checks, uploads the built files, restarts the service, and verifies the site and empty feed locally on the VM. The installer leaves `/var/lib/open-practices/app.sqlite` untouched; if that database exists, it creates a private backup before changing releases so an older release can still be recovered.
+On a checkout with SSH access to the existing VM, Node 24, and Python 3.12, run `scripts/deploy/release`. It builds the committed revision in a clean directory, runs the project checks, uploads the built files, restarts the service, and verifies the site and feed response locally on the VM. The installer leaves `/var/lib/open-practices/app.sqlite` untouched; if that database exists, it creates a private backup before changing releases so an older release can still be recovered.
 
 The deployed host and proxy configuration are already in place. Do not rerun VM or proxy provisioning as part of an application release. Releases can be switched back by running the target release's `scripts/deploy/install` as root on the VM with that release's absolute path.
 
-## Back up and restore the retained database
+## Back up and restore
 
-The app no longer reads the old SQLite database. Keep it and its backups intact for recovery of earlier releases. To make a consistent backup on the VM:
+The active database is `/var/lib/open-practices-rebuild/open-practices.sqlite`. The backup command snapshots it and the previous application’s database when present. To make a consistent backup on the VM:
 
 ```sh
 sudo /opt/open-practices/current/scripts/deploy/backup
@@ -18,15 +18,16 @@ sudo /opt/open-practices/current/scripts/deploy/backup
 
 The command creates a mode-0700 directory under `/var/backups/open-practices`, containing a SQLite backup, its release path, and a SHA-256 checksum. It checks SQLite integrity before returning; keep a copy in private operator storage away from the VM.
 
-To restore that database for a prior release, verify it first and install it while the service is stopped:
+To restore the active database, verify the snapshot and stop the service before replacing it. For a prior release that reads the legacy database, use its corresponding database name and directory.
 
 ```sh
 cd /var/backups/open-practices/<backup>
 sha256sum -c SHA256SUMS
-sqlite3 -readonly app.sqlite 'PRAGMA integrity_check;'
+sqlite3 -readonly open-practices.sqlite 'PRAGMA integrity_check;'
 systemctl stop open-practices
-install -o root -g open-practices -m 0660 app.sqlite /var/lib/open-practices/app.sqlite.next
-mv -T /var/lib/open-practices/app.sqlite.next /var/lib/open-practices/app.sqlite
+db=/var/lib/open-practices-rebuild/open-practices.sqlite
+install -o open-practices -g open-practices -m 0600 open-practices.sqlite "$db.next"
+mv -T "$db.next" "$db"
 systemctl start open-practices
 ```
 

@@ -6,6 +6,9 @@ User=open-practices
 WorkingDirectory=/opt/open-practices/current
 Environment=HOST=127.0.0.1
 Environment=PORT=3109
+StateDirectory=open-practices-rebuild
+StateDirectoryMode=0700
+Environment=OPEN_PRACTICES_DB=/var/lib/open-practices-rebuild/open-practices.sqlite
 Environment=PYTHONDONTWRITEBYTECODE=1
 EnvironmentFile=-/etc/open-practices/google.env
 ExecStart=/usr/bin/python3 -m server.server

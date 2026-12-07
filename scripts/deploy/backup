@@ -5,12 +5,23 @@ umask 077
 base=${1:-/var/backups/open-practices}
 install -d -m 0700 "$base"
 out=$(mktemp -d "$base/$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")
-sqlite3 -readonly /var/lib/open-practices/app.sqlite ".backup '$out/app.sqlite'"
-test "$(sqlite3 -readonly "$out/app.sqlite" 'PRAGMA integrity_check')" = ok
+databases=()
+for db in /var/lib/open-practices/app.sqlite /var/lib/open-practices-rebuild/open-practices.sqlite; do
+  [[ -s "$db" ]] || continue
+  name=$(basename "$db")
+  sqlite3 -readonly "$db" ".backup '$out/$name'"
+  test "$(sqlite3 -readonly "$out/$name" 'PRAGMA integrity_check')" = ok
+  databases+=("$name")
+done
+if (( ${#databases[@]} == 0 )); then
+  rmdir "$out"
+  echo "No Open Practices databases found" >&2
+  exit 1
+fi
 if current=$(readlink -f /opt/open-practices/current 2>/dev/null); then
   printf '%s\n' "$current" > "$out/release"
 else
   printf '%s\n' 'no-current-release' > "$out/release"
 fi
-(cd "$out" && sha256sum app.sqlite > SHA256SUMS)
+(cd "$out" && sha256sum "${databases[@]}" > SHA256SUMS)
 echo "$out"

@@ -28,7 +28,7 @@ chmod -R u=rwX,go=rX "$release"
 install -d -m 0700 /etc/open-practices
 # Keep the existing SQLite database untouched. Back it up when present so a
 # rollback to an older release still has its data.
-if [[ -s /var/lib/open-practices/app.sqlite ]]; then
+if [[ -s /var/lib/open-practices/app.sqlite || -s /var/lib/open-practices-rebuild/open-practices.sqlite ]]; then
   "$release/scripts/deploy/backup" >/dev/null
 fi
 install -m 0644 "$release/scripts/deploy/open-practices.service" /etc/systemd/system/
@@ -48,7 +48,7 @@ activate_release() {
   systemctl restart open-practices || return 1
   curl -fsS --retry 5 --retry-all-errors http://127.0.0.1:3109/ >/dev/null || return 1
   curl -fsS --retry 5 --retry-all-errors http://127.0.0.1:3109/api/practices |
-    python3 -c 'import json,sys; value=json.load(sys.stdin); assert value == {"items": [], "has_more": False}' || return 1
+    python3 -c 'import json,sys; value=json.load(sys.stdin); assert isinstance(value["items"], list) and isinstance(value["has_more"], bool)' || return 1
   systemctl reload-or-restart nginx || return 1
 }
 
