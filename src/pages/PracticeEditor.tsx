@@ -13,6 +13,7 @@ import { HeadingNode, QuoteNode } from '@lexical/rich-text'
 import { $getRoot, IS_BOLD, IS_CODE, IS_ITALIC, IS_STRIKETHROUGH, IS_UNDERLINE, TextNode, type EditorState, type LexicalEditor } from 'lexical'
 import { Link } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
+import { useAppDataSource } from '../data/app-data-source'
 import { RichDocument } from '../rich/RichContent'
 import { PracticeEditorToolbar } from './PracticeEditorToolbar'
 import { EditorLinksPlugin } from '../rich/EditorLinksPlugin'
@@ -67,8 +68,9 @@ function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange:
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished, onLocalPublish, discussionId, replyToId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, artifactCategory, artifactTitle, artifactDescription, artifactSource, artifactSourceControl, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; onLocalPublish?: (body: Record<string, unknown>) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactSource?: string; artifactSourceControl?: ReactNode; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
+export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, artifactCategory, artifactTitle, artifactDescription, artifactSource, artifactSourceControl, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactSource?: string; artifactSourceControl?: ReactNode; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
   const { session } = usePublicSession()
+  const dataSource = useAppDataSource()
   const [state, setState] = useState<EditorState | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -111,8 +113,7 @@ export function PracticeEditor({ onPublished, onLocalPublish, discussionId, repl
     const persistedBody = !artifactCategory && editUrl && initialBody ? preserveAuthoredCitationLabels(body as unknown as Record<string, unknown>, editorLinks) : body
     setBusy(true); setError('')
     try {
-      if (onLocalPublish) { onLocalPublish(body as unknown as Record<string, unknown>); setState(null); editorRef.current?.update(() => $getRoot().clear()); return }
-      const response = await fetch(artifactCategory ? (editUrl || '/api/artifacts') : editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
+      const response = await dataSource.request(artifactCategory ? (editUrl || '/api/artifacts') : editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
         method: editUrl ? 'PATCH' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(artifactCategory ? { category: artifactCategory, title: artifactTitle, description: artifactDescription, instructions: JSON.stringify(body), sourceUrl: artifactSource } : editUrl ? { body: persistedBody } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null, subject_artifact_id: subjectArtifact?.id ?? null }),
       })
@@ -223,6 +224,7 @@ export function PracticeBody({ body }: { body: Record<string, unknown> | null })
 
 export function PracticeCard({ item: original, onDeleted, showReplies = true, onOpenReplies, repliesOpen = false }: { item: PracticeItem; onDeleted?: (id: string) => void; showReplies?: boolean; onOpenReplies?: (id: string) => void; repliesOpen?: boolean }) {
   const { session } = usePublicSession()
+  const dataSource = useAppDataSource()
   const [item, setItem] = useState(original)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
@@ -230,7 +232,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
   const owner = session?.signedIn && (session.profileId === item.author.id || session.ownedProfileIds?.includes(item.author.id))
   async function remove() {
     if (!window.confirm('Delete this Practice? Its public text and images will be removed.')) return
-    const response = await fetch(`/api/practices/${item.id}`, { method: 'DELETE', credentials: 'same-origin' })
+    const response = await dataSource.request(`/api/practices/${item.id}`, { method: 'DELETE', credentials: 'same-origin' })
     if (!response.ok) { setError('Could not delete this Practice.'); return }
     notifyProfileActivity()
     onDeleted?.(item.id)
@@ -244,7 +246,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
     <footer className="practice-actions">
       <div className="practice-actions-primary">
         {!item.deleted && <ReactionActions target="practices" id={item.id} likeCount={item.like_count ?? 0} liked={item.liked_by_me ?? false} useCount={item.use_count} used={item.used_by_me} />}
-        {owner && !item.deleted && <><button type="button" onClick={() => setEditing(value => !value)}>{editing ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={() => void remove()}>Delete</button></>}
+        {owner && !item.deleted && <>{dataSource.mode === 'preview' ? <button type="button" disabled title="Editing is unavailable in preview">Edit</button> : <button type="button" onClick={() => setEditing(value => !value)}>{editing ? 'Cancel edit' : 'Edit'}</button>}{dataSource.mode === 'preview' ? <button type="button" disabled title="Deletion is unavailable in preview">Delete</button> : <button type="button" onClick={() => void remove()}>Delete</button>}</>}
       </div>
       {showReplies && (onOpenReplies
         ? <button type="button" className="practice-replies-link" aria-label={`${item.reply_count ?? 0} ${item.reply_count === 1 ? 'reply' : 'replies'}`} aria-expanded={repliesOpen} onClick={() => onOpenReplies(item.id)}>{item.reply_count ?? 0} {item.reply_count === 1 ? 'reply' : 'replies'}</button>
@@ -256,6 +258,8 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
 
 export function ReactionActions({ target, id, likeCount, liked, useCount, used }: { target: 'practices' | 'replies'; id: string; likeCount: number; liked: boolean; useCount?: number; used?: boolean }) {
   const { session } = usePublicSession()
+  const dataSource = useAppDataSource()
+  const unavailable = dataSource.mode === 'preview'
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [likeState, setLikeState] = useState({ count: likeCount, active: liked })
@@ -267,7 +271,7 @@ export function ReactionActions({ target, id, likeCount, liked, useCount, used }
     const oldUse = useReactionState
     try {
       const active = reaction === 'like' ? likeState.active : useReactionState.active
-      const response = await fetch(`/api/${target}/${encodeURIComponent(id)}/${reaction}`, { method: active ? 'DELETE' : 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      const response = await dataSource.request(`/api/${target}/${encodeURIComponent(id)}/${reaction}`, { method: active ? 'DELETE' : 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not update reaction.')
       if (reaction === 'like') setLikeState({ count: payload.count, active: payload.active })
@@ -281,8 +285,8 @@ export function ReactionActions({ target, id, likeCount, liked, useCount, used }
     } finally { setBusy(false) }
   }
   return <span className="reaction-actions">
-    <button type="button" className="heart-action" aria-label={`Like · ${likeState.count}`} title="Like" aria-pressed={likeState.active} disabled={!session?.signedIn || busy} onClick={() => void toggle('like')}><span aria-hidden="true">♥</span><span aria-hidden="true">{likeState.count}</span></button>
-    {target === 'practices' && <button type="button" className="use-action" aria-label={`I use it · ${useReactionState.count}`} title="I use it" aria-pressed={useReactionState.active} disabled={!session?.signedIn || busy} onClick={() => void toggle('use')}><span aria-hidden="true">＋</span><span aria-hidden="true">{useReactionState.count}</span></button>}
+    <button type="button" className="heart-action" aria-label={`Like · ${likeState.count}`} title={unavailable ? 'Reactions are unavailable in preview' : 'Like'} aria-pressed={likeState.active} disabled={!session?.signedIn || busy || unavailable} onClick={() => void toggle('like')}><span aria-hidden="true">♥</span><span aria-hidden="true">{likeState.count}</span></button>
+    {target === 'practices' && <button type="button" className="use-action" aria-label={`I use it · ${useReactionState.count}`} title={unavailable ? 'Reactions are unavailable in preview' : 'I use it'} aria-pressed={useReactionState.active} disabled={!session?.signedIn || busy || unavailable} onClick={() => void toggle('use')}><span aria-hidden="true">＋</span><span aria-hidden="true">{useReactionState.count}</span></button>}
     {!session?.signedIn && <a href="/auth/google/start">Sign in to react</a>}
     {error && <span role="alert" className="reaction-error">{error}</span>}
   </span>

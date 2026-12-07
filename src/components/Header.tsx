@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
+import { useAppDataSource } from '../data/app-data-source'
 
 function AccountMenu() {
   const { session } = usePublicSession()
@@ -41,6 +42,7 @@ function AccountMenu() {
 
 export function Header(_props?: Record<string, never>) {
   const { session } = usePublicSession()
+  const isPreview = useAppDataSource().mode === 'preview'
   const location = useLocation()
   const about = new URLSearchParams(location.search).get('about')
   const signInHref = about && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(about)
@@ -59,8 +61,8 @@ export function Header(_props?: Record<string, never>) {
           <NavLink to="/about">About</NavLink>
         </nav>
         <nav className="site-nav" aria-label="Account">
-          {!session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
-          {session?.signedIn && <AccountMenu />}
+          {isPreview ? <><span className="site-login muted">Preview</span><NavLink className="site-login" to="/settings">Settings</NavLink></> : !session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
+          {!isPreview && session?.signedIn && <AccountMenu />}
         </nav>
       </div>
     </header>

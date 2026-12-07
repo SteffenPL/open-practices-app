@@ -7,10 +7,10 @@ export function cachedPreviewMetadata(url: string) {
 }
 
 // Feed, reply and editor cards for the same destination share the request.
-export function getPreviewMetadata(url: string): Promise<Metadata> {
+export function getPreviewMetadata(url: string, request: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = fetch): Promise<Metadata> {
   const cached = cache.get(url)
   if (cached && cached.expires > Date.now()) return cached.result
-  const result: Promise<Metadata> = fetch(`/api/preview?url=${encodeURIComponent(url)}`, {
+  const result: Promise<Metadata> = request(`/api/preview?url=${encodeURIComponent(url)}`, {
     credentials: 'omit', referrerPolicy: 'no-referrer',
   }).then(async response => {
     if (!response.ok) throw new Error('Preview unavailable')

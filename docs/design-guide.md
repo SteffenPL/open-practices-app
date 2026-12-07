@@ -1,6 +1,6 @@
 # Theme and visual design guide
 
-Use the local-only preview at `/#/__theme` while developing visual changes. It is compiled into development builds only. It supplies a local sample session and fixture data to the same `PracticeEditor`, `PracticeCard`, and discussion presentation used by the app; publish and reply actions update only in-memory preview data.
+Run `npm run dev:preview` to open the normal Feed route with deterministic fixture data. The command enables the fixture session only in development, makes no API or database requests, and keeps preview interactions in memory. Use the ordinary app development setup for API integration work.
 
 ## Theme tokens
 
@@ -17,9 +17,9 @@ The application shell in `src/index.css` owns global tokens. Keep decisions shar
 
 ## Working loop
 
-1. Open `/#/__theme` in `npm run dev`.
+1. Run `npm run dev:preview` and open the Feed route shown by Vite.
 2. Change shared tokens in `src/index.css` or the relevant pattern styles in `src/pages/timeline.css`.
 3. Check feed, reply preview, discussion, and composer together at desktop and phone widths.
-4. Keep presentation fixtures representative but static. If a pattern needs live data to render, introduce a presentation input shape and feed it from both the app and the preview rather than adding API calls to this route.
+4. Keep fixture scenarios deterministic. If a presentation pattern needs data, supply it through the same input used by the app rather than adding API calls to preview mode.
 
-The preview is an iteration aid, not a second implementation. Prefer reusing the app's visual classes and patterns; keep only workshop-specific layout in `theme-preview.css`.
+Preview is the normal Feed presentation with a fixture session and selectable fixture data, not a separate product page.

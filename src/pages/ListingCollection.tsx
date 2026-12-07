@@ -5,6 +5,7 @@ import { usePublicSession } from '../auth/usePublicSession'
 import { PracticeEditor } from './PracticeEditor'
 import { notifyProfileActivity } from './useProfileRevision'
 import { RichDocument } from '../rich/RichContent'
+import { useAppDataSource } from '../data/app-data-source'
 
 export type ListingCategory = 'skill' | 'bundle'
 interface Listing {
@@ -31,6 +32,7 @@ function artifactBody(value?: string): Record<string, unknown> | undefined {
 }
 
 export function ListingCollection({ profileId, initialCategory = 'skill', showCategoryTabs = true }: { profileId: string; initialCategory?: ListingCategory; showCategoryTabs?: boolean }) {
+  const dataSource = useAppDataSource()
   const { session } = usePublicSession()
   const [category, setCategory] = useState<ListingCategory>(initialCategory)
   const [items, setItems] = useState<Listing[]>([])
@@ -48,7 +50,7 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const response = await fetch(`/api/profile/${encodeURIComponent(profileId)}/artifacts`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
+      const response = await dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/artifacts`, { headers: { Accept: 'application/json' }, cache: 'no-store' })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not load listings.')
       setItems(Array.isArray(payload.items) ? (payload.items as Listing[]).filter(item => item.category === category) : [])
@@ -56,21 +58,21 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
       setError('')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load listings.') }
     finally { setLoading(false) }
-  }, [profileId, category])
+  }, [dataSource, profileId, category])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
     if (!title.trim()) { setSharePath(''); return }
     const params = new URLSearchParams({ profileId, category, title, ...(editing ? { exclude: editing.id } : {}) })
     let active = true
-    fetch(`/api/artifact-address?${params}`, { headers: { Accept: 'application/json' } })
+    dataSource.request(`/api/artifact-address?${params}`, { headers: { Accept: 'application/json' } })
       .then(async response => response.ok ? await response.json() as { path: string } : null)
       .then(value => { if (active && value) setSharePath(value.path) })
       .catch(() => { if (active) setSharePath('') })
     return () => { active = false }
-  }, [profileId, category, title, editing])
+  }, [dataSource, profileId, category, title, editing])
 
   async function remove(id: string) {
-    const response = await fetch(`/api/artifacts/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    const response = await dataSource.request(`/api/artifacts/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin', headers: { Accept: 'application/json' } })
     if (!response.ok) { setError('Could not remove this listing.'); return }
     await load()
   }
@@ -80,7 +82,7 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
       {(['skill', 'bundle'] as const).map(value => <button key={value} type="button" role="tab" aria-selected={category === value} onClick={() => setCategory(value)}>{value === 'skill' ? 'Skills' : 'Bundles'}</button>)}
     </div>}
     {isOwner && <div className="artifact-authoring">
-      {!composing && !editing ? <button type="button" onClick={() => { setComposing(true); setTitle(''); setDescription(''); setSource('') }}>New {category === 'skill' ? 'Skill' : 'Bundle'}</button> : <>
+      {!composing && !editing ? <button type="button" disabled={dataSource.mode === 'preview'} title={dataSource.mode === 'preview' ? 'Artifact authoring is unavailable in preview' : undefined} onClick={() => { setComposing(true); setTitle(''); setDescription(''); setSource('') }}>New {category === 'skill' ? 'Skill' : 'Bundle'}</button> : <>
       <label>Title<input required value={title} onChange={event => setTitle(event.target.value)} /></label>
       <p>Short address: {sharePath || '…'}</p>
       {category === 'skill' && <label>When should an agent use this skill?<input value={description} onChange={event => setDescription(event.target.value)} /></label>}
@@ -91,13 +93,13 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
     {loading ? <p role="status">Loading listings…</p> : items.length ? <div className="listing-grid">{items.map(item => <article className="artifact-entry" key={item.id}>
       {item.author && <p className="listing-author"><ActorIdentity person={item.author} /></p>}
       {item.editor && <p className="listing-author">Edited by <ActorIdentity person={item.editor} /></p>}
-      <h3><a href={item.id ? `/artifacts/${item.id}` : undefined}>{item.title || item.name}</a></h3><p>{item.description}</p>{artifactBody(item.instructions) && <RichDocument body={artifactBody(item.instructions)!} />}
+      <h3>{dataSource.mode === 'preview' ? <span title="Artifact detail is unavailable in preview">{item.title || item.name}</span> : <a href={item.id ? `/artifacts/${item.id}` : undefined}>{item.title || item.name}</a>}</h3><p>{item.description}</p>{artifactBody(item.instructions) && <RichDocument body={artifactBody(item.instructions)!} />}
       {item.sourceUrl && <p className="listing-attribution">Source: <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</a></p>}
-      {item.id && <nav className="artifact-entry-actions" aria-label={`${item.title || item.name} actions`}><button type="button" onClick={() => void navigator.clipboard.writeText(new URL(`/artifacts/${item.id}`,location.origin).href)}>Copy link</button><Link to={`/?about=${encodeURIComponent(item.id)}`}>Write a Practice about this</Link>
+      {item.id && <nav className="artifact-entry-actions" aria-label={`${item.title || item.name} actions`}>{dataSource.mode === 'preview' ? <button type="button" disabled title="Artifact links are unavailable in preview">Copy link</button> : <button type="button" onClick={() => void navigator.clipboard.writeText(new URL(`/artifacts/${item.id}`,location.origin).href)}>Copy link</button>}<Link to={`/?about=${encodeURIComponent(item.id)}`}>Write a Practice about this</Link>
         {isOwner && item.category === 'skill' && !item.sourceUrl && item.instructions && <a href={`/artifacts/${item.id}?download=1`} download="SKILL.md">Download SKILL.md</a>}
-        {isOwner && <button type="button" onClick={() => { setEditing(item); setTitle(item.title || item.name); setDescription(item.description || ''); setSource(item.sourceUrl || ''); setComposing(true) }}>Edit</button>}
+        {isOwner && <button type="button" disabled={dataSource.mode === 'preview'} title={dataSource.mode === 'preview' ? 'Artifact editing is unavailable in preview' : undefined} onClick={() => { setEditing(item); setTitle(item.title || item.name); setDescription(item.description || ''); setSource(item.sourceUrl || ''); setComposing(true) }}>Edit</button>}
         {item.sourceUrl && <Link to={`/?source=${encodeURIComponent(item.sourceUrl)}`}>Write a Practice using this</Link>}
-        {isOwner && <button type="button" className="listing-remove" aria-label="Remove listing" onClick={() => void remove(item.id)}>Remove</button>}
+        {isOwner && <button type="button" className="listing-remove" aria-label="Remove listing" disabled={dataSource.mode === 'preview'} title={dataSource.mode === 'preview' ? 'Removing artifacts is unavailable in preview' : undefined} onClick={() => void remove(item.id)}>Remove</button>}
       </nav>}
     </article>)}</div> : <div className="listing-empty"><p>{category === 'skill' ? 'No Skills yet. Add a title and instructions agents can reuse.' : 'No Bundles yet. Share the prompt and install details needed to recreate one.'}</p>
       <h3>Examples</h3><ul>{examples[category].map(example => <li key={example.url}><a href={example.url} target="_blank" rel="noreferrer">{example.name}</a></li>)}</ul>

@@ -31,6 +31,7 @@ import {
 } from 'lucide-react'
 import { safeImage, safeLink, $createImageNode } from '../rich/nodes'
 import { ARTIFACT_CITATION_TITLE, PENDING_ARTIFACT_CITATION_TITLE } from '../rich/artifactCitationLabels'
+import { useAppDataSource } from '../data/app-data-source'
 
 type Popover = 'link' | 'emoji' | 'mention' | null
 type Profile = { id: string; display_name: string }
@@ -38,6 +39,7 @@ type ArtifactCitation = { id: string; title: string; category: 'skill' | 'bundle
 type CitationTrigger = { key: string; start: number; end: number }
 
 export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
+  const dataSource = useAppDataSource()
   const [editor] = useLexicalComposerContext()
   const fileRef = useRef<HTMLInputElement>(null)
   const savedSelection = useRef<RangeSelection | null>(null)
@@ -93,13 +95,13 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
     if (!artifactQuery) { setArtifactOptions([]); return }
     let active = true
     const timer = window.setTimeout(() => {
-      fetch(`/api/artifact-citations?search=${encodeURIComponent(artifactQuery)}`, { headers: { Accept: 'application/json' } })
+      dataSource.request(`/api/artifact-citations?search=${encodeURIComponent(artifactQuery)}`, { headers: { Accept: 'application/json' } })
         .then(response => response.ok ? response.json() : { items: [] })
         .then(payload => { if (active) setArtifactOptions(Array.isArray(payload.items) ? payload.items : []) })
         .catch(() => { if (active) setArtifactOptions([]) })
     }, 100)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [artifactQuery])
+  }, [artifactQuery, dataSource])
 
   const insertArtifactCitation = useCallback((item: ArtifactCitation) => {
     const trigger = artifactTrigger.current
@@ -148,13 +150,13 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
     if (popover !== 'mention') return
     let active = true
     const timer = window.setTimeout(() => {
-      fetch(`/api/profiles/search?q=${encodeURIComponent(query)}`, { headers: { Accept: 'application/json' } })
+      dataSource.request(`/api/profiles/search?q=${encodeURIComponent(query)}`, { headers: { Accept: 'application/json' } })
         .then(response => response.ok ? response.json() : { items: [] })
         .then(payload => { if (active) setProfiles(Array.isArray(payload.items) ? payload.items : []) })
         .catch(() => { if (active) setProfiles([]) })
     }, 120)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [popover, query])
+  }, [popover, query, dataSource])
 
   useEffect(() => {
     if (!popover) return
@@ -260,9 +262,10 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
   }
 
   const resolvePendingCitation = useCallback((pendingTitle: string, value: string) => {
+
     if (pendingCitationLookups.current.has(pendingTitle)) return
     pendingCitationLookups.current.add(pendingTitle)
-    void fetch(`/api/artifact-citations?url=${encodeURIComponent(value)}`, { headers: { Accept: 'application/json' } })
+    void dataSource.request(`/api/artifact-citations?url=${encodeURIComponent(value)}`, { headers: { Accept: 'application/json' } })
       .then(response => response.ok ? response.json() : { item: null })
       .then(payload => {
         const item = payload.item as ArtifactCitation | null
@@ -309,7 +312,7 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
           }
         })
       })
-  }, [editor])
+  }, [editor, dataSource])
 
   useEffect(() => editor.registerUpdateListener(({ editorState }) => {
     const pending = editorState.read(() => {

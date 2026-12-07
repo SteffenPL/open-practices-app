@@ -53,10 +53,10 @@ export function preserveAuthoredCitationLabels(body: Record<string, unknown>, li
   return restored
 }
 
-export async function fetchArtifactCitationLabels(ids: string[]): Promise<Map<string, string>> {
+export async function fetchArtifactCitationLabels(ids: string[], request: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = fetch): Promise<Map<string, string>> {
   const unique = [...new Set(ids)].slice(0, 100)
   if (!unique.length) return new Map()
-  const response = await fetch(`/api/artifact-citations?ids=${encodeURIComponent(unique.join(','))}`, { headers: { Accept: 'application/json' } })
+  const response = await request(`/api/artifact-citations?ids=${encodeURIComponent(unique.join(','))}`, { headers: { Accept: 'application/json' } })
   if (!response.ok) return new Map()
   const payload = await response.json()
   return new Map((Array.isArray(payload.items) ? payload.items : []).filter((item: unknown): item is ArtifactCitationLabel =>

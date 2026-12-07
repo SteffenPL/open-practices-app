@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import './profile.css'
 import { BotTokenSettings } from './BotTokenSettings'
+import { useAppDataSource } from '../data/app-data-source'
 
 interface ProfileIdentity {
   id: string
@@ -13,6 +14,7 @@ interface ProfileIdentity {
 interface GroupMember extends ProfileIdentity { primary: boolean }
 
 export function ProfileSettingsPage() {
+  const dataSource = useAppDataSource()
   const location = useLocation()
   const { session, loading: sessionLoading, refresh } = usePublicSession()
   const [profile, setProfile] = useState<ProfileIdentity | null>(null)
@@ -40,7 +42,7 @@ export function ProfileSettingsPage() {
       return
     }
     let active = true
-    fetch('/api/profile', { cache: 'no-store', headers: { Accept: 'application/json' } })
+    dataSource.request('/api/profile', { cache: 'no-store', headers: { Accept: 'application/json' } })
       .then(async response => {
         if (!response.ok) throw new Error('Settings could not be loaded.')
         return await response.json() as ProfileIdentity
@@ -55,22 +57,22 @@ export function ProfileSettingsPage() {
       .catch(() => { if (active) setError('Settings could not be loaded. Please reload the page.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [session?.signedIn, sessionLoading])
+  }, [dataSource, session?.signedIn, sessionLoading])
 
   useEffect(() => {
     if (!session?.signedIn) return
-    fetch('/api/profile/github-claim', { cache: 'no-store' })
+    dataSource.request('/api/profile/github-claim', { cache: 'no-store' })
       .then(async response => {
         const value = await response.json() as { verifiedLogin?: string | null }
         if (response.ok) setVerifiedGithub(value.verifiedLogin || null)
       })
       .catch(() => setGithubError('GitHub verification status could not be loaded.'))
-  }, [session?.signedIn])
+  }, [dataSource, session?.signedIn])
 
   async function disconnectGithub() {
     setGithubBusy(true); setGithubError('')
     try {
-      const response = await fetch('/api/profile/github-claim', { method: 'DELETE', headers: { 'X-Open-Practices': '1' } })
+      const response = await dataSource.request('/api/profile/github-claim', { method: 'DELETE', headers: { 'X-Open-Practices': '1' } })
       const value = await response.json() as { error?: string }
       if (!response.ok) throw new Error(value.error || 'GitHub verification could not be disconnected.')
       setVerifiedGithub(null)
@@ -79,7 +81,7 @@ export function ProfileSettingsPage() {
   }
 
   async function refreshGroup() {
-    const response = await fetch('/api/profile/groups', { cache: 'no-store', headers: { Accept: 'application/json' } })
+    const response = await dataSource.request('/api/profile/groups', { cache: 'no-store', headers: { Accept: 'application/json' } })
     const value = await response.json() as { members?: GroupMember[]; error?: string }
     if (!response.ok) throw new Error(value.error || 'Linked profiles could not be loaded.')
     setMembers(Array.isArray(value.members) ? value.members : [])
@@ -88,7 +90,7 @@ export function ProfileSettingsPage() {
   useEffect(() => {
     if (!session?.signedIn) return
     let active = true
-    fetch('/api/profile/groups', { cache: 'no-store', headers: { Accept: 'application/json' } })
+    dataSource.request('/api/profile/groups', { cache: 'no-store', headers: { Accept: 'application/json' } })
       .then(async response => {
         const value = await response.json() as { members?: GroupMember[]; error?: string }
         if (!response.ok) throw new Error(value.error || 'Linked profiles could not be loaded.')
@@ -96,13 +98,13 @@ export function ProfileSettingsPage() {
       })
       .catch(reason => { if (active) setGroupError(reason instanceof Error ? reason.message : 'Linked profiles could not be loaded.') })
     return () => { active = false }
-  }, [session?.signedIn])
+  }, [dataSource, session?.signedIn])
 
   async function groupAction(url: string, init: RequestInit) {
     setGroupBusy(true)
     setGroupError('')
     try {
-      const response = await fetch(url, { ...init, headers: { Accept: 'application/json', 'X-Open-Practices': '1', ...(init.headers || {}) } })
+      const response = await dataSource.request(url, { ...init, headers: { Accept: 'application/json', 'X-Open-Practices': '1', ...(init.headers || {}) } })
       const value = await response.json() as { error?: string; profile?: ProfileIdentity }
       if (!response.ok) throw new Error(value.error || 'Linked profiles could not be updated.')
       if (value.profile) {
@@ -124,7 +126,7 @@ export function ProfileSettingsPage() {
     setError('')
     setSaved(false)
     try {
-      const response = await fetch('/api/profile', {
+      const response = await dataSource.request('/api/profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Open-Practices': '1' },
         body: JSON.stringify({ displayName, pictureUrl, githubHandle }),
@@ -135,6 +137,7 @@ export function ProfileSettingsPage() {
       setDisplayName(value.displayName || '')
       setPictureUrl(value.pictureUrl || '')
       setGithubHandle(value.githubHandle || '')
+      setMembers(current => current.map(member => member.id === value.id ? { ...member, ...value } : member))
       setSaved(true)
       await refresh()
     } catch (reason) {
@@ -159,7 +162,7 @@ export function ProfileSettingsPage() {
       <div className="github-verification">
         <h2>Verified GitHub login</h2>
         <p>{verifiedGithub ? <>Connected as <strong>@{verifiedGithub}</strong>. This verifies your account only; it does not list repositories or imply repository ownership.</> : 'Verify control of your GitHub account to claim its current login.'}</p>
-        {verifiedGithub ? <button type="button" disabled={githubBusy} onClick={() => void disconnectGithub()}>{githubBusy ? 'Disconnecting…' : 'Disconnect GitHub'}</button> : <a className="button-link" href="/auth/github/claim/start">Verify with GitHub</a>}
+        {dataSource.mode === 'preview' ? <button type="button" disabled title="GitHub verification is unavailable in preview">{verifiedGithub ? 'Disconnect GitHub' : 'Verify with GitHub'} · unavailable in preview</button> : verifiedGithub ? <button type="button" disabled={githubBusy} onClick={() => void disconnectGithub()}>{githubBusy ? 'Disconnecting…' : 'Disconnect GitHub'}</button> : <a className="button-link" href="/auth/github/claim/start">Verify with GitHub</a>}
         {githubError && <p role="alert" className="profile-error">{githubError}</p>}
       </div>
       {error && <p role="alert" className="profile-error">{error}</p>}
@@ -171,17 +174,17 @@ export function ProfileSettingsPage() {
       <p>Link another Google account after signing in to that account. Both identities must be verified with Google.</p>
       {members.map(member => <div className="linked-profile" key={member.id}>
         <span>{member.displayName || 'Profile'} {member.primary && <strong>(primary)</strong>}</span>
-        {!member.primary && <button type="button" disabled={groupBusy} onClick={() => void groupAction('/api/profile/groups/primary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ primaryId: member.id }) })}>Make primary</button>}
-        {members.length > 1 && <button type="button" disabled={groupBusy} onClick={() => void groupAction(`/api/profile/groups/${encodeURIComponent(member.id)}`, { method: 'DELETE' })}>Unlink</button>}
+        {!member.primary && <button type="button" disabled={groupBusy || dataSource.mode === 'preview'} onClick={() => void groupAction('/api/profile/groups/primary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ primaryId: member.id }) })}>Make primary</button>}
+        {members.length > 1 && <button type="button" disabled={groupBusy || dataSource.mode === 'preview'} onClick={() => void groupAction(`/api/profile/groups/${encodeURIComponent(member.id)}`, { method: 'DELETE' })}>Unlink</button>}
       </div>)}
-      <a className="button-link" href="/auth/google/link/start">Link another Google account</a>
+      {dataSource.mode === 'preview' ? <button type="button" disabled title="Account linking is unavailable in preview">Link another Google account · unavailable in preview</button> : <a className="button-link" href="/auth/google/link/start">Link another Google account</a>}
       {groupError && <p role="alert" className="profile-error">{groupError}</p>}
     </section>
     <section aria-labelledby="export-title" className="linked-profiles">
       <h2 id="export-title">Export your data</h2>
       <p>Download a JSON file with data from all currently linked profiles. Access token secrets are never included.</p>
-      <a className="button-link" href="/api/profile/export" download="open-practices-export.json">Download data export</a>
+      {dataSource.mode === 'preview' ? <button type="button" disabled title="Data export is unavailable in preview">Download data export · unavailable in preview</button> : <a className="button-link" href="/api/profile/export" download="open-practices-export.json">Download data export</a>}
     </section>
-    <BotTokenSettings key={JSON.stringify([profile?.id, ...members.map(member => member.id)])} />
+    {dataSource.mode === 'preview' ? <section className="bot-token-settings"><h2>Bots and access tokens</h2><p>Bot and token management is unavailable in preview.</p></section> : <BotTokenSettings key={JSON.stringify([profile?.id, ...members.map(member => member.id)])} />}
   </main>
 }

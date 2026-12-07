@@ -11,7 +11,9 @@
     "test": "vitest run",
     "preview": "vite preview",
     "test:browser": "playwright test",
-    "dev:editor": "python3 scripts/dev/start-examples.py --editor"
+    "test:browser:preview": "playwright test --config playwright.preview.config.ts",
+    "dev:editor": "python3 scripts/dev/start-examples.py --editor",
+    "dev:preview": "VITE_PREVIEW_MODE=1 vite --host 127.0.0.1"
   },
   "dependencies": {
     "@fontsource-variable/source-sans-3": "^5.3.1",

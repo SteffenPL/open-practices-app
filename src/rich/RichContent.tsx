@@ -5,6 +5,7 @@ import { safeLink, safeImage } from './nodes'
 import { LinkGallery } from './LinkGallery'
 import { collectLinkGalleryItems, standaloneUrl } from './link-gallery-data'
 import { ARTIFACT_CITATION_TITLE, artifactCitationId, fetchArtifactCitationLabels, isGeneratedArtifactLabel } from './artifactCitationLabels'
+import { useAppDataSource } from '../data/app-data-source'
 
 function ReadMore({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -161,6 +162,7 @@ function renderNode(value: unknown, key: string, artifactLabels: Map<string, str
 }
 
 export function RichDocument({ body }: { body: Record<string, unknown> }) {
+  const dataSource = useAppDataSource()
   const root = body?.root
   const [artifactLabels, setArtifactLabels] = useState<Map<string, string>>(new Map())
   useEffect(() => {
@@ -177,9 +179,9 @@ export function RichDocument({ body }: { body: Record<string, unknown> }) {
     }
     visit(root)
     let active = true
-    fetchArtifactCitationLabels(ids).then(labels => { if (active) setArtifactLabels(labels) }).catch(() => { if (active) setArtifactLabels(new Map()) })
+    fetchArtifactCitationLabels(ids, dataSource.request).then(labels => { if (active) setArtifactLabels(labels) }).catch(() => { if (active) setArtifactLabels(new Map()) })
     return () => { active = false }
-  }, [root])
+  }, [root, dataSource])
   if (!root || typeof root !== 'object' || ((root as Record<string, unknown>).type !== 'root' && !Array.isArray((root as Record<string, unknown>).children))) return <p className="practice-body-fallback">This content is unavailable.</p>
   const gallery = collectLinkGalleryItems(body)
   return <div className="practice-body"><ReadMore>{renderNode(root, 'root', artifactLabels)}</ReadMore>{gallery.length > 0 && <LinkGallery items={gallery} />}</div>
