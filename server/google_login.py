@@ -86,6 +86,9 @@ def google_subject(code, verifier, client_id, client_secret):
 
 
 def session_owner(handler):
+    # A token request must never inherit an accompanying browser session.
+    if handler.headers.get("Authorization") is not None:
+        return None
     return verified(cookie_value(handler, SESSION), SESSION)
 
 

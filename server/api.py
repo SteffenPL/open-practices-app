@@ -51,9 +51,11 @@ def _profile_for(handler, conn):
 
 def _bearer_actor(handler, conn):
     """Return a verified bot actor, or None when the request has no bearer token."""
-    authorization = handler.headers.get("Authorization", "")
-    if not authorization.startswith("Bearer "):
+    authorization = handler.headers.get("Authorization")
+    if authorization is None:
         return None
+    if not authorization.lower().startswith("bearer "):
+        return False
     from server.bots import resolve_token
     actor = resolve_token(conn, authorization[7:].strip())
     return actor if actor else False
