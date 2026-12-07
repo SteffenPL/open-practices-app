@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { PracticeBody, type PracticeItem, type ReplyItem } from './PracticeEditor'
+import { Attribution, PracticeBody, type PracticeItem, type ReplyItem } from './PracticeEditor'
 import './search.css'
 
 interface ListingResult {
@@ -11,6 +11,7 @@ interface ListingResult {
   name: string
   sourceUrl: string
   githubFolder: string
+  author?: { id: string; type?: 'human' | 'bot'; is_bot?: boolean; display_name: string; picture_url?: string | null; profile_url?: string; owner?: { display_name: string; profile_url?: string } }
 }
 interface SearchResults {
   practices: PracticeItem[]
@@ -62,7 +63,7 @@ export function SearchPage() {
       <section className="search-results" aria-labelledby="practice-results-title">
         <h2 id="practice-results-title">Practices</h2>
         {results.practices.length ? results.practices.map(item => <article className="search-result" key={item.id}>
-          <header><strong>{item.author.display_name}</strong><time dateTime={item.published_at}>{new Date(item.published_at).toLocaleDateString()}</time></header>
+          <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} />
           {item.deleted ? <p>Practice deleted</p> : <PracticeBody body={item.body} />}
           <Link to={`/practices/${item.id}`}>Open Practice</Link>
         </article>) : <p className="search-empty">No matching Practices.</p>}
@@ -70,7 +71,7 @@ export function SearchPage() {
       <section className="search-results" aria-labelledby="reply-results-title">
         <h2 id="reply-results-title">Replies</h2>
         {results.replies.length ? results.replies.map(reply => <article className="search-result" key={reply.id}>
-          <header><strong>{reply.author.display_name}</strong><time dateTime={reply.published_at}>{new Date(reply.published_at).toLocaleDateString()}</time></header>
+          <Attribution author={reply.author} editor={reply.editor} publishedAt={reply.published_at} />
           {reply.deleted ? <p>Reply deleted</p> : <PracticeBody body={reply.body} />}
           <Link to={`/practices/${reply.practice_id}?reply=${encodeURIComponent(reply.id)}`}>Open this reply</Link>
         </article>) : <p className="search-empty">No matching replies.</p>}
@@ -78,7 +79,7 @@ export function SearchPage() {
       <section className="search-results" aria-labelledby="listing-results-title">
         <h2 id="listing-results-title">Skills and Bundles</h2>
         {results.listings.length ? results.listings.map(listing => <article className="search-result listing-search-result" key={listing.id}>
-          <div><strong>{listing.name}</strong><span>{listing.category === 'skill' ? 'Skill' : 'Bundle'} · listed by {listing.profileName}</span></div>
+          <div><strong>{listing.name}</strong><span>{listing.category === 'skill' ? 'Skill' : 'Bundle'} · listed by {listing.author?.display_name || listing.profileName}{listing.author?.is_bot ? ` (bot owned by ${listing.author.owner?.display_name || listing.profileName})` : ''}</span></div>
           <a href={listing.sourceUrl} target="_blank" rel="noreferrer">Open {listing.githubFolder || 'repository'} on GitHub ↗</a>
           <Link to={`/profile/${encodeURIComponent(listing.profileId)}`}>View contributor profile</Link>
         </article>) : <p className="search-empty">No matching Skills or Bundles.</p>}
