@@ -119,6 +119,74 @@ class MinimalServerTests(unittest.TestCase):
         self.assertEqual(permalink_status, 200)
         self.assertIn(b'Review a patch', permalink_body)
 
+    def test_artifact_collections_resolve_verified_aliases_and_merged_slug_collisions(self):
+        from server.db import get_db
+        first = '66666666-6666-4666-8666-666666666666'
+        second = '77777777-7777-4777-8777-777777777777'
+        conn = get_db()
+        try:
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'artifact-alias-one', 'Ada')", (first,))
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'artifact-alias-two', 'Grace')", (second,))
+            conn.execute("INSERT INTO github_account_claims(profile_id, github_user_id, github_login) VALUES (?, '51', 'ada')", (first,))
+            conn.execute("INSERT INTO github_account_claims(profile_id, github_user_id, github_login) VALUES (?, '52', 'grace')", (second,))
+            for artifact_id, owner, title, created in (
+                ('88888888-8888-4888-8888-888888888888', first, 'Review a patch', '2026-12-01T00:00:00Z'),
+                ('99999999-9999-4999-8999-999999999999', second, 'Review a patch', '2026-12-02T00:00:00Z'),
+            ):
+                conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug, created_at) VALUES (?, ?, 'skill', ?, 'review-a-patch', ?)", (artifact_id, owner, title, created))
+            conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug) VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ?, 'bundle', 'Review a patch', 'review-a-patch')", (second,))
+            from server.groups import link_profiles
+            link_profiles(conn, first, second)
+            conn.commit()
+        finally:
+            conn.close()
+
+        for alias in ('ada', 'grace', first):
+            status, _, body = self.get(f'/u/{alias}/skills')
+            self.assertEqual(status, 200)
+            self.assertIn(b'Review a patch', body)
+        status, _, body = self.get(f'/u/grace/skills/review-a-patch-2')
+        self.assertEqual(status, 200)
+        self.assertIn(b'/artifacts/99999999-9999-4999-8999-999999999999', body)
+        permalink_status, _, permalink_body = self.get('/artifacts/99999999-9999-4999-8999-999999999999')
+        self.assertEqual(permalink_status, 200)
+        self.assertIn(b'/u/ada/skills/review-a-patch-2', permalink_body)
+        bundle_status, _, bundle_body = self.get('/u/grace/bundles/review-a-patch')
+        self.assertEqual(bundle_status, 200)
+        self.assertIn(b'/artifacts/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', bundle_body)
+
+        from server.groups import choose_primary
+        conn = get_db()
+        try:
+            choose_primary(conn, first, second)
+            conn.commit()
+        finally:
+            conn.close()
+        primary_status, _, primary_body = self.get('/u/ada/skills')
+        self.assertEqual(primary_status, 200)
+        self.assertIn(b'/u/grace/skills/review-a-patch-2', primary_body)
+
+        conn = get_db()
+        try:
+            conn.execute("DELETE FROM github_account_claims WHERE profile_id=?", (second,))
+            conn.commit()
+        finally:
+            conn.close()
+        uuid_status, _, uuid_body = self.get(f'/u/{second}/skills')
+        self.assertEqual(uuid_status, 200)
+        self.assertIn(b'Review a patch', uuid_body)
+        from server.groups import unlink_profile
+        conn = get_db()
+        try:
+            unlink_profile(conn, second, first)
+            conn.commit()
+        finally:
+            conn.close()
+        unlinked_status, _, unlinked_body = self.get(f'/u/{second}/skills')
+        self.assertEqual(unlinked_status, 200)
+        self.assertIn(b'/artifacts/99999999-9999-4999-8999-999999999999', unlinked_body)
+        self.assertNotIn(b'/artifacts/88888888-8888-4888-8888-888888888888', unlinked_body)
+
     def test_session_status_signout_and_retired_writes(self):
         from server import google_login
         with patch.dict(os.environ, GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret"):
