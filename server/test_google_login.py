@@ -89,6 +89,9 @@ class GoogleLoginTests(unittest.TestCase):
         self.assertEqual(params["prompt"], ["select_account"])
         flow_cookie = next(value.split(";", 1)[0] for name, value in start.response_headers if name == "Set-Cookie")
         callback = Request("/auth/google/callback?code=simulated&state=" + params["state"][0], flow_cookie)
+        self.assertTrue(login.handle_google(callback, "/auth/google/callback"))
+        self.assertEqual(callback.status, 403)
+        callback = Request(callback.path, flow_cookie + "; " + login_cookie("source-subject"))
         with patch.object(login, "google_subject", return_value="target-subject"), patch("server.db.get_db", return_value=SharedConnection()):
             self.assertTrue(login.handle_google(callback, "/auth/google/callback"))
         self.assertEqual(callback.status, 303)

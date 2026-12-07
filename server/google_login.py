@@ -100,7 +100,7 @@ def sign_out(handler):
     if origin != "https://" + urlsplit(CALLBACK).netloc and not same_site_form:
         reply(handler, 403, "Open the site to sign out.")
         return
-    reply(handler, 303, location="/", cookies=[cookie(SESSION, "", 0), cookie(FLOW, "", 0)])
+    reply(handler, 303, location="/", cookies=[cookie(SESSION, "", 0), cookie(FLOW, "", 0), cookie(LINK_FLOW, "", 0)])
 
 
 def _same_site_navigation(handler) -> bool:
@@ -193,6 +193,9 @@ def handle_google(handler, path):
             verifier = flow
         if not verifier or len(query.get("code", [])) != 1:
             reply(handler, 400, "Sign-in expired or cancelled.", cookies=[clear, clear_link])
+            return True
+        if source_subject and session_owner(handler) != source_subject:
+            reply(handler, 403, "Sign in again to link these accounts.", cookies=[clear_link])
             return True
         try:
             owner = google_subject(query["code"][0], verifier, client_id, secret)
