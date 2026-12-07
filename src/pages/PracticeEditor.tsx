@@ -16,6 +16,7 @@ import { usePublicSession } from '../auth/usePublicSession'
 import { RichDocument } from '../rich/RichContent'
 import { PracticeEditorToolbar } from './PracticeEditorToolbar'
 import { EditorLinksPlugin } from '../rich/EditorLinksPlugin'
+import { ArtifactCitationPlugin } from '../rich/ArtifactCitationPlugin'
 import { richNodes, richTheme } from '../rich/nodes'
 
 const config = { namespace: 'OpenPractices', theme: richTheme, nodes: [...richNodes, CodeNode, HorizontalRuleNode, ListNode, ListItemNode, QuoteNode], onError(error: Error) { console.error('Could not render Practice content', error) } }
@@ -83,6 +84,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
           <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label={artifactCategory === 'bundle' ? 'Bundle creation prompt' : artifactCategory ? 'Instructions for the agent' : 'Practice text'} />} placeholder={<div className="practice-editor-placeholder">{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? 'Write the instructions for this skill…' : 'A sentence is enough to get started…'}</div>} ErrorBoundary={({ children }) => <>{children}</>} />
           </PracticeEditorToolbar>
           <EditorLinksPlugin />
+          <ArtifactCitationPlugin />
           <HistoryPlugin />
           <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} />
         </div>

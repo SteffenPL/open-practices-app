@@ -194,3 +194,7 @@
   .is-carousel .link-gallery-cards { grid-template-columns: 1fr; }
   .is-carousel .link-gallery-card:nth-child(n+2) { display: none; }
 }
+.practice-artifact-picker { position: absolute; z-index: 20; display: grid; min-width: min(26rem, calc(100vw - 2rem)); max-height: 14rem; overflow: auto; border: 1px solid var(--app-rule); border-radius: 4px; background: var(--app-surface); box-shadow: 0 6px 20px rgb(0 0 0 / .16); }
+.practice-artifact-picker button { display: grid; gap: .15rem; border: 0; border-bottom: 1px solid var(--app-rule); padding: .55rem .7rem; background: transparent; color: var(--app-ink); text-align: left; cursor: pointer; }
+.practice-artifact-picker button[aria-selected="true"], .practice-artifact-picker button:hover { background: var(--app-soft, #f3f3f3); }
+.practice-artifact-picker span { color: var(--app-muted); font-size: .82rem; overflow-wrap: anywhere; }

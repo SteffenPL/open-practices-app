@@ -202,6 +202,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 return True
             handler.send_json(200, results)
             return True
+        from server.artifact_citations import handle_route as handle_artifact_citation_route
+        if handle_artifact_citation_route(handler, conn, path, query):
+            return True
         if path == "/api/practices":
             if handler.command in ("GET", "HEAD"):
                 try:
@@ -266,6 +269,11 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     handler.send_json(404, {"error": "Practice not found."})
                     return True
                 from server.content import read_content
+                from server.artifact_citations import citations_for_body
+                artifact_citations = citations_for_body(conn, item["body"]) if not item["deleted"] and item["body"] else []
+                from server.artifact_citations import refresh_generated_citation_labels
+                if not item["deleted"] and item["body"]:
+                    refresh_generated_citation_labels(item["body"], artifact_citations)
                 content = read_content(item["body"]) if not item["deleted"] and item["body"] else {"text": "", "source_urls": [], "image_references": []}
                 base = f"/api/practices/{practice_id}"
                 parent_id = item["parent_practice_id"]
@@ -281,6 +289,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     "permalink": _absolute_public_url(handler, item["permalink"]),
                     "source_urls": content["source_urls"],
                     "image_references": content["image_references"],
+                    "artifact_citations": artifact_citations,
                     "parent_permalink": _absolute_public_url(handler, item["parent_permalink"]) if item["parent_permalink"] else None,
                     "links": {
                         "self": _absolute_public_url(handler, base + "/context"),

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { safeLink, safeImage } from './nodes'
 import { LinkGallery } from './LinkGallery'
 import { collectLinkGalleryItems, standaloneUrl } from './link-gallery-data'
+import { ARTIFACT_CITATION_TITLE, artifactCitationId, fetchArtifactCitationLabels, isGeneratedArtifactLabel } from './artifactCitationLabels'
 
 function ReadMore({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -89,6 +90,7 @@ function ReadMore({ children }: { children: ReactNode }) {
 }
 
 function safeHref(value: string): string | null {
+  if (/^\/artifacts\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/.test(value)) return value
   if (/^\/#\/profile\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/.test(value)) return value
   return safeLink(value)
 }
@@ -108,10 +110,10 @@ function linkLabel(node: Record<string, unknown>, href: string, key: string, fal
   })
 }
 
-function renderNode(value: unknown, key: string): ReactNode {
+function renderNode(value: unknown, key: string, artifactLabels: Map<string, string> = new Map()): ReactNode {
   if (!value || typeof value !== 'object') return null
   const node = value as Record<string, unknown>
-  const children = Array.isArray(node.children) ? node.children.map((child, index) => renderNode(child, `${key}-${index}`)) : []
+  const children = Array.isArray(node.children) ? node.children.map((child, index) => renderNode(child, `${key}-${index}`, artifactLabels)) : []
   switch (node.type) {
     case 'root': return <div className="practice-body-content" key={key}>{children}</div>
     case 'paragraph': {
@@ -138,7 +140,10 @@ function renderNode(value: unknown, key: string): ReactNode {
     case 'autolink': {
       const href = typeof node.url === 'string' ? safeHref(node.url) : null
       const internal = href?.startsWith('/#/')
-      return href ? <a key={key} href={href} target={internal ? undefined : '_blank'} rel={internal ? undefined : 'noopener noreferrer'}>{linkLabel(node, href, key, children)}</a> : <span key={key}>{children}</span>
+      const citationId = artifactCitationId(href)
+      const authoredLabel = typeof node.children === 'object' && Array.isArray(node.children) ? node.children.map(child => child?.type === 'text' && typeof child.text === 'string' ? child.text : '').join('') : ''
+      const currentLabel = citationId && node.title === ARTIFACT_CITATION_TITLE && isGeneratedArtifactLabel(authoredLabel) ? artifactLabels.get(citationId) : undefined
+      return href ? <a key={key} href={href} target={internal ? undefined : '_blank'} rel={internal ? undefined : 'noopener noreferrer'}>{currentLabel || linkLabel(node, href, key, children)}</a> : <span key={key}>{children}</span>
     }
     case 'url-preview': {
       const href = typeof node.url === 'string' ? safeLink(node.url) : null
@@ -157,9 +162,27 @@ function renderNode(value: unknown, key: string): ReactNode {
 
 export function RichDocument({ body }: { body: Record<string, unknown> }) {
   const root = body?.root
+  const [artifactLabels, setArtifactLabels] = useState<Map<string, string>>(new Map())
+  useEffect(() => {
+    const ids: string[] = []
+    const visit = (value: unknown) => {
+      if (!value || typeof value !== 'object') return
+      const node = value as Record<string, unknown>
+      if (node.type === 'link' || node.type === 'autolink') {
+        const id = artifactCitationId(node.url)
+        const label = Array.isArray(node.children) ? node.children.map(child => child && typeof child === 'object' && (child as Record<string, unknown>).type === 'text' ? String((child as Record<string, unknown>).text ?? '') : '').join('') : ''
+        if (id && node.title === ARTIFACT_CITATION_TITLE && isGeneratedArtifactLabel(label)) ids.push(id)
+      }
+      if (Array.isArray(node.children)) node.children.forEach(visit)
+    }
+    visit(root)
+    let active = true
+    fetchArtifactCitationLabels(ids).then(labels => { if (active) setArtifactLabels(labels) }).catch(() => { if (active) setArtifactLabels(new Map()) })
+    return () => { active = false }
+  }, [root])
   if (!root || typeof root !== 'object' || ((root as Record<string, unknown>).type !== 'root' && !Array.isArray((root as Record<string, unknown>).children))) return <p className="practice-body-fallback">This content is unavailable.</p>
   const gallery = collectLinkGalleryItems(body)
-  return <div className="practice-body"><ReadMore>{renderNode(root, 'root')}</ReadMore>{gallery.length > 0 && <LinkGallery items={gallery} />}</div>
+  return <div className="practice-body"><ReadMore>{renderNode(root, 'root', artifactLabels)}</ReadMore>{gallery.length > 0 && <LinkGallery items={gallery} />}</div>
 }
 
 function isSafeImageSource(value: unknown): value is string { return typeof value === 'string' && safeImage(value) }
