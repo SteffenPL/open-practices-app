@@ -1,8 +1,11 @@
 import './timeline.css'
 import { useEffect, useState } from 'react'
 import { PracticeCard, PracticeEditor, type PracticeItem } from './PracticeEditor'
+import { useSearchParams } from 'react-router-dom'
 
 export function TimelineFeed() {
+  const [searchParams] = useSearchParams()
+  const sourceUrl = searchParams.get('source') || undefined
   const [items, setItems] = useState<PracticeItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -24,7 +27,7 @@ export function TimelineFeed() {
   return <main className="timeline-page">
     <div className="timeline-shell">
       <header className="feed-heading"><h1>Feed</h1></header>
-      <PracticeEditor onPublished={addPublished} />
+      <PracticeEditor key={sourceUrl || 'blank'} onPublished={addPublished} sourceUrl={sourceUrl} />
       <section className="timeline-feed" aria-label="Practices">
         {loading && <p className="timeline-empty" role="status">Loading practices…</p>}
         {error && <p className="timeline-error" role="alert">{error}</p>}

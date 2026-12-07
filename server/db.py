@@ -44,5 +44,22 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         );
         CREATE INDEX IF NOT EXISTS practices_feed_order
             ON practices(published_at DESC, id DESC);
+        CREATE TABLE IF NOT EXISTS github_listings (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            category TEXT NOT NULL CHECK (category IN ('skill', 'bundle')),
+            name TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            github_owner TEXT NOT NULL,
+            github_repo TEXT NOT NULL,
+            github_folder TEXT NOT NULL DEFAULT '',
+            github_ref TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS github_listings_profile_category
+            ON github_listings(profile_id, category, created_at DESC);
         """
     )
+    listing_columns = {row[1] for row in conn.execute("PRAGMA table_info(github_listings)")}
+    if "github_ref" not in listing_columns:
+        conn.execute("ALTER TABLE github_listings ADD COLUMN github_ref TEXT NOT NULL DEFAULT ''")
