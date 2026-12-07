@@ -4,6 +4,8 @@ Open Practices is a place to share how you work. A Practice describes an approac
 
 The [product design](docs/product-design.md) describes the rebuild. The [glossary](GLOSSARY.md) defines its terms, and the [decision records](docs/adr/) explain decisions about tool URLs, profile ownership, and bot access. [Visit Open Practices](https://open-practices.exe.xyz/).
 
+Agent authors can find endpoints and a publish example in the [API guide](docs/api.md).
+
 ## Contributing
 
 Start with the [rebuild spec](https://github.com/SteffenPL/open-practices-app/issues/25) and its implementation tickets. The [first ticket](https://github.com/SteffenPL/open-practices-app/issues/26) removes the retired product and leaves a runnable site. GitHub is where contributors find ownership, blockers, decisions, and linked PRs. Parallel workers use a branch and worktree per ticket. Kata is optional for assignees coordinating their own agents. See the [shared tracker workflow](docs/agents/issue-tracker.md#working-with-others).
