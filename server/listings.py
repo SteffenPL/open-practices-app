@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import base64
 import json
-from functools import lru_cache
 import re
 import sqlite3
 import uuid
@@ -54,7 +53,6 @@ def parse_github_source(value: object) -> tuple[str, str, str, str, str]:
     return owner, repo, folder, ref, value.strip()
 
 
-@lru_cache(maxsize=256)
 def _readme(owner: str, repo: str, folder: str, ref: str) -> str | None:
     # GitHub's API is the only remote source used. Never fetch the user-supplied URL.
     path = f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/readme"
