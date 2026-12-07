@@ -185,6 +185,8 @@ class MinimalServerTests(unittest.TestCase):
         self.assertIn(b'has been removed', removed)
         _, _, reused = self.get(f'/u/{owner}/skills/review-a-patch')
         self.assertIn(b'/artifacts/' + replacement.encode(), reused)
+        _, _, replacement_page = self.get(f'/artifacts/{replacement}')
+        self.assertNotIn(f'/#/practices/{owner_bot_new}'.encode(), replacement_page)
         _, _, context = self.get(f'/api/practices/{owner_bot_new}/context')
         self.assertIn(b'"id":"' + artifact.encode() + b'"', context)
         self.assertIn(b'"removed":true', context)
