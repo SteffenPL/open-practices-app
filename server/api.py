@@ -49,6 +49,21 @@ def _profile_for(handler, conn):
     return profile
 
 
+def _bearer_actor(handler, conn):
+    """Return a verified bot actor, or None when the request has no bearer token."""
+    authorization = handler.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return None
+    from server.bots import resolve_token
+    actor = resolve_token(conn, authorization[7:].strip())
+    return actor if actor else False
+
+
+def _profile_for_actor(actor, conn):
+    from server.profiles import get_profile
+    return get_profile(conn, actor["profile_id"])
+
+
 def _profile_dto(profile):
     return {
         "id": profile["id"],
@@ -65,6 +80,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
     query = parse_qs(query_string)
     conn = get_db()
     try:
+        from server.bots import handle_routes as handle_bot_routes
+        if handle_bot_routes(handler, conn, path, query):
+            return True
         if path == "/api/practices":
             if handler.command in ("GET", "HEAD"):
                 try:
@@ -75,10 +93,17 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 handler.send_json(200, {"items": items, "has_more": more})
                 return True
             if handler.command == "POST":
-                if not _same_origin(handler):
+                actor = _bearer_actor(handler, conn)
+                if actor is False:
+                    handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
+                    return True
+                if actor and actor["tier"] == "read-only":
+                    handler.send_json(403, {"error": "This access token is read-only."})
+                    return True
+                if not actor and not _same_origin(handler):
                     handler.send_json(403, {"error": "Requests must come from this site."})
                     return True
-                profile = _profile_for(handler, conn)
+                profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn)
                 if profile is None:
                     handler.send_json(401, {"error": "Sign in to publish a Practice."})
                     return True
@@ -107,7 +132,11 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
 
         if path == "/api/profile":
             if handler.command in ("GET", "HEAD"):
-                profile = _profile_for(handler, conn)
+                actor = _bearer_actor(handler, conn)
+                profile = _profile_for_actor(actor, conn) if actor and actor is not False else _profile_for(handler, conn)
+                if actor is False:
+                    handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
+                    return True
                 if profile is None:
                     handler.send_json(401, {"error": "Sign in to view your profile."})
                 else:
