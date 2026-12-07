@@ -51,6 +51,21 @@ test('Skill and Bundle composers keep only the fields needed to publish', async 
   await expect(page.getByText('Link GitHub (optional)')).toBeVisible()
 })
 
+test('author can create and edit a Bundle', async ({ page }) => {
+  await installAuthoringMocks(page)
+  await page.goto('/#/profile/writer')
+  await page.getByRole('tab', { name: 'Bundles' }).click()
+  await page.getByRole('button', { name: 'New Bundle' }).click()
+  await page.getByLabel('Title').fill('Prepare a release')
+  await page.getByRole('textbox', { name: 'Bundle creation prompt' }).fill('Check the changelog and publish notes.')
+  await page.getByRole('button', { name: 'Publish artifact' }).click()
+  await expect(page.getByText('Prepare a release')).toBeVisible()
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('Title').fill('Prepare a careful release')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Prepare a careful release')).toBeVisible()
+})
+
 test('authoring keeps a GitHub source draft after temporary verification failure', async ({ page }) => {
   await installAuthoringMocks(page, true)
   await page.goto('/#/profile/writer')

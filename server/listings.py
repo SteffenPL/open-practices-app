@@ -213,21 +213,38 @@ def list_profile_listings(conn: sqlite3.Connection, profile_id: str, category: s
         item["profileId"] = primary_id(conn, profile_id)
         result.append(item)
     artifact_rows = conn.execute(
-        "SELECT a.*,p.display_name AS owner_name,p.picture_url AS owner_picture,b.name AS bot_name,b.picture_url AS bot_picture "
+        "SELECT a.*,p.display_name AS owner_name,p.picture_url AS owner_picture,b.name AS bot_name,b.picture_url AS bot_picture, "
+        "ep.display_name AS editor_name,ep.picture_url AS editor_picture,eb.name AS editor_bot_name,eb.picture_url AS editor_bot_picture "
         "FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id "
+        "LEFT JOIN profiles ep ON ep.id=COALESCE(a.editor_profile_id,a.profile_id) LEFT JOIN bots eb ON eb.id=a.editor_bot_id "
         "WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.deleted_at IS NULL "
         "AND a.source_url IS NOT NULL " + ("AND a.category=? " if category in ("skill", "bundle") else "") + "ORDER BY a.created_at DESC,a.id",
         (*members, category) if category in ("skill", "bundle") else members,
     ).fetchall()
     for row in artifact_rows:
+        author = {"type":"bot","is_bot":True,"id":row["profile_id"],"profile_url":f"/#/profile/{row['profile_id']}",
+                  "bot_id":row["actor_bot_id"],"display_name":row["bot_name"] or "Bot","picture_url":row["bot_picture"],
+                  "owner":{"id":row["profile_id"],"display_name":row["owner_name"] or "Open Practices contributor","profile_url":f"/#/profile/{row['profile_id']}"}}
+        if row["actor_type"] != "bot":
+            author = {"type":"human","is_bot":False,"id":row["profile_id"],"display_name":row["owner_name"] or "Open Practices contributor","picture_url":row["owner_picture"],"profile_url":f"/#/profile/{row['profile_id']}"}
         item = {"id":row["id"],"profileId":primary_id(conn,profile_id),"category":row["category"],"name":row["title"],"title":row["title"],
                 "sourceUrl":row["source_url"],"githubOwner":row["github_owner"],"githubRepo":row["github_repo"],
                 "githubFolder":row["github_folder"],"slug":row["slug"],"description":row["description"],
                 "permalink":"/artifacts/"+row["id"],"instructions":row["instructions"],"readme":None,"createdAt":row["created_at"],
-                "author":{"type":"bot","is_bot":True,"id":row["profile_id"],"profile_url":f"/#/profile/{row['profile_id']}",
-                          "bot_id":row["actor_bot_id"],"display_name":row["bot_name"] or "Bot","picture_url":row["bot_picture"]}
-                        if row["actor_type"]=="bot" else
-                        {"type":"human","is_bot":False,"id":row["profile_id"],"display_name":row["owner_name"] or "Open Practices contributor","picture_url":row["owner_picture"],"profile_url":f"/#/profile/{row['profile_id']}"}}
+                "author":author}
+        same_editor = (row["editor_actor_type"] == row["actor_type"] and
+                       (row["editor_bot_id"] == row["actor_bot_id"] if row["editor_actor_type"] == "bot" else
+                        (row["editor_profile_id"] or row["profile_id"]) == row["profile_id"]))
+        if row["editor_actor_type"] and not same_editor:
+            if row["editor_actor_type"] == "bot":
+                item["editor"] = {"type":"bot","is_bot":True,"id":row["editor_profile_id"] or row["profile_id"],
+                    "profile_url":f"/#/profile/{row['editor_profile_id'] or row['profile_id']}","bot_id":row["editor_bot_id"],
+                    "display_name":row["editor_bot_name"] or "Bot","picture_url":row["editor_bot_picture"],
+                    "owner":{"id":row["editor_profile_id"] or row["profile_id"],"display_name":row["editor_name"] or row["owner_name"] or "Open Practices contributor","profile_url":f"/#/profile/{row['editor_profile_id'] or row['profile_id']}"}}
+            else:
+                item["editor"] = {"type":"human","is_bot":False,"id":row["editor_profile_id"] or row["profile_id"],
+                    "display_name":row["editor_name"] or "Open Practices contributor","picture_url":row["editor_picture"],
+                    "profile_url":f"/#/profile/{row['editor_profile_id'] or row['profile_id']}"}
         result.append(item)
     return result
 

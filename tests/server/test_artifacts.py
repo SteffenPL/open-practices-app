@@ -324,7 +324,7 @@ class ArtifactHtmlTests(unittest.TestCase):
         ]}}
         rendered = _rich_html(json.dumps(doc))
         self.assertIn("before<br>after", rendered)
-        self.assertIn("after\tindented", rendered)
+        self.assertIn('<span class="artifact-tab">\t</span>', rendered)
         self.assertIn(f'href="/artifacts/{artifact}"', rendered)
         self.assertIn("<hr>", rendered)
 
@@ -377,15 +377,80 @@ class ArtifactHtmlTests(unittest.TestCase):
         self.assertIn("---", rendered)
         self.assertIn("4. fourth", rendered)
 
+    def test_skill_markdown_handles_lexical_paragraph_wrappers_and_nested_ordered_indentation(self):
+        from server.artifact_markdown import instructions_markdown
+        document = {"root": {"type": "root", "version": 1, "children": [
+            {"type": "list", "listType": "number", "start": 10, "children": [
+                {"type": "listitem", "value": 10, "children": [
+                    {"type": "paragraph", "children": [{"type": "text", "text": "outer"}]},
+                    {"type": "list", "listType": "number", "start": 4, "children": [
+                        {"type": "listitem", "value": 4, "children": [
+                            {"type": "paragraph", "children": [{"type": "text", "text": "inner"}]},
+                            {"type": "list", "listType": "bullet", "children": [
+                                {"type": "listitem", "children": [{"type": "paragraph", "children": [{"type": "text", "text": "deep"}]}]},
+                            ]},
+                        ]},
+                    ]},
+                ]},
+            ]},
+        ]}}
+        rendered = instructions_markdown(json.dumps(document))
+        self.assertEqual(rendered, "10. outer\n    4. inner\n       - deep")
+        self.assertNotIn("10. \n", rendered)
+
+    def test_skill_markdown_attaches_lexical_sibling_nested_list_wrappers(self):
+        from server.artifact_markdown import instructions_markdown
+
+        def paragraph(text):
+            return {"type": "paragraph", "children": [{"type": "text", "text": text}]}
+
+        def inner_wrapper():
+            return {"type": "listitem", "value": 0, "children": [
+                {"type": "paragraph", "children": []},
+                {"type": "list", "listType": "bullet", "children": [
+                    {"type": "listitem", "value": 1, "children": [paragraph("inner")]},
+                ]},
+            ]}
+
+        bullet = {"root": {"type": "root", "version": 1, "children": [
+            {"type": "list", "listType": "bullet", "children": [
+                {"type": "listitem", "value": 1, "children": [paragraph("outer")]},
+                inner_wrapper(),
+                {"type": "listitem", "value": 2, "children": [paragraph("next")]},
+            ]},
+        ]}}
+        self.assertEqual(instructions_markdown(json.dumps(bullet)), "- outer\n  - inner\n- next")
+
+        ordered = {"root": {"type": "root", "version": 1, "children": [
+            {"type": "list", "listType": "number", "start": 10, "children": [
+                {"type": "listitem", "value": 10, "children": [paragraph("outer")]},
+                inner_wrapper(),
+                {"type": "listitem", "value": 11, "children": [paragraph("next")]},
+            ]},
+        ]}}
+        self.assertEqual(instructions_markdown(json.dumps(ordered)), "10. outer\n    - inner\n11. next")
+
+    def test_skill_markdown_preserves_paragraph_boundaries_inside_list_items(self):
+        from server.artifact_markdown import instructions_markdown
+        document = {"root": {"type": "root", "version": 1, "children": [
+            {"type": "list", "listType": "bullet", "children": [
+                {"type": "listitem", "value": 1, "children": [
+                    {"type": "paragraph", "children": [{"type": "text", "text": "first"}]},
+                    {"type": "paragraph", "children": [{"type": "text", "text": "second"}]},
+                ]},
+            ]},
+        ]}}
+        self.assertEqual(instructions_markdown(json.dumps(document)), "- first\n\n  second")
+
 class PublicArtifactRouteTests(unittest.TestCase):
     def test_public_detail_and_collection_attribute_current_bot_actors(self):
         import io
         from server.public_artifacts import handle_route
         conn=sqlite3.connect(":memory:"); conn.row_factory=sqlite3.Row; initialize_schema(conn)
         profile="11111111-1111-4111-8111-111111111111"; artifact="33333333-3333-4333-8333-333333333333"
-        conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES(?,?,?)",(profile,"public","Owner"))
-        conn.execute("INSERT INTO bots(id,owner_profile_id,name,created_at) VALUES('creator-bot',?,'Creator Bot','now')",(profile,))
-        conn.execute("INSERT INTO bots(id,owner_profile_id,name,created_at) VALUES('editor-bot',?,'Editor Bot','now')",(profile,))
+        conn.execute("INSERT INTO profiles(id,google_subject,display_name,picture_url) VALUES(?,?,?,?)",(profile,"public","Owner","https://example.test/owner.png"))
+        conn.execute("INSERT INTO bots(id,owner_profile_id,name,picture_url,created_at) VALUES('creator-bot',?,'Creator Bot','https://example.test/creator.png','now')",(profile,))
+        conn.execute("INSERT INTO bots(id,owner_profile_id,name,picture_url,created_at) VALUES('editor-bot',?,'Editor Bot','https://example.test/editor.png','now')",(profile,))
         conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo,actor_type,actor_bot_id,editor_actor_type,editor_bot_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                      (artifact,profile,"skill","Bot skill","bot-skill","https://github.com/owner/repo","owner","repo","bot","creator-bot","bot","editor-bot")); conn.commit()
         class Response:
@@ -395,10 +460,15 @@ class PublicArtifactRouteTests(unittest.TestCase):
             def send_header(self,key,value): self.out[key]=value
             def end_headers(self): pass
         detail=Response(); handle_route(detail,conn,f"/artifacts/{artifact}")
-        self.assertIn(b"By Creator Bot",detail.wfile.getvalue())
-        self.assertIn(b"Edited by Editor Bot",detail.wfile.getvalue())
+        self.assertIn(b">Creator Bot</a>",detail.wfile.getvalue())
+        self.assertIn(b">Editor Bot</a>",detail.wfile.getvalue())
+        self.assertIn(b"https://example.test/creator.png",detail.wfile.getvalue())
+        self.assertIn(b"Bot \xc2\xb7 owned by",detail.wfile.getvalue())
+        self.assertIn(b"https://example.test/editor.png",detail.wfile.getvalue())
         collection=Response(); handle_route(collection,conn,f"/u/{profile}/skills")
-        self.assertIn(b"By Creator Bot",collection.wfile.getvalue())
+        self.assertIn(b">Creator Bot</a>",collection.wfile.getvalue())
+        self.assertIn(b"https://example.test/creator.png",collection.wfile.getvalue())
+        self.assertIn(b"Bot \xc2\xb7 owned by",collection.wfile.getvalue())
         self.assertNotIn(b"By Owner",collection.wfile.getvalue())
         conn.close()
 
@@ -410,6 +480,13 @@ class PublicArtifactRouteTests(unittest.TestCase):
         self.assertIn("<pre><code>echo hello</code></pre>", rendered)
         unsafe = _markdown_html("[bad](javascript:alert(1))")
         self.assertNotIn('<a ', unsafe)
+
+    def test_public_rich_html_preserves_tabs_in_paragraphs(self):
+        from server.public_artifacts import _rich_html
+        document = {"root": {"type": "root", "children": [{"type": "paragraph", "children": [
+            {"type": "text", "text": "left"}, {"type": "tab"}, {"type": "text", "text": "right"},
+        ]}]}}
+        self.assertIn('<span class="artifact-tab">\t</span>', _rich_html(json.dumps(document)))
 
     def test_accept_quality_controls_markdown_negotiation(self):
         from server.public_artifacts import _prefers_markdown

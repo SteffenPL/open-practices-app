@@ -17,11 +17,18 @@ import { RichDocument } from '../rich/RichContent'
 import { PracticeEditorToolbar } from './PracticeEditorToolbar'
 import { EditorLinksPlugin } from '../rich/EditorLinksPlugin'
 import { ArtifactCitationPlugin } from '../rich/ArtifactCitationPlugin'
-import { artifactCitationId, ARTIFACT_CITATION_TITLE, isGeneratedArtifactLabel, preserveAuthoredCitationLabels } from '../rich/artifactCitationLabels'
+import { artifactCitationId, ARTIFACT_CITATION_TITLE, PENDING_ARTIFACT_CITATION_TITLE, isGeneratedArtifactLabel, preserveAuthoredCitationLabels } from '../rich/artifactCitationLabels'
 import { $isLinkNode } from '@lexical/link'
 import { richNodes, richTheme } from '../rich/nodes'
 
 const config = { namespace: 'OpenPractices', theme: richTheme, nodes: [...richNodes, CodeNode, HorizontalRuleNode, ListNode, ListItemNode, QuoteNode], onError(error: Error) { console.error('Could not render Practice content', error) } }
+
+function hasPendingArtifactCitation(state: EditorState | null): boolean {
+  return Boolean(state?.read(() => $getRoot().getAllTextNodes().some(text => {
+    const parent = text.getParent()
+    return $isLinkNode(parent) && Boolean(parent.getTitle()?.startsWith(PENDING_ARTIFACT_CITATION_TITLE))
+  })))
+}
 
 function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange: (state: EditorState) => void; onEditor: (editor: LexicalEditor) => void; onInitialCitations: (labels: Map<string, {id:string;label:string;fragments:Array<{text:string;format:number}>}>) => void }) {
   const [editor] = useLexicalComposerContext()
@@ -78,10 +85,17 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     editorState: JSON.stringify({ root: { children: [{ children: [{ children: [{ detail: 0, format: 0, mode: 'normal', style: '', text: safeSource, type: 'text', version: 1 }], direction: null, format: '', indent: 0, type: 'link', version: 1, url: safeSource, rel: null, target: null, title: null }], direction: null, format: '', indent: 0, type: 'paragraph', version: 1 }], direction: null, format: '', indent: 0, type: 'root', version: 1 } }),
   } : config
   const initialConfig = initialBody ? { ...config, editorState: JSON.stringify(initialBody) } : sourceConfig
+  const pendingArtifactCitation = hasPendingArtifactCitation(state)
   async function publish() {
-    if (!session?.signedIn || !state) return
-    const body = state.toJSON()
-    const editorLinks = state.read(() => {
+    if (!session?.signedIn) return
+    const currentState = editorRef.current?.getEditorState() ?? state
+    if (!currentState) return
+    if (hasPendingArtifactCitation(currentState)) {
+      setError('Wait for the artifact link to finish resolving before publishing.')
+      return
+    }
+    const body = currentState.toJSON()
+    const editorLinks = currentState.read(() => {
       const links: {key:string;id:string|null;title:string|null;label:string;authoredLabel?:string;authoredFragments?:Array<{text:string;format:number}>}[] = []
       const seen = new Set<string>()
       for (const text of $getRoot().getAllTextNodes()) {
@@ -128,7 +142,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
         </div>
       </LexicalComposer>
       {artifactSourceControl}
-      <div className="composer-actions"><span>{artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : replying ? 'Replies appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Publish reply' : 'Publish practice'}</button></div>
+      <div className="composer-actions"><span>{pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : replying ? 'Replies appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy || pendingArtifactCitation}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Publish reply' : 'Publish practice'}</button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
     </>}
   </section>
@@ -195,8 +209,9 @@ export function ActorIdentity({ person }: { person: ContributorIdentity }) {
   </>
 }
 
-export function Attribution({ author, editor, publishedAt }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt: string }) {
-  return <header className="practice-byline"><ActorIdentity person={author} />{editor && <span className="edited-by">edited by <ActorIdentity person={editor} /></span>}<time dateTime={publishedAt}>{new Date(publishedAt).toLocaleString()}</time></header>
+export function Attribution({ author, editor, publishedAt, permalink }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt: string; permalink?: string }) {
+  const timestamp = <time dateTime={publishedAt}>{new Date(publishedAt).toLocaleString()}</time>
+  return <header className="practice-byline"><ActorIdentity person={author} />{editor && <span className="edited-by">edited by <ActorIdentity person={editor} /></span>}{permalink ? <Link className="practice-permalink" to={permalink} aria-label="Open Practice">{timestamp}</Link> : timestamp}</header>
 }
 
 export function PracticeBody({ body }: { body: Record<string, unknown> | null }) {
@@ -220,7 +235,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
     setItem({ ...item, body: null, deleted: true })
   }
   return <article className="practice-card">
-    <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} />
+    <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} permalink={`/practices/${item.id}`} />
     {item.subject && <p className="practice-subject">About: <a href={item.subject.permalink}>{item.subject.title}{item.subject.removed ? ' (removed)' : ''}</a></p>}
     {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && item.body ? <PracticeEditor initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false) }} /> : <PracticeBody body={item.body} />}
     <footer className="practice-actions">

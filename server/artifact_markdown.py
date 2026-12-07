@@ -67,19 +67,61 @@ def _block(node: dict) -> str:
         start = node.get("start", 1)
         if not isinstance(start, int) or start < 1:
             start = 1
-        return "\n".join(_list_item(child, f"{index + start - 1}. " if numbered else "- ") for index, child in enumerate(children, 1))
+        return _render_list(node, 0, start)
     if kind == "listitem":
         return "".join(_block(child) if child.get("type") not in {"text", "link", "autolink"} else _inline(child) for child in children).strip()
     return _inline(node).strip()
 
 
-def _list_item(node: dict, marker: str) -> str:
-    """Render a list item while keeping nested blocks on their own indented lines."""
+def _render_list(node: dict, indent: int, start: int | None = None) -> str:
     children = [child for child in node.get("children", []) if isinstance(child, dict)]
+    numbered = node.get("listType") in {"number", "ol"}
+    initial = start if start is not None else node.get("start", 1)
+    if not isinstance(initial, int) or initial < 1:
+        initial = 1
+    lines = []
+    item_index = 0
+    previous_marker_length = 0
+    for child in children:
+        body, nested_parts = _list_item(child)
+        if nested_parts and not body:
+            nested_indent = indent + previous_marker_length
+            for nested in nested_parts:
+                attached = _render_list(nested, nested_indent)
+                if attached:
+                    if lines:
+                        lines[-1] += "\n" + attached
+                    else:
+                        lines.append(attached)
+            continue
+        if not body:
+            continue
+        marker = f"{item_index + initial}. " if numbered else "- "
+        continuation_indent = " " * (indent + len(marker))
+        body_lines = body.splitlines()
+        rendered_lines = [" " * indent + marker + body_lines[0]]
+        rendered_lines.extend(continuation_indent + line if line else "" for line in body_lines[1:])
+        if nested_parts:
+            nested_text = "\n".join(filter(None, (_render_list(nested, indent + len(marker)) for nested in nested_parts)))
+            if nested_text:
+                rendered_lines.extend(nested_text.splitlines())
+        lines.append("\n".join(rendered_lines))
+        item_index += 1
+        previous_marker_length = len(marker)
+    return "\n".join(lines)
+
+
+def _list_item(node: dict) -> tuple[str, list[dict]]:
+    """Collect a list item's blocks and nested lists without rendering descendants."""
+    children = [child for child in node.get("children", []) if isinstance(child, dict)]
+    blocks = []
     inline_parts = []
     nested_parts = []
     for child in children:
         if child.get("type") == "list":
+            if inline_parts:
+                blocks.append("".join(inline_parts).strip())
+                inline_parts.clear()
             nested_parts.append(child)
         elif child.get("type") in {"text", "link", "autolink", "tab", "linebreak"}:
             inline_parts.append(_inline(child))
@@ -87,13 +129,12 @@ def _list_item(node: dict, marker: str) -> str:
             rendered = _block(child)
             if rendered:
                 if inline_parts:
-                    inline_parts.append("\n")
-                inline_parts.append(rendered)
-    first = marker + "".join(inline_parts).strip()
-    nested = []
-    for child in nested_parts:
-        nested.extend("  " + line for line in _block(child).splitlines())
-    return "\n".join([first, *nested]) if nested else first
+                    blocks.append("".join(inline_parts).strip())
+                    inline_parts.clear()
+                blocks.append(rendered)
+    if inline_parts:
+        blocks.append("".join(inline_parts).strip())
+    return "\n\n".join(block for block in blocks if block), nested_parts
 
 
 def instructions_markdown(serialized: str) -> str:

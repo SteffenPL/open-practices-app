@@ -1,31 +1,43 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Attribution, PracticeCard, PracticeBody, PracticeEditor, ReactionActions, type PracticeItem, type ReplyItem } from './PracticeEditor'
 import { usePublicSession } from '../auth/usePublicSession'
 
-export function PracticeDiscussion({ id, replies, deleted = false, onRepliesChange }: { id: string; replies: ReplyItem[]; deleted?: boolean; onRepliesChange: (update: (current: ReplyItem[]) => ReplyItem[]) => void }) {
+export function PracticeDiscussion({ id, replies, deleted = false, focusOnMount = false, onRepliesChange }: { id: string; replies: ReplyItem[]; deleted?: boolean; focusOnMount?: boolean; onRepliesChange: (update: (current: ReplyItem[]) => ReplyItem[]) => void }) {
   const { session } = usePublicSession()
   const [searchParams, setSearchParams] = useSearchParams()
+  const panelRef = useRef<HTMLElement>(null)
   const [editingReply, setEditingReply] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
-  const replyTo = searchParams.get('reply') || undefined
+  const requestedReplyTo = searchParams.get('reply') || undefined
+  // The reply query is shared with feed-level state. Only honor it when the
+  // target belongs to this Practice's reply list, so switching feed panels
+  // cannot carry a reply target from a different Practice into the composer.
+  const replyTo = requestedReplyTo && replies.some(reply => reply.id === requestedReplyTo) ? requestedReplyTo : undefined
   useEffect(() => {
     if (!replyTo || !replies.some(reply => reply.id === replyTo)) return
     window.setTimeout(() => document.getElementById(`reply-${replyTo}`)?.scrollIntoView?.({ block: 'center' }), 0)
   }, [replyTo, replies])
-  return <aside className="discussion-panel" aria-label="Discussion">
+  useEffect(() => {
+    if (!focusOnMount || !window.matchMedia || !window.matchMedia('(max-width: 760px)').matches) return
+    const panel = panelRef.current
+    if (!panel) return
+    panel.scrollIntoView?.({ block: 'start' })
+    panel.focus({ preventScroll: true })
+  }, [focusOnMount, id])
+  return <aside ref={panelRef} tabIndex={-1} className="discussion-panel" aria-label="Discussion">
     <section className="discussion">
       <h2>Replies</h2>
-      {replies.map(reply => <article className={`discussion-reply${searchParams.get('reply') === reply.id ? ' discussion-reply-target' : ''}`} id={`reply-${reply.id}`} key={reply.id}>
+      {replies.map(reply => <article className={`discussion-reply${replyTo === reply.id ? ' discussion-reply-target' : ''}`} id={`reply-${reply.id}`} key={reply.id}>
         {reply.reply_to_id && <p className="reply-target">Reply to <Link to={`/practices/${id}?reply=${reply.reply_to_id}`}>an earlier reply</Link></p>}
         <Attribution author={reply.author} editor={reply.editor} publishedAt={reply.published_at} />
         {editingReply === reply.id && reply.body ? <PracticeEditor initialBody={reply.body} editUrl={`/api/practices/${id}/replies/${reply.id}`} onPublished={updated => { if ('practice_id' in updated) onRepliesChange(current => current.map(entry => entry.id === reply.id ? updated : entry)); setEditingReply(null) }} /> : reply.deleted ? <p className="practice-deleted">Reply deleted</p> : <PracticeBody body={reply.body} />}
-        <footer><Link to={`/practices/${id}?reply=${reply.id}`}>Link to reply</Link>{!reply.deleted && <button type="button" onClick={() => setSearchParams({ reply: reply.id })}>Reply to this</button>}{(session?.profileId === reply.author.id || session?.ownedProfileIds?.includes(reply.author.id)) && !reply.deleted && <><button type="button" onClick={() => setEditingReply(editingReply === reply.id ? null : reply.id)}>{editingReply === reply.id ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={async () => { if (!window.confirm('Delete this reply?')) return; const response = await fetch(`/api/practices/${id}/replies/${reply.id}`, { method: 'DELETE', credentials: 'same-origin' }); if (response.ok) onRepliesChange(current => current.map(entry => entry.id === reply.id ? { ...entry, body: null, deleted: true } : entry)); else setActionError('Could not delete this reply.') }}>Delete</button></>}{!reply.deleted && <ReactionActions target="replies" id={reply.id} likeCount={reply.like_count ?? 0} liked={reply.liked_by_me ?? false} />}</footer>
+        <footer><Link to={`/practices/${id}?reply=${reply.id}`}>Link to reply</Link>{!reply.deleted && <button type="button" onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('reply', reply.id); return next })}>Reply to this</button>}{(session?.profileId === reply.author.id || session?.ownedProfileIds?.includes(reply.author.id)) && !reply.deleted && <><button type="button" onClick={() => setEditingReply(editingReply === reply.id ? null : reply.id)}>{editingReply === reply.id ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={async () => { if (!window.confirm('Delete this reply?')) return; const response = await fetch(`/api/practices/${id}/replies/${reply.id}`, { method: 'DELETE', credentials: 'same-origin' }); if (response.ok) onRepliesChange(current => current.map(entry => entry.id === reply.id ? { ...entry, body: null, deleted: true } : entry)); else setActionError('Could not delete this reply.') }}>Delete</button></>}{!reply.deleted && <ReactionActions target="replies" id={reply.id} likeCount={reply.like_count ?? 0} liked={reply.liked_by_me ?? false} />}</footer>
       </article>)}
       {actionError && <p className="composer-error" role="alert">{actionError}</p>}
       {!deleted && <PracticeEditor key={replyTo ?? 'discussion'} discussionId={id} replyToId={replyTo} onPublished={published => {
         if ('practice_id' in published) onRepliesChange(current => [...current, published])
-        setSearchParams({})
+        setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('reply'); return next })
       }} />}
     </section>
   </aside>

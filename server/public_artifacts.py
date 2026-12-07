@@ -21,6 +21,20 @@ def _escape(value: object) -> str:
     return html.escape(str(value or ""), quote=True)
 
 
+def _actor_identity(name: str, profile_id: str, picture_url: str | None = None, *, bot: bool = False,
+                    owner_name: str | None = None) -> str:
+    label = name or ("Bot" if bot else "Open Practices contributor")
+    avatar_class = "artifact-avatar artifact-avatar-bot" if bot else "artifact-avatar"
+    avatar = (f'<img class="{avatar_class}" src="{_escape(picture_url)}" alt="">' if picture_url else
+              f'<span class="{avatar_class}" aria-hidden="true">{"B" if bot else _escape(label[:1].upper())}</span>')
+    identity = f'{avatar}<a href="/#/profile/{_escape(profile_id)}">{_escape(label)}</a>'
+    if bot:
+        owner = owner_name or "Open Practices contributor"
+        identity += (f' <span class="artifact-bot-marker">Bot · owned by '
+                    f'<a href="/#/profile/{_escape(profile_id)}">{_escape(owner)}</a></span>')
+    return identity
+
+
 def _source_link(row: sqlite3.Row) -> str:
     if not row["source_url"]:
         return ""
@@ -32,8 +46,10 @@ def _referring_practices(conn: sqlite3.Connection, artifact: sqlite3.Row | dict)
     rows = conn.execute(
         """SELECT p.id, p.author_profile_id, p.published_at, p.author_actor_type, p.author_bot_id, p.body,
                   p.editor_actor_type, p.editor_bot_id, p.editor_profile_id,
-                  a.display_name AS author_name, author_bot.name AS author_bot_name,
-                  editor_profile.display_name AS editor_name, editor_bot.name AS editor_bot_name
+                  a.display_name AS author_name, a.picture_url AS author_picture,
+                  author_bot.name AS author_bot_name, author_bot.picture_url AS author_bot_picture,
+                  editor_profile.display_name AS editor_name, editor_profile.picture_url AS editor_picture,
+                  editor_bot.name AS editor_bot_name, editor_bot.picture_url AS editor_bot_picture
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id
            LEFT JOIN bots author_bot ON author_bot.id=p.author_bot_id
            LEFT JOIN bots editor_bot ON editor_bot.id=p.editor_bot_id
@@ -60,9 +76,9 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
                 author_is_bot = row["author_actor_type"] == "bot" and row["author_bot_id"]
                 author = row["author_bot_name"] if author_is_bot else owner
                 author = author or "Bot"
-                author_identity = f'<a href="/#/profile/{_escape(owner_id)}">{_escape(author)}</a>'
-                if author_is_bot:
-                    author_identity += f' <span class="bot-marker">Bot</span> · owned by <a href="/#/profile/{_escape(owner_id)}">{_escape(owner)}</a>'
+                author_identity = _actor_identity(author, owner_id,
+                    row["author_bot_picture"] if author_is_bot else row["author_picture"],
+                    bot=bool(author_is_bot), owner_name=owner)
                 editor_identity = ""
                 if row["editor_actor_type"]:
                     editor_is_bot = row["editor_actor_type"] == "bot" and row["editor_bot_id"]
@@ -74,10 +90,11 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
                     if not same_actor:
                         editor_owner_id = row["editor_profile_id"] or owner_id
                         editor_name = (row["editor_bot_name"] if editor_is_bot else row["editor_name"]) or "Open Practices contributor"
-                        editor_identity = f' · edited by <a href="/#/profile/{_escape(editor_owner_id)}">{_escape(editor_name)}</a>'
-                        if editor_is_bot:
-                            editor_owner = row["editor_name"] or "Open Practices contributor"
-                            editor_identity += f' <span class="bot-marker">Bot</span> · owned by <a href="/#/profile/{_escape(editor_owner_id)}">{_escape(editor_owner)}</a>'
+                        editor_owner = row["editor_name"] or "Open Practices contributor"
+                        editor_identity = ' · edited by ' + _actor_identity(
+                            editor_name, editor_owner_id,
+                            row["editor_bot_picture"] if editor_is_bot else row["editor_picture"],
+                            bot=bool(editor_is_bot), owner_name=editor_owner)
                 try:
                     text = read_content(json.loads(row["body"]))["text"]
                 except (TypeError, ValueError, json.JSONDecodeError):
@@ -120,7 +137,7 @@ def _rich_html(serialized: str) -> str:
         if not isinstance(node,dict): return ""
         kind=node.get("type")
         if kind=="linebreak": return "<br>"
-        if kind=="tab": return "\t"
+        if kind=="tab": return '<span class="artifact-tab">\t</span>'
         if kind=="horizontalrule": return "<hr>"
         if kind=="text":
             text=_escape(node.get("text","")); fmt=node.get("format",0)
@@ -265,13 +282,18 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
         else:
             human_docs = '<section class="artifact-content"><h2>Documentation</h2><p>No open-practices.md, README.md, AGENTS.md, or SKILL.md is currently available publicly at this source.</p></section>'
     description = f'<p class="artifact-description">{_escape(row["description"])}</p>' if row["description"] else ""
-    author = row["bot_name"] if row["actor_type"] == "bot" and row["bot_name"] else row["display_name"] or "Open Practices contributor"
+    author_is_bot = row["actor_type"] == "bot" and row["bot_name"]
+    author = row["bot_name"] if author_is_bot else row["display_name"] or "Open Practices contributor"
     same_editor = (row["editor_actor_type"] == row["actor_type"] and
                    (row["editor_bot_id"] == row["actor_bot_id"] if row["editor_actor_type"] == "bot" else row["editor_profile_id"] == row["profile_id"]))
     editor = None if same_editor else row["editor_bot_name"] if row["editor_actor_type"] == "bot" else row["editor_profile_name"]
     creator_url = f'/#/profile/{quote(row["profile_id"], safe="")}'
-    attribution = f'<p class="artifact-byline"><a href="{creator_url}">By {_escape(author)}</a></p>'
-    edited = f'<p class="artifact-byline artifact-edited-by">Edited by {_escape(editor)}</p>' if editor else ""
+    attribution = f'<p class="artifact-byline">By {_actor_identity(author, row["profile_id"], row["bot_picture"] if author_is_bot else row["picture_url"], bot=bool(author_is_bot), owner_name=row["display_name"])}</p>'
+    editor_is_bot = row["editor_actor_type"] == "bot" and row["editor_bot_name"]
+    editor_identity = _actor_identity(editor, row["editor_profile_id"] or row["profile_id"],
+        row["editor_bot_picture"] if editor_is_bot else row["editor_profile_picture"],
+        bot=bool(editor_is_bot), owner_name=row["editor_profile_name"]) if editor else ""
+    edited = f'<p class="artifact-byline artifact-edited-by">Edited by {editor_identity}</p>' if editor else ""
     addresses = (f'<div class="artifact-addresses">{address}'
                  f'<p class="artifact-permalink">Permanent link: <a href="{link}">{link}</a></p></div>')
     actions = (f'<nav class="artifact-actions" aria-label="Artifact actions">'
@@ -294,7 +316,7 @@ def resolve_public_artifact(conn: sqlite3.Connection, path: str) -> dict | None:
         if not _UUID.fullmatch(artifact_id):
             return {"type": "missing", "title": "Artifact not found"}
         row = conn.execute(
-            "SELECT a.*, p.display_name, b.name AS bot_name, eb.name AS editor_bot_name, ep.display_name AS editor_profile_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.id=?",
+            "SELECT a.*, p.display_name, p.picture_url, b.name AS bot_name, b.picture_url AS bot_picture, eb.name AS editor_bot_name, eb.picture_url AS editor_bot_picture, ep.display_name AS editor_profile_name, ep.picture_url AS editor_profile_picture FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.id=?",
             (artifact_id,),
         ).fetchone()
         if row is None: return {"type": "missing", "title": "Artifact not found"}
@@ -315,7 +337,7 @@ def resolve_public_artifact(conn: sqlite3.Connection, path: str) -> dict | None:
     category = "skill" if collection_name == "skills" else "bundle"
     members = member_ids(conn, profile_id)
     rows = conn.execute(
-        "SELECT a.*, p.display_name, b.name AS bot_name, eb.name AS editor_bot_name, ep.display_name AS editor_profile_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id",
+        "SELECT a.*, p.display_name, p.picture_url, b.name AS bot_name, b.picture_url AS bot_picture, eb.name AS editor_bot_name, eb.picture_url AS editor_bot_picture, ep.display_name AS editor_profile_name, ep.picture_url AS editor_profile_picture FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id",
         (*members, category),
     ).fetchall()
     labeled_rows = _combined_slugs(rows)
@@ -364,7 +386,7 @@ def share_labeled_artifact(conn: sqlite3.Connection, row: sqlite3.Row | dict) ->
     primary = primary_id(conn, row["profile_id"])
     members = member_ids(conn, primary)
     rows = conn.execute(
-        "SELECT a.*,p.display_name,b.name AS bot_name,eb.name AS editor_bot_name,ep.display_name AS editor_profile_name "
+        "SELECT a.*,p.display_name,p.picture_url,b.name AS bot_name,b.picture_url AS bot_picture,eb.name AS editor_bot_name,eb.picture_url AS editor_bot_picture,ep.id AS editor_profile_id,ep.display_name AS editor_profile_name,ep.picture_url AS editor_profile_picture "
         "FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id "
         "LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id "
         "WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at, a.id",
@@ -431,10 +453,9 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
         share_profile = claim[0] if claim else profile["id"]
         for row in rows:
             short = f"/u/{quote(share_profile, safe='')}/{collection_name}/{quote(row['current_slug'], safe='')}"
-            author = row["bot_name"] if row["actor_type"] == "bot" and row["bot_name"] else row["display_name"]
-            attribution = f'<p class="artifact-byline">By {_escape(author or "Open Practices contributor")}</p>'
-            if row["actor_type"] == "bot" and row["bot_name"]:
-                attribution += f' <p class="artifact-byline">Bot · owned by {_escape(row["display_name"] or "Open Practices contributor")}</p>'
+            author_is_bot = row["actor_type"] == "bot" and row["bot_name"]
+            author = row["bot_name"] if author_is_bot else row["display_name"]
+            attribution = f'<p class="artifact-byline">By {_actor_identity(author or "Open Practices contributor", row["profile_id"], row["bot_picture"] if author_is_bot else row["picture_url"], bot=bool(author_is_bot), owner_name=row["display_name"])}</p>'
             if row["editor_actor_type"]:
                 editor_is_bot = row["editor_actor_type"] == "bot" and row["editor_bot_name"]
                 same_editor = (row["editor_actor_type"] == row["actor_type"] and
@@ -442,9 +463,8 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
                                 (row["editor_profile_id"] or row["profile_id"]) == row["profile_id"]))
                 if not same_editor:
                     editor_name = row["editor_bot_name"] if editor_is_bot else row["editor_profile_name"]
-                    attribution += f' <p class="artifact-byline">Edited by {_escape(editor_name or "Open Practices contributor")}</p>'
-                    if editor_is_bot:
-                        attribution += f' <p class="artifact-byline">Bot · owned by {_escape(row["editor_profile_name"] or row["display_name"] or "Open Practices contributor")}</p>'
+                    editor_picture = row["editor_bot_picture"] if editor_is_bot else row["editor_profile_picture"]
+                    attribution += f'<p class="artifact-byline">Edited by {_actor_identity(editor_name or "Open Practices contributor", row["editor_profile_id"] or row["profile_id"], editor_picture, bot=bool(editor_is_bot), owner_name=row["editor_profile_name"] or row["display_name"])}</p>'
             entries.append(f'<li class="artifact-list-entry"><h2><a href="{short}">{_escape(row["title"])}</a></h2>{attribution}{_source_link(row)}<p class="artifact-permalink">Permanent link: <a href="/artifacts/{_escape(row["id"])}">/artifacts/{_escape(row["id"])}</a></p></li>')
         heading = f"{profile['display_name'] or 'Contributor'}’s {collection_name.title()}"
         content = "".join(entries) if entries else f"<li class=\"artifact-list-entry\"><p>No {collection_name} published yet.</p></li>"

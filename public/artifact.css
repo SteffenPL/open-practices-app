@@ -12,7 +12,7 @@ a { color: #171717; text-decoration-thickness: 1px; text-underline-offset: .15em
 a:hover { color: #555; }
 .artifact-site-header { min-height: 3.25rem; padding: .75rem max(1rem, calc((100% - 680px) / 2)); border-bottom: 1px solid #dedede; font-weight: 600; }
 .artifact-site-header a { text-decoration: none; }
-.artifact-main { width: min(680px, calc(100% - 2rem)); margin: 0 auto; padding: 2rem 0 4rem; overflow-wrap: anywhere; }
+.artifact-main { width: min(680px, calc(100% - 2rem)); max-width: 680px; margin: 0 auto; padding: 2rem 0 4rem; overflow-wrap: anywhere; }
 .artifact-document, .artifact-collection { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
 h1 { margin: 0 0 1rem; font-size: 1.8rem; line-height: 1.2; font-weight: 650; letter-spacing: -.02em; }
 h2 { margin: 1.8rem 0 .6rem; font-size: 1.2rem; line-height: 1.3; font-weight: 650; }
@@ -35,6 +35,10 @@ p { margin: .7rem 0; }
 .artifact-list-entry h2 { margin: 0 0 .35rem; }
 .artifact-list-entry p { margin: .25rem 0; }
 .artifact-practice-group li > p { margin: .5rem 0 0; }
+.artifact-tab { white-space: pre; }
+.artifact-avatar { display: inline-block; width: 1.5rem; height: 1.5rem; margin-right: .25rem; border-radius: 50%; object-fit: cover; vertical-align: middle; text-align: center; line-height: 1.5rem; font-size: .8rem; }
+.artifact-avatar-bot { border-radius: 3px; background: #ededed; }
+.artifact-bot-marker { color: #777; font-size: .82rem; }
 img, video { max-width: 100%; height: auto; }
 pre { max-width: 100%; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }

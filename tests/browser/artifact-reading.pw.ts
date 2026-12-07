@@ -20,10 +20,11 @@ test('signed-out artifact collections and pages use the Practice reading column'
   await expect(page.getByRole('heading', { name: 'Ada’s Skills' })).toBeVisible()
   await page.getByRole('link', { name: 'Review a patch' }).click()
   await expect(page).toHaveURL(new RegExp(`/u/${profileId}/skills/review-a-patch$`))
+  const main = page.locator('.artifact-main')
+  await expect.poll(() => main.evaluate(element => getComputedStyle(element).maxWidth)).toBe('680px')
   await expect(page.getByRole('link', { name: 'Write a Practice about this' })).toHaveAttribute('href', `/?about=${artifactId}`)
   await expect(page.getByRole('button', { name: 'Copy link' })).toHaveAttribute('data-copy-link', `/artifacts/${artifactId}`)
 
-  const main = page.locator('.artifact-main')
   const geometry = await main.evaluate(element => ({
     width: element.getBoundingClientRect().width,
     maxWidth: getComputedStyle(element).maxWidth,

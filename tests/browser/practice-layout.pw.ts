@@ -61,8 +61,9 @@ test('opening feed replies keeps the Practice visible beside the discussion', as
       permalink: `/#/practices/${practiceId}?reply=new-reply`, reply_to_id: null, author: { id: 'writer', display_name: 'Writer' },
     } } })
   })
-  await page.goto('/')
+  await page.goto('/#/?source=https%3A%2F%2Fgithub.com%2Fwriter%2Frepo')
   const practice = page.getByRole('article').filter({ hasText: 'A useful Practice.' })
+  await expect(practice.getByRole('link', { name: 'Open Practice' })).toHaveAttribute('href', `#/practices/${practiceId}`)
   await page.getByRole('button', { name: '1 reply' }).click()
   const discussion = page.getByRole('complementary', { name: 'Discussion' })
   await expect(discussion.getByText('A useful reply.')).toBeVisible()
@@ -75,8 +76,51 @@ test('opening feed replies keeps the Practice visible beside the discussion', as
     expect(discussionBox!.x).toBeGreaterThan(practiceBox!.x + practiceBox!.width - 1)
   } else {
     expect(discussionBox!.y).toBeGreaterThan(practiceBox!.y)
+    await expect(discussion).toBeFocused()
+    await expect(discussion).toBeInViewport()
   }
+  await discussion.getByRole('button', { name: 'Reply to this' }).click()
+  expect(new URL(page.url()).hash).toContain('source=https%3A%2F%2Fgithub.com%2Fwriter%2Frepo')
   await discussion.getByRole('textbox', { name: 'Practice text' }).fill('A second reply.')
   await discussion.getByRole('button', { name: 'Publish reply' }).click()
   await expect(page.getByRole('button', { name: '2 replies' })).toBeVisible()
+  expect(new URL(page.url()).hash).toContain('source=https%3A%2F%2Fgithub.com%2Fwriter%2Frepo')
+})
+
+test('reply target from one Practice is not submitted to another Practice', async ({ page }) => {
+  const practiceA = '12345678-1234-1234-1234-123456789abc'
+  const practiceB = '22345678-1234-1234-1234-123456789abc'
+  const replyA = 'abcdefab-1234-1234-1234-123456789abc'
+  const body = (text: string) => ({ root: { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', text }] }] } })
+  await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer', loginAvailable: true } }))
+  await page.route('**/api/practices', route => route.fulfill({ json: { items: [
+    { id: practiceA, body: body('Practice A.'), published_at: '2026-12-07T10:00:00Z', permalink: `/#/practices/${practiceA}`, author: { id: 'writer', display_name: 'Writer' }, reply_count: 1 },
+    { id: practiceB, body: body('Practice B.'), published_at: '2026-12-07T09:00:00Z', permalink: `/#/practices/${practiceB}`, author: { id: 'writer', display_name: 'Writer' }, reply_count: 0 },
+  ], has_more: false } }))
+  await page.route(`**/api/practices/${practiceA}`, route => route.fulfill({ json: {
+    item: { id: practiceA, body: body('Practice A.'), published_at: '2026-12-07T10:00:00Z', permalink: `/#/practices/${practiceA}`, author: { id: 'writer', display_name: 'Writer' } },
+    replies: [{ id: replyA, practice_id: practiceA, body: body('Reply on A.'), published_at: '2026-12-07T10:05:00Z', permalink: `/#/practices/${practiceA}?reply=${replyA}`, reply_to_id: null, author: { id: 'reader', display_name: 'Reader' } }], child_practices: [],
+  } }))
+  await page.route(`**/api/practices/${practiceB}`, route => route.fulfill({ json: {
+    item: { id: practiceB, body: body('Practice B.'), published_at: '2026-12-07T09:00:00Z', permalink: `/#/practices/${practiceB}`, author: { id: 'writer', display_name: 'Writer' } },
+    replies: [], child_practices: [],
+  } }))
+  let postedReply: Record<string, unknown> | undefined
+  await page.route(`**/api/practices/${practiceB}/replies`, async route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    postedReply = route.request().postDataJSON()
+    await route.fulfill({ status: 201, json: { item: { id: 'new-reply', practice_id: practiceB, body: body('Reply on B.'), published_at: '2026-12-07T10:10:00Z', permalink: `/#/practices/${practiceB}?reply=new-reply`, reply_to_id: postedReply.reply_to_id ?? null, author: { id: 'writer', display_name: 'Writer' } } } })
+  })
+  await page.goto('/#/')
+  await page.getByRole('button', { name: '1 reply' }).click()
+  const firstPanel = page.getByRole('complementary', { name: 'Discussion' })
+  await firstPanel.getByRole('button', { name: 'Reply to this' }).click()
+  await expect(page).toHaveURL(/reply=abcdefab-1234-1234-1234-123456789abc/)
+  await page.getByRole('button', { name: '0 replies' }).click()
+  const secondPanel = page.getByRole('complementary', { name: 'Discussion' })
+  await expect(secondPanel.getByRole('heading', { name: 'Join the discussion' })).toBeVisible()
+  await secondPanel.getByRole('textbox', { name: 'Practice text' }).fill('A reply on Practice B.')
+  await secondPanel.getByRole('button', { name: 'Publish reply' }).click()
+  await expect.poll(() => postedReply).toBeDefined()
+  expect(postedReply?.reply_to_id).toBeNull()
 })

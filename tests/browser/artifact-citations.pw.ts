@@ -56,13 +56,89 @@ test('a delayed pasted citation resolves in place without replacing text typed m
     data.setData('text/plain', url)
     field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   }, 'https://open-practices.example/u/steffen/skills/review-a-patch')
-  await expect(editor).toContainText('open-practices.example/u/steffen/skills/review-a-patch')
+  await expect(editor.locator('a')).toHaveText('Resolving artifact link…')
+  const publish = page.getByRole('button', { name: 'Publish practice' })
+  await expect(publish).toBeDisabled()
   await editor.pressSequentially('after')
+  await expect(editor).toContainText('after')
+  await expect(publish).toBeDisabled()
+  await expect.poll(() => Boolean(finishLookup)).toBe(true)
   finishLookup()
   await expect(editor.locator('a')).toHaveAttribute('href', artifact.permalink)
   await expect(editor.locator('a')).toHaveText(artifact.label)
   await expect(editor).toContainText('Read ')
   await expect(editor).toContainText('after')
+  await expect(publish).toBeEnabled()
+})
+
+test('a delayed lookup preserves edits made to the pending citation label', async ({ page }) => {
+  let finishLookup!: () => void
+  await page.route('**/api/artifact-citations?url=*', async route => {
+    await new Promise<void>(resolve => { finishLookup = resolve })
+    await route.fulfill({ json: { item: artifact } })
+  })
+  const editor = page.getByRole('textbox', { name: 'Practice text' })
+  await editor.fill('Read ')
+  await editor.press('End')
+  await editor.evaluate((field, url) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', url)
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, 'https://open-practices.example/u/steffen/skills/review-a-patch')
+  const pendingLink = editor.locator('a')
+  await expect(pendingLink).toBeVisible()
+  await expect.poll(() => Boolean(finishLookup)).toBe(true)
+  await editor.evaluate(root => {
+    const link = root.querySelector('a')
+    const text = link ? document.createTreeWalker(link, NodeFilter.SHOW_TEXT).nextNode() : null
+    if (!text) throw new Error('Pending link text was not found.')
+    const selection = window.getSelection()
+    const range = document.createRange()
+    range.setStart(text, 0)
+    range.setEnd(text, Math.min(9, text.textContent?.length ?? 0))
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+  })
+  await page.keyboard.type('My')
+  finishLookup()
+  await expect(pendingLink).toHaveAttribute('href', artifact.permalink)
+  await expect(editor).toContainText('My')
+  await expect(editor).not.toContainText('Resolving artifact link…')
+})
+
+test('redoing a paste after its first lookup finishes starts a fresh lookup', async ({ page }) => {
+  let finishFirstLookup!: () => void
+  let lookupCount = 0
+  await page.route('**/api/artifact-citations?url=*', async route => {
+    lookupCount += 1
+    if (lookupCount === 1) {
+      await new Promise<void>(resolve => { finishFirstLookup = resolve })
+    }
+    await route.fulfill({ json: { item: artifact } })
+  })
+  const editor = page.getByRole('textbox', { name: 'Practice text' })
+  await editor.fill('Read ')
+  await editor.press('End')
+  await editor.evaluate((field, url) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', url)
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, 'https://open-practices.example/u/steffen/skills/review-a-patch')
+  const publish = page.getByRole('button', { name: 'Publish practice' })
+  await expect(editor.locator('a')).toHaveText('Resolving artifact link…')
+  await expect.poll(() => Boolean(finishFirstLookup)).toBe(true)
+
+  await editor.press('Control+z')
+  await expect(editor.locator('a')).toHaveCount(0)
+  const firstResponse = page.waitForResponse(response => response.url().includes('/api/artifact-citations?url='))
+  finishFirstLookup()
+  await firstResponse
+
+  await editor.press('Control+Shift+z')
+  await expect(editor.locator('a')).toHaveText(artifact.label)
+  await expect(editor.locator('a')).toHaveAttribute('href', artifact.permalink)
+  await expect(publish).toBeEnabled()
+  await expect.poll(() => lookupCount).toBe(2)
 })
 
 test('published and reopened Practices refresh generated labels while preserving custom labels', async ({ page }) => {

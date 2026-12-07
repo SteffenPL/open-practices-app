@@ -30,7 +30,7 @@ import {
   Link2, List, ListOrdered, Minus, Plus, Quote, Smile, Strikethrough, Type, Underline,
 } from 'lucide-react'
 import { safeImage, safeLink, $createImageNode } from '../rich/nodes'
-import { ARTIFACT_CITATION_TITLE } from '../rich/artifactCitationLabels'
+import { ARTIFACT_CITATION_TITLE, PENDING_ARTIFACT_CITATION_TITLE } from '../rich/artifactCitationLabels'
 
 type Popover = 'link' | 'emoji' | 'mention' | null
 type Profile = { id: string; display_name: string }
@@ -41,6 +41,7 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
   const [editor] = useLexicalComposerContext()
   const fileRef = useRef<HTMLInputElement>(null)
   const savedSelection = useRef<RangeSelection | null>(null)
+  const pendingCitationLookups = useRef(new Set<string>())
   const [toolbarVisible, setToolbarVisible] = useState(true)
   const [popover, setPopover] = useState<Popover>(null)
   const [linkValue, setLinkValue] = useState('')
@@ -258,33 +259,32 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
     editor.focus()
   }
 
-  function pasteCitation(event: ClipboardEvent) {
-    const value = event.clipboardData?.getData('text/plain')?.trim() || ''
-    if (!value || !/(?:\/u\/[^\s/]+\/(?:skills|bundles)\/[^\s/]+|\/artifacts\/[0-9a-f-]{36})$/i.test(value)) return false
-    event.preventDefault()
-    rememberSelection()
-    const pendingTitle = `open-practices:artifact-citation-pending:${crypto.randomUUID()}`
-    editor.update(() => {
-      const selection = restoreSelection()
-      if (!$isRangeSelection(selection)) return
-      const link = $createLinkNode(value, { title: pendingTitle })
-      link.append($createTextNode(value))
-      const trailingSpace = $createTextNode(' ')
-      selection.insertNodes([link, trailingSpace])
-      trailingSpace.selectEnd()
-    })
+  const resolvePendingCitation = useCallback((pendingTitle: string, value: string) => {
+    if (pendingCitationLookups.current.has(pendingTitle)) return
+    pendingCitationLookups.current.add(pendingTitle)
     void fetch(`/api/artifact-citations?url=${encodeURIComponent(value)}`, { headers: { Accept: 'application/json' } })
       .then(response => response.ok ? response.json() : { item: null })
       .then(payload => {
         const item = payload.item as ArtifactCitation | null
+        pendingCitationLookups.current.delete(pendingTitle)
         editor.update(() => {
           const pending = $getRoot().getAllTextNodes()
             .map(text => text.getParent())
             .find(parent => $isLinkNode(parent) && parent.getTitle() === pendingTitle)
           if (!$isLinkNode(pending)) return
-          if (!item) { pending.setTitle(null); return }
+          const pendingLabelIsIntact = pending.getTextContent() === 'Resolving artifact link…'
+          const destinationIsIntact = pending.getURL() === value
+          if (!destinationIsIntact) { pending.setTitle(null); return }
+          if (!item) {
+            const children = pending.getChildren()
+            const firstText = children.find($isTextNode)
+            if ($isTextNode(firstText) && pendingLabelIsIntact) firstText.setTextContent(value)
+            pending.setTitle(null)
+            return
+          }
           pending.setURL(item.permalink)
-          pending.setTitle(ARTIFACT_CITATION_TITLE)
+          pending.setTitle(pendingLabelIsIntact ? ARTIFACT_CITATION_TITLE : null)
+          if (!pendingLabelIsIntact) return
           const children = pending.getChildren()
           const firstText = children.find($isTextNode)
           if ($isTextNode(firstText)) {
@@ -295,12 +295,49 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
           }
         })
       })
-      .catch(() => editor.update(() => {
-        const pending = $getRoot().getAllTextNodes()
-          .map(text => text.getParent())
-          .find(parent => $isLinkNode(parent) && parent.getTitle() === pendingTitle)
-        if ($isLinkNode(pending)) pending.setTitle(null)
-      }))
+      .catch(() => {
+        pendingCitationLookups.current.delete(pendingTitle)
+        editor.update(() => {
+          const pending = $getRoot().getAllTextNodes()
+            .map(text => text.getParent())
+            .find(parent => $isLinkNode(parent) && parent.getTitle() === pendingTitle)
+          if ($isLinkNode(pending)) {
+            const children = pending.getChildren()
+            const firstText = children.find($isTextNode)
+            if ($isTextNode(firstText) && pending.getTextContent() === 'Resolving artifact link…') firstText.setTextContent(value)
+            pending.setTitle(null)
+          }
+        })
+      })
+  }, [editor])
+
+  useEffect(() => editor.registerUpdateListener(({ editorState }) => {
+    const pending = editorState.read(() => {
+      const found = new Map<string, string>()
+      for (const text of $getRoot().getAllTextNodes()) {
+        const link = text.getParent()
+        if ($isLinkNode(link) && link.getTitle()?.startsWith(PENDING_ARTIFACT_CITATION_TITLE)) found.set(link.getTitle()!, link.getURL())
+      }
+      return [...found]
+    })
+    for (const [title, url] of pending) void resolvePendingCitation(title, url)
+  }), [editor, resolvePendingCitation])
+
+  function pasteCitation(event: ClipboardEvent) {
+    const value = event.clipboardData?.getData('text/plain')?.trim() || ''
+    if (!value || !/(?:\/u\/[^\s/]+\/(?:skills|bundles)\/[^\s/]+|\/artifacts\/[0-9a-f-]{36})$/i.test(value)) return false
+    event.preventDefault()
+    rememberSelection()
+    const pendingTitle = PENDING_ARTIFACT_CITATION_TITLE + crypto.randomUUID()
+    editor.update(() => {
+      const selection = restoreSelection()
+      if (!$isRangeSelection(selection)) return
+      const link = $createLinkNode(value, { title: pendingTitle })
+      link.append($createTextNode('Resolving artifact link…'))
+      const trailingSpace = $createTextNode(' ')
+      selection.insertNodes([link, trailingSpace])
+      trailingSpace.selectEnd()
+    })
     return true
   }
 

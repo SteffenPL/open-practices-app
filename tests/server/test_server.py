@@ -48,7 +48,15 @@ class MinimalServerTests(unittest.TestCase):
             return response.status, response.headers, response.read()
 
     def test_empty_feed_and_retired_api_boundary(self):
-        status, _, body = self.get("/api/practices")
+        # This endpoint is global. Use an isolated empty database so other tests
+        # sharing the server process cannot make the feed nonempty.
+        original_db = os.environ["OPEN_PRACTICES_DB"]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            os.environ["OPEN_PRACTICES_DB"] = str(Path(temp_dir) / "empty.sqlite")
+            try:
+                status, _, body = self.get("/api/practices")
+            finally:
+                os.environ["OPEN_PRACTICES_DB"] = original_db
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"items": [], "has_more": False})
         for path in ("/api/practices/22222222-2222-2222-2222-222222222222", "/api/tools", "/api/hashtags?q=x", "/rest/v1/practices"):
@@ -64,6 +72,7 @@ class MinimalServerTests(unittest.TestCase):
             conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES ('profile-author', 'author-subject', 'Grace')")
             conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at) VALUES ('practice-own', 'profile-activity', '{\"root\":{\"type\":\"root\",\"version\":1,\"children\":[]}}', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')")
             conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at) VALUES ('practice-used', 'profile-author', '{\"root\":{\"type\":\"root\",\"version\":1,\"children\":[]}}', '2026-11-30T00:00:00Z', '2026-11-30T00:00:00Z')")
+            conn.execute("INSERT INTO practice_replies(id, practice_id, author_profile_id, body, published_at, updated_at) VALUES ('reply-to-own', 'practice-own', 'profile-author', '{\"root\":{\"type\":\"root\",\"version\":1,\"children\":[]}}', '2026-12-02T00:00:00Z', '2026-12-02T00:00:00Z')")
             conn.execute("INSERT INTO practice_replies(id, practice_id, author_profile_id, body, published_at, updated_at) VALUES ('reply-own', 'practice-used', 'profile-activity', '{\"root\":{\"type\":\"root\",\"version\":1,\"children\":[]}}', '2026-12-02T00:00:00Z', '2026-12-02T00:00:00Z')")
             conn.execute("INSERT INTO github_listings(id, profile_id, category, name, source_url, github_owner, github_repo, created_at) VALUES ('listing-own', 'profile-activity', 'skill', 'Listed skill', 'https://github.com/ada/skill', 'ada', 'skill', '2026-12-03T00:00:00Z')")
             conn.execute("INSERT INTO practice_reactions(profile_id, target_type, target_id, reaction, created_at) VALUES ('profile-activity', 'practice', 'practice-used', 'use', '2026-12-04T00:00:00Z')")
@@ -78,10 +87,12 @@ class MinimalServerTests(unittest.TestCase):
         self.assertEqual(activity[0]['item']['author']['id'], 'profile-author')
         self.assertEqual(activity[0]['item']['used_at'], '2026-12-04T00:00:00Z')
         self.assertEqual(activity[2]['item']['id'], 'practice-own')
+        self.assertEqual(activity[2]['item']['reply_count'], 1)
 
         status, _, body = self.get('/api/profile/profile-activity/practices')
         self.assertEqual(status, 200)
         self.assertEqual([item['id'] for item in json.loads(body)['items']], ['practice-own'])
+        self.assertEqual(json.loads(body)['items'][0]['reply_count'], 1)
         status, _, body = self.get('/api/profile/profile-activity/listings?category=skill')
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)['items'][0]['id'], 'listing-own')
@@ -136,9 +147,9 @@ class MinimalServerTests(unittest.TestCase):
         bot_practice = '60606060-6060-4060-8060-606060606060'
         conn = get_db()
         try:
-            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'attribution-owner', 'Ada')", (owner,))
-            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'attribution-editor', 'Grace')", (editor,))
-            conn.execute("INSERT INTO bots(id, owner_profile_id, name, created_at) VALUES ('author-bot', ?, 'Ada Bot', '2026-12-01T00:00:00Z')", (owner,))
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name, picture_url) VALUES (?, 'attribution-owner', 'Ada', 'https://example.test/ada.png')", (owner,))
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name, picture_url) VALUES (?, 'attribution-editor', 'Grace', 'https://example.test/grace.png')", (editor,))
+            conn.execute("INSERT INTO bots(id, owner_profile_id, name, picture_url, created_at) VALUES ('author-bot', ?, 'Ada Bot', 'https://example.test/ada-bot.png', '2026-12-01T00:00:00Z')", (owner,))
             conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug) VALUES (?, ?, 'skill', 'Review', 'review')", (artifact, owner))
             for practice_id, profile, actor, bot, editor_type, editor_profile, published in (
                 (human_practice, owner, 'human', None, 'human', editor, '2026-12-01T00:00:00Z'),
@@ -156,9 +167,14 @@ class MinimalServerTests(unittest.TestCase):
         self.assertLess(bot_position, human_position)
         self.assertIn(b'>Ada Bot</a>', page)
         self.assertIn(b'Bot', page)
+        self.assertIn(b'https://example.test/ada-bot.png', page)
+        self.assertIn(b'https://example.test/ada.png', page)
+        self.assertIn(b'https://example.test/grace.png', page)
         self.assertIn(b'owned by <a href="/#/profile/' + owner.encode() + b'">Ada</a>', page)
-        self.assertIn(b'edited by <a href="/#/profile/' + editor.encode() + b'">Grace</a>', page)
-        self.assertIn(b'>Practice</a> ' + b'\xc2\xb7' + b' <a href="/#/profile/' + owner.encode() + b'">Ada</a>', page)
+        self.assertIn(b'edited by ', page)
+        self.assertIn(b'<a href="/#/profile/' + editor.encode() + b'">Grace</a>', page)
+        self.assertIn(b'>Practice</a>', page)
+        self.assertIn(b'<a href="/#/profile/' + owner.encode() + b'">Ada</a>', page)
 
     def test_public_artifact_backlinks_group_owner_bots_first_and_keep_removed_subject_identity(self):
         from server.db import get_db

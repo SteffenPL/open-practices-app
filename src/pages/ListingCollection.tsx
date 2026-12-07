@@ -97,7 +97,7 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
         {isOwner && item.category === 'skill' && !item.sourceUrl && item.instructions && <a href={`/artifacts/${item.id}?download=1`} download="SKILL.md">Download SKILL.md</a>}
         {isOwner && <button type="button" onClick={() => { setEditing(item); setTitle(item.title || item.name); setDescription(item.description || ''); setSource(item.sourceUrl || ''); setComposing(true) }}>Edit</button>}
         {item.sourceUrl && <Link to={`/?source=${encodeURIComponent(item.sourceUrl)}`}>Write a Practice using this</Link>}
-        {isOwner && <button type="button" className="listing-remove" onClick={() => void remove(item.id)}>Remove</button>}
+        {isOwner && <button type="button" className="listing-remove" aria-label="Remove listing" onClick={() => void remove(item.id)}>Remove</button>}
       </nav>}
     </article>)}</div> : <div className="listing-empty"><p>{category === 'skill' ? 'No Skills yet. Add a title and instructions agents can reuse.' : 'No Bundles yet. Share the prompt and install details needed to recreate one.'}</p>
       <h3>Examples</h3><ul>{examples[category].map(example => <li key={example.url}><a href={example.url} target="_blank" rel="noreferrer">{example.name}</a></li>)}</ul>

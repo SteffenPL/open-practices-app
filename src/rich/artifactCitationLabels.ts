@@ -1,5 +1,6 @@
 export type ArtifactCitationLabel = { id: string; label: string }
 export const ARTIFACT_CITATION_TITLE = 'open-practices:artifact-citation'
+export const PENDING_ARTIFACT_CITATION_TITLE = 'open-practices:artifact-citation-pending:'
 
 const ARTIFACT_PERMALINK = /^\/?artifacts\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$/
 const GENERATED_LABEL = /^@[A-Za-z0-9_-]+\/(?:skills|bundles)\/[a-z0-9-]+$/i
