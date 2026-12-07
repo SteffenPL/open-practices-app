@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router-dom'
 import './profile.css'
 import { ListingCollection } from './ListingCollection'
 import { UsedPractices } from './UsedPractices'
-import { Attribution, PracticeBody, PracticeCard, type PracticeItem, type ReplyItem } from './PracticeEditor'
+import { PracticeCard, type PracticeItem } from './PracticeEditor'
 
 interface ProfileIdentity {
   id: string
@@ -16,9 +16,9 @@ interface ProfileIdentity {
 
 type ProfileTab = 'feed' | 'practices' | 'skills' | 'bundles' | 'used'
 interface ProfileActivity {
-  type: 'practice' | 'reply' | 'listing' | 'use'
+  type: 'practice' | 'listing' | 'use'
   at: string
-  item: PracticeItem | ReplyItem | {
+  item: PracticeItem | {
     id: string; category: 'skill' | 'bundle'; name: string; sourceUrl: string
     githubOwner: string; githubRepo: string; githubFolder: string
     author?: ContributorIdentity
@@ -106,15 +106,6 @@ function ProfileActivityEntry({ activity }: { activity: ProfileActivity }) {
       <h2>{item.name}</h2>
       <p><a href={item.sourceUrl} target="_blank" rel="noreferrer">View on GitHub ↗</a></p>
       <p className="listing-attribution">Source: {item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</p>
-    </article>
-  }
-  if (activity.type === 'reply') {
-    const item = activity.item as ReplyItem
-    return <article className="profile-activity-entry">
-      <p className="profile-activity-label">Replied to a Practice {time}</p>
-      <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} />
-      <PracticeBody body={item.body} />
-      <p><Link to={`/practices/${item.practice_id}?reply=${item.id}`}>Open this reply</Link></p>
     </article>
   }
   const item = activity.item as PracticeItem

@@ -46,7 +46,7 @@ describe('profile identity', () => {
     expect(editorLink.getAttribute('href')).toBe(sourceUrl)
   })
 
-  it('labels published, used, listed, and reply activity distinctly in chronological profile Feed', async () => {
+  it('labels published, used, and listed activity distinctly in chronological profile Feed', async () => {
     const practice = (id: string, authorId = 'profile-123') => ({
       id, body: { root: { type: 'root', version: 1, children: [{ type: 'paragraph', children: [{ type: 'text', text: id }] }] } },
       published_at: '2026-12-01T00:00:00Z', permalink: `/#/practices/${id}`, author: { id: authorId, display_name: 'Ada' },
@@ -57,7 +57,6 @@ describe('profile identity', () => {
       if (url === '/api/profile/profile-123') return new Response(JSON.stringify({ id: 'profile-123', displayName: 'Ada', githubHandle: null, pictureUrl: null }), { status: 200 })
       if (url.endsWith('/activity')) return new Response(JSON.stringify({ items: [
         { type: 'practice', at: '2026-12-04T00:00:00Z', item: practice('practice-1') },
-        { type: 'reply', at: '2026-12-03T00:00:00Z', item: { ...practice('reply-1'), practice_id: 'practice-1', reply_to_id: null } },
         { type: 'listing', at: '2026-12-02T00:00:00Z', item: { id: 'listing-1', category: 'skill', name: 'Ada skill', sourceUrl: 'https://github.com/ada/skill', githubOwner: 'ada', githubRepo: 'skill', githubFolder: '' } },
         { type: 'use', at: '2026-12-01T00:00:00Z', item: practice('used-1', 'other-profile') },
       ] }), { status: 200 })
@@ -66,11 +65,10 @@ describe('profile identity', () => {
     window.location.hash = '#/profile/profile-123'
     render(<App />)
     expect(await screen.findByText('Published a Practice')).toBeTruthy()
-    expect(screen.getByText('Replied to a Practice')).toBeTruthy()
     expect(screen.getByText('Listed a Skill')).toBeTruthy()
     expect(screen.getByText('Started using a Practice')).toBeTruthy()
     const labels = screen.getAllByText(/(?:Published|Replied|Listed|Started)/).map(element => element.textContent)
-    expect(labels.map(label => label?.startsWith('Published a Practice') ? 'Published a Practice' : label?.startsWith('Replied to a Practice') ? 'Replied to a Practice' : label?.startsWith('Listed a Skill') ? 'Listed a Skill' : label?.startsWith('Started using a Practice') ? 'Started using a Practice' : 'unknown')).toEqual(['Published a Practice', 'Replied to a Practice', 'Listed a Skill', 'Started using a Practice'])
+    expect(labels.map(label => label?.startsWith('Published a Practice') ? 'Published a Practice' : label?.startsWith('Replied to a Practice') ? 'Replied to a Practice' : label?.startsWith('Listed a Skill') ? 'Listed a Skill' : label?.startsWith('Started using a Practice') ? 'Started using a Practice' : 'unknown')).toEqual(['Published a Practice', 'Listed a Skill', 'Started using a Practice'])
   })
 
   it('lets the signed-in owner update their public identity in private settings', async () => {

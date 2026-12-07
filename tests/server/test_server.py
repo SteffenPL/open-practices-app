@@ -73,10 +73,10 @@ class MinimalServerTests(unittest.TestCase):
         status, _, body = self.get('/api/profile/profile-activity/activity')
         self.assertEqual(status, 200)
         activity = json.loads(body)['items']
-        self.assertEqual([item['type'] for item in activity], ['use', 'listing', 'reply', 'practice'])
+        self.assertEqual([item['type'] for item in activity], ['use', 'listing', 'practice'])
         self.assertEqual(activity[0]['item']['author']['id'], 'profile-author')
         self.assertEqual(activity[0]['item']['used_at'], '2026-12-04T00:00:00Z')
-        self.assertEqual(activity[2]['item']['practice_id'], 'practice-used')
+        self.assertEqual(activity[2]['item']['id'], 'practice-own')
 
         status, _, body = self.get('/api/profile/profile-activity/practices')
         self.assertEqual(status, 200)
@@ -93,7 +93,7 @@ class MinimalServerTests(unittest.TestCase):
             conn.close()
         status, _, body = self.get('/api/profile/profile-activity/activity')
         self.assertEqual(status, 200)
-        self.assertEqual([item['type'] for item in json.loads(body)['items']], ['listing', 'reply', 'practice'])
+        self.assertEqual([item['type'] for item in json.loads(body)['items']], ['listing', 'practice'])
 
     def test_session_status_signout_and_retired_writes(self):
         from server import google_login

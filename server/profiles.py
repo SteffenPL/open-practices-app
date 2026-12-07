@@ -101,30 +101,10 @@ def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[di
 
 def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None = None) -> list[dict]:
     """Build chronological public activity from every original profile in a group."""
-    from server.practices import _practice_dto, _reply_dto, _attribution_select, _attribution_joins
     from server.reactions import decorate_practices
-    from server.groups import member_ids
-    members = member_ids(conn, profile_id)
-    marks = ",".join("?" for _ in members)
-    result: list[dict] = []
-    practices = conn.execute(
-        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('p', 'a')}
-           FROM practices p JOIN profiles a ON a.id=p.author_profile_id {_attribution_joins('p')}
-           WHERE p.author_profile_id IN ({marks}) AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
-        members,
-    ).fetchall()
-    published = [_practice_dto(row) for row in practices]
+    published = list_profile_practices(conn, profile_id)
     decorate_practices(conn, published, viewer_id)
-    result.extend({"type": "practice", "at": item["published_at"], "item": item} for item in published)
-
-    replies = conn.execute(
-        f"""SELECT r.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('r', 'a')}
-           FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id {_attribution_joins('r')}
-           JOIN practices parent ON parent.id=r.practice_id
-           WHERE r.author_profile_id IN ({marks}) AND r.deleted_at IS NULL AND parent.deleted_at IS NULL ORDER BY r.published_at DESC, r.id DESC""",
-        members,
-    ).fetchall()
-    result.extend({"type": "reply", "at": row["published_at"], "item": _reply_dto(row)} for row in replies)
+    result = [{"type": "practice", "at": item["published_at"], "item": item} for item in published]
 
     from server.listings import list_profile_listings
     for listing in list_profile_listings(conn, profile_id):
