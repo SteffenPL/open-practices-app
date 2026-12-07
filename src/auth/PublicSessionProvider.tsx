@@ -20,9 +20,6 @@ export function PublicSessionProvider({ children }: { children: ReactNode }) {
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
   }, [refresh])
-  const setDisplayName = useCallback((displayName: string) => {
-    setSession(current => current ? { ...current, displayName } : current)
-  }, [])
-  const value = useMemo(() => ({ session, loading, setDisplayName, refresh }), [session, loading, setDisplayName, refresh])
+  const value = useMemo(() => ({ session, loading, refresh }), [session, loading, refresh])
   return <PublicSessionContext.Provider value={value}>{children}</PublicSessionContext.Provider>
 }

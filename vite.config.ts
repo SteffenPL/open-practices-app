@@ -4,10 +4,10 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   base: '/',
-  server: process.env.OPEN_PRACTICES_DEV_API === '1' ? {
+  server: process.env.VITE_API_PORT || process.env.OPEN_PRACTICES_DEV_API === '1' ? {
     proxy: {
-      '/api': 'http://127.0.0.1:3110',
-      '/auth': 'http://127.0.0.1:3110',
+      '/api': `http://127.0.0.1:${process.env.VITE_API_PORT || process.env.PORT || '3110'}`,
+      '/auth': `http://127.0.0.1:${process.env.VITE_API_PORT || process.env.PORT || '3110'}`,
     },
   } : undefined,
   optimizeDeps: {

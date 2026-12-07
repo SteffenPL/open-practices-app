@@ -5,38 +5,54 @@ release=$(realpath "${1:?usage: install /opt/open-practices/releases/RELEASE}")
 case "$release" in /opt/open-practices/releases/*) ;; *) exit 2 ;; esac
 test -s "$release/dist/index.html"
 test -s "$release/server/server.py"
-test -s /var/lib/open-practices/app.sqlite
+cd /opt/open-practices
+previous=$(readlink -f current 2>/dev/null || :)
+
+restore_previous() {
+  if [[ -n "$previous" && -d "$previous/dist" && "$previous" != "$release" ]]; then
+    ln -sfn "$previous" .current-rollback
+    mv -Tf .current-rollback current
+    install -m 0644 "$previous/scripts/deploy/open-practices.service" /etc/systemd/system/
+    install -m 0644 "$previous/scripts/deploy/nginx.conf" /etc/nginx/conf.d/open-practices.conf
+    systemctl daemon-reload || true
+    if nginx -t; then
+      systemctl reload-or-restart nginx || true
+    fi
+    systemctl restart open-practices || true
+  fi
+}
+
 id -u open-practices >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin open-practices
 chown -R root:root "$release"
 chmod -R u=rwX,go=rX "$release"
-chown root:open-practices /var/lib/open-practices /var/lib/open-practices/app.sqlite
-chmod 0770 /var/lib/open-practices
-chmod 0660 /var/lib/open-practices/app.sqlite
 install -d -m 0700 /etc/open-practices
+# Keep the existing SQLite database untouched. Back it up when present so a
+# rollback to an older release still has its data.
+if [[ -s /var/lib/open-practices/app.sqlite ]]; then
+  "$release/scripts/deploy/backup" >/dev/null
+fi
 install -m 0644 "$release/scripts/deploy/open-practices.service" /etc/systemd/system/
 install -m 0644 "$release/scripts/deploy/nginx.conf" /etc/nginx/conf.d/open-practices.conf
-nginx -t
-# Keep a private recovery copy before changing the live runtime schema.
-backup_dir=$(/opt/open-practices/current/scripts/deploy/backup)
-systemctl stop open-practices || true
-if ! python3 "$release/scripts/deploy/migrate-body-first.py" /var/lib/open-practices/app.sqlite; then
-  systemctl start open-practices
+if ! nginx -t; then
+  restore_previous
   exit 1
 fi
-cd /opt/open-practices
-previous=$(readlink -f current || :)
-ln -sfn "$release" .current-next
-mv -Tf .current-next current
-systemctl daemon-reload
-systemctl enable open-practices nginx
-systemctl restart open-practices
-if ! curl -fsS --retry 5 --retry-all-errors http://127.0.0.1:3109/api/practices >/dev/null; then
-  if [[ -d "$previous/dist" && "$previous" != "$release" ]]; then
-    ln -sfn "$previous" .current-next
-    mv -Tf .current-next current
-  fi
-  install -o root -g open-practices -m 0660 "$backup_dir/app.sqlite" /var/lib/open-practices/app.sqlite
-  systemctl restart open-practices
+if ! ln -sfn "$release" .current-next || ! mv -Tf .current-next current; then
+  rm -f .current-next
+  restore_previous
   exit 1
 fi
-systemctl reload-or-restart nginx
+activate_release() {
+  systemctl daemon-reload || return 1
+  systemctl enable open-practices nginx || return 1
+  systemctl restart open-practices || return 1
+  curl -fsS --retry 5 --retry-all-errors http://127.0.0.1:3109/ >/dev/null || return 1
+  curl -fsS --retry 5 --retry-all-errors http://127.0.0.1:3109/api/practices |
+    python3 -c 'import json,sys; value=json.load(sys.stdin); assert value == {"items": [], "has_more": False}' || return 1
+  systemctl reload-or-restart nginx || return 1
+}
+
+if ! activate_release; then
+  restore_previous
+  exit 1
+fi

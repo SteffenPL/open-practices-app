@@ -10,7 +10,6 @@ export interface PublicSession {
 export interface SessionContextValue {
   session: PublicSession | null
   loading: boolean
-  setDisplayName: (displayName: string) => void
   refresh: () => Promise<void>
 }
 

@@ -7,6 +7,10 @@ install -d -m 0700 "$base"
 out=$(mktemp -d "$base/$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")
 sqlite3 -readonly /var/lib/open-practices/app.sqlite ".backup '$out/app.sqlite'"
 test "$(sqlite3 -readonly "$out/app.sqlite" 'PRAGMA integrity_check')" = ok
-readlink -f /opt/open-practices/current > "$out/release"
+if current=$(readlink -f /opt/open-practices/current 2>/dev/null); then
+  printf '%s\n' "$current" > "$out/release"
+else
+  printf '%s\n' 'no-current-release' > "$out/release"
+fi
 (cd "$out" && sha256sum app.sqlite > SHA256SUMS)
 echo "$out"
