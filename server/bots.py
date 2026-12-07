@@ -244,7 +244,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
     if path == "/api/bots":
         if handler.command in ("GET", "HEAD"):
             if not require_admin(): return True
-            rows = conn.execute(f"SELECT id, owner_profile_id, name, picture_url, is_default FROM bots WHERE owner_profile_id IN ({owner_marks}) ORDER BY is_default DESC, name COLLATE NOCASE", owner_profile_ids).fetchall()
+            rows = conn.execute(f"SELECT id, owner_profile_id, name, picture_url, is_default FROM bots WHERE owner_profile_id IN ({owner_marks}) ORDER BY (owner_profile_id = ?) DESC, is_default DESC, name COLLATE NOCASE", (*owner_profile_ids, profile_id)).fetchall()
             handler.send_json(200, {"items": [_bot_dto(row) for row in rows]})
             return True
         if handler.command == "POST":

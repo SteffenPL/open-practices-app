@@ -147,6 +147,6 @@ export function ProfileSettingsPage() {
       <a className="button-link" href="/auth/google/link/start">Link another Google account</a>
       {groupError && <p role="alert" className="profile-error">{groupError}</p>}
     </section>
-    <BotTokenSettings />
+    <BotTokenSettings key={JSON.stringify([profile?.id, ...members.map(member => member.id)])} />
   </main>
 }
