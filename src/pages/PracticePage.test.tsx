@@ -19,6 +19,7 @@ describe('Practice discussion', () => {
     }), { status: 200 }))
     render(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter initialEntries={[`/practices/${parentId}?reply=${replyId}`]}><Routes><Route path="/practices/:id" element={<PracticePage />} /></Routes></MemoryRouter></PublicSessionContext.Provider>)
     expect(await screen.findByText('First reply')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Use in coding session' }).getAttribute('href')).toBe(`/api/practices/${parentId}/context`)
     expect(screen.getByText('Parent Practice')).toBeTruthy()
     expect(screen.getByText('A response Practice')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Link to reply' }).getAttribute('href')).toBe(`/practices/${parentId}?reply=${replyId}`)

@@ -42,6 +42,7 @@ export function PracticePage() {
     {state === 'ready' && item && <>
       {item.parent_permalink && <p className="practice-parent">Response to <Link to={item.parent_permalink.replace('/#', '')}>the parent Practice</Link></p>}
       <PracticeCard key={item.id} item={item} onDeleted={() => setItem({ ...item, body: null, deleted: true })} />
+      {!item.deleted && <p className="practice-parent"><a href={`/api/practices/${encodeURIComponent(id)}/context`}>Use in coding session</a></p>}
       {!item.deleted && <div className="practice-response-action"><button type="button" onClick={() => setShowPracticeComposer(value => !value)}>Reply with a practice</button></div>}
       {!item.deleted && showPracticeComposer && <PracticeEditor parentPracticeId={id} onPublished={published => {
         if ('parent_practice_id' in published) setChildren(current => [published, ...current])
