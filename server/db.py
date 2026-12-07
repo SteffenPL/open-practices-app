@@ -41,7 +41,8 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             body TEXT NOT NULL,
             published_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
-            parent_practice_id TEXT REFERENCES practices(id)
+            parent_practice_id TEXT REFERENCES practices(id),
+            deleted_at TEXT
         );
         CREATE TABLE IF NOT EXISTS practice_replies (
             id TEXT PRIMARY KEY,
@@ -50,7 +51,8 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             body TEXT NOT NULL,
             published_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
-            reply_to_id TEXT REFERENCES practice_replies(id) ON DELETE SET NULL
+            reply_to_id TEXT REFERENCES practice_replies(id) ON DELETE SET NULL,
+            deleted_at TEXT
         );
         CREATE INDEX IF NOT EXISTS practice_replies_order
             ON practice_replies(practice_id, published_at, id);
@@ -76,6 +78,11 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(practices)")}
     if "parent_practice_id" not in columns:
         conn.execute("ALTER TABLE practices ADD COLUMN parent_practice_id TEXT REFERENCES practices(id)")
+    if "deleted_at" not in columns:
+        conn.execute("ALTER TABLE practices ADD COLUMN deleted_at TEXT")
+    reply_columns = {row[1] for row in conn.execute("PRAGMA table_info(practice_replies)")}
+    if "deleted_at" not in reply_columns:
+        conn.execute("ALTER TABLE practice_replies ADD COLUMN deleted_at TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS practices_parent ON practices(parent_practice_id, published_at, id)")
     listing_columns = {row[1] for row in conn.execute("PRAGMA table_info(github_listings)")}
     if "github_ref" not in listing_columns:

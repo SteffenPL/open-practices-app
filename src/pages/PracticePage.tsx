@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { PracticeCard, PracticeBody, PracticeEditor, type PracticeItem, type ReplyItem } from './PracticeEditor'
+import { usePublicSession } from '../auth/usePublicSession'
 
 export function PracticePage() {
+  const { session } = usePublicSession()
   const { id = '' } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const [item, setItem] = useState<PracticeItem | null>(null)
@@ -11,6 +13,8 @@ export function PracticePage() {
   const [replyTo, setReplyTo] = useState<string | undefined>(undefined)
   const [showPracticeComposer, setShowPracticeComposer] = useState(false)
   const [state, setState] = useState<'loading' | 'missing' | 'ready' | 'error'>('loading')
+  const [editingReply, setEditingReply] = useState<string | null>(null)
+  const [actionError, setActionError] = useState('')
   useEffect(() => {
     let active = true
     fetch(`/api/practices/${encodeURIComponent(id)}`, { headers: { Accept: 'application/json' } })
@@ -48,9 +52,10 @@ export function PracticePage() {
         {replies.map(reply => <article className={`discussion-reply${searchParams.get('reply') === reply.id ? ' discussion-reply-target' : ''}`} id={`reply-${reply.id}`} key={reply.id}>
           {reply.reply_to_id && <p className="reply-target">Reply to <Link to={`/practices/${id}?reply=${reply.reply_to_id}`}>an earlier reply</Link></p>}
           <header className="practice-byline"><span className="practice-avatar" aria-hidden="true">{reply.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{reply.author.display_name}</strong><time dateTime={reply.published_at}>{new Date(reply.published_at).toLocaleString()}</time></header>
-          <PracticeBody body={reply.body} />
-          <footer><Link to={`/practices/${id}?reply=${reply.id}`}>Link to reply</Link><button type="button" onClick={() => { setReplyTo(reply.id); setSearchParams({ reply: reply.id }) }}>Reply to this</button></footer>
+          {editingReply === reply.id && reply.body ? <PracticeEditor initialBody={reply.body} editUrl={`/api/practices/${id}/replies/${reply.id}`} onPublished={updated => { if ('practice_id' in updated) setReplies(current => current.map(entry => entry.id === reply.id ? updated : entry)); setEditingReply(null) }} /> : reply.deleted ? <p className="practice-deleted">Reply deleted</p> : <PracticeBody body={reply.body} />}
+          <footer><Link to={`/practices/${id}?reply=${reply.id}`}>Link to reply</Link>{!reply.deleted && <button type="button" onClick={() => { setReplyTo(reply.id); setSearchParams({ reply: reply.id }) }}>Reply to this</button>}{session?.profileId === reply.author.id && !reply.deleted && <><button type="button" onClick={() => setEditingReply(editingReply === reply.id ? null : reply.id)}>{editingReply === reply.id ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={async () => { if (!window.confirm('Delete this reply?')) return; const response = await fetch(`/api/practices/${id}/replies/${reply.id}`, { method: 'DELETE', credentials: 'same-origin' }); if (response.ok) setReplies(current => current.map(entry => entry.id === reply.id ? { ...entry, body: null, deleted: true } : entry)); else setActionError('Could not delete this reply.') }}>Delete</button></>}</footer>
         </article>)}
+        {actionError && <p className="composer-error" role="alert">{actionError}</p>}
         <PracticeEditor key={replyTo ?? 'discussion'} discussionId={id} replyToId={replyTo} onPublished={published => {
           if ('practice_id' in published) setReplies(current => [...current, published])
           setReplyTo(undefined); setSearchParams({})

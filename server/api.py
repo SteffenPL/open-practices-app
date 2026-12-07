@@ -7,7 +7,8 @@ from urllib.parse import parse_qs
 
 from server import google_login
 from server.db import get_db
-from server.practices import create_practice, create_reply, get_practice, list_children, list_practices, list_replies
+from server.practices import (create_practice, create_reply, delete_contribution, get_practice,
+                              list_children, list_practices, list_replies, update_contribution)
 
 MAX_REQUEST_BYTES = 1_050_000
 PRACTICE_ID = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -127,11 +128,52 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
 
         if path.startswith("/api/practices/"):
             suffix = path[len("/api/practices/"):]
+            contribution_match = re.fullmatch(r"([0-9a-fA-F-]{36})(?:/replies/([0-9a-fA-F-]{36}))?", suffix)
+            if contribution_match and (handler.command in ("PATCH", "DELETE")):
+                practice_id, reply_id = contribution_match.groups()
+                kind, item_id = ("reply", reply_id) if reply_id else ("practice", practice_id)
+                actor = _bearer_actor(handler, conn)
+                if actor is False:
+                    handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
+                    return True
+                if actor and actor["tier"] == "read-only":
+                    handler.send_json(403, {"error": "This access token is read-only."})
+                    return True
+                if not actor and not _same_origin(handler):
+                    handler.send_json(403, {"error": "Requests must come from this site."})
+                    return True
+                profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn)
+                if profile is None:
+                    handler.send_json(401, {"error": "Sign in to edit or delete contributions."})
+                    return True
+                try:
+                    if handler.command == "PATCH":
+                        data = _body(handler)
+                        if set(data) != {"body"}:
+                            raise ValueError("Only the body can be changed.")
+                        status, item = update_contribution(conn, kind, item_id, profile["id"], data["body"])
+                        if status == 200:
+                            handler.send_json(200, {"item": item})
+                        elif status == 409:
+                            handler.send_json(409, {"error": "The one-hour edit window has closed."})
+                        else:
+                            handler.send_json(status, {"error": "Contribution not found or not owned by this profile."})
+                    else:
+                        status = delete_contribution(conn, kind, item_id, profile["id"])
+                        if status == 204:
+                            handler.send_response(204); handler.end_headers()
+                        else:
+                            handler.send_json(404, {"error": "Contribution not found or not owned by this profile."})
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                    conn.rollback()
+                    handler.send_json(400, {"error": str(exc)})
+                return True
             reply_match = re.fullmatch(r"([0-9a-fA-F-]{36})/replies", suffix)
             if reply_match:
                 practice_id = reply_match.group(1)
                 if handler.command == "GET":
-                    if get_practice(conn, practice_id) is None:
+                    parent = get_practice(conn, practice_id)
+                    if parent is None or parent["deleted"]:
                         handler.send_json(404, {"error": "Practice not found."})
                     else:
                         handler.send_json(200, {"items": list_replies(conn, practice_id)})
