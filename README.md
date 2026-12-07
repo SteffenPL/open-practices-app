@@ -41,6 +41,10 @@ python3 -m unittest discover -t . -s server -p 'test_*.py'
 python3 -m unittest discover -s tests/server -p 'test_*.py'
 ```
 
+### Open the signed-in editor
+
+After `npm ci`, run `npm run dev:editor`. It opens the feed in your default browser as **Test writer**, with live reload and a blank composer. If the browser stays closed, open the local URL printed in the terminal. You can type and try formatting without Google credentials. Publishing and uploads require the full API. Press Ctrl+C to stop the preview.
+
 ### Browser tests
 
 Install Chromium once after `npm ci`, then run the editor layout checks locally.
