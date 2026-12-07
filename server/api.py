@@ -106,6 +106,18 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         from server.listings import handle_routes as handle_listing_routes
         if handle_listing_routes(handler, conn, path, query):
             return True
+        if path == "/api/search":
+            if handler.command not in ("GET", "HEAD"):
+                _method_not_allowed(handler, "GET, HEAD")
+                return True
+            from server.search import search_destination
+            try:
+                results = search_destination(conn, query.get("url", [None])[0])
+            except ValueError as exc:
+                handler.send_json(400, {"error": str(exc)})
+                return True
+            handler.send_json(200, results)
+            return True
         if path == "/api/practices":
             if handler.command in ("GET", "HEAD"):
                 try:
