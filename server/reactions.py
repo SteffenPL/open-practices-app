@@ -62,26 +62,23 @@ def decorate_replies(conn: sqlite3.Connection, items: list[dict], viewer_id: str
 
 def set_reaction(conn: sqlite3.Connection, profile_id: str, target_type: str, target_id: str, reaction: str, active: bool, grouped: bool = True) -> dict:
     from server.groups import member_ids, primary_id
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     members = member_ids(conn, profile_id) if grouped else [profile_id]
     marks = ",".join("?" for _ in members)
-    stored_profile_id = primary_id(conn, profile_id) if grouped else profile_id
+    selector = f"profile_id IN ({marks}) AND target_type=? AND target_id=? AND reaction=?"
+    params = (*members, target_type, target_id, reaction)
     if active:
-        conn.execute(f"DELETE FROM practice_reactions WHERE profile_id IN ({marks}) AND target_type=? AND target_id=? AND reaction=?",
-                     (*members, target_type, target_id, reaction))
+        owner = primary_id(conn, profile_id) if grouped else profile_id
         conn.execute(
-            "INSERT OR IGNORE INTO practice_reactions(profile_id,target_type,target_id,reaction,created_at) VALUES(?,?,?,?,?)",
-            (stored_profile_id, target_type, target_id, reaction, _now()),
+            f"INSERT INTO practice_reactions(profile_id,target_type,target_id,reaction,created_at) "
+            f"SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM practice_reactions WHERE {selector})",
+            (owner, target_type, target_id, reaction, _now(), *params),
         )
     else:
-        conn.execute(
-            f"DELETE FROM practice_reactions WHERE profile_id IN ({marks}) AND target_type=? AND target_id=? AND reaction=?",
-            (*members, target_type, target_id, reaction),
-        )
+        conn.execute(f"DELETE FROM practice_reactions WHERE {selector}", params)
+    row = conn.execute(f"SELECT created_at FROM practice_reactions WHERE {selector} ORDER BY created_at DESC LIMIT 1", params).fetchone()
     conn.commit()
-    row = conn.execute(
-        "SELECT created_at FROM practice_reactions WHERE profile_id=? AND target_type=? AND target_id=? AND reaction=?",
-        (stored_profile_id, target_type, target_id, reaction),
-    ).fetchone()
     rows = conn.execute(
         "SELECT profile_id FROM practice_reactions WHERE target_type=? AND target_id=? AND reaction=?",
         (target_type, target_id, reaction),
