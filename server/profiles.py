@@ -85,38 +85,44 @@ def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[s
 
 
 def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[dict]:
-    """List Practices published by this original profile, newest first."""
+    """List Practices published by any linked original profile, newest first."""
     from server.practices import _practice_dto
+    from server.groups import member_ids
+    members = member_ids(conn, profile_id)
+    marks = ",".join("?" for _ in members)
     rows = conn.execute(
-        """SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id
-           WHERE p.author_profile_id=? AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
-        (profile_id,),
+           WHERE p.author_profile_id IN ({marks}) AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
+        members,
     ).fetchall()
     return [_practice_dto(row) for row in rows]
 
 
 def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None = None) -> list[dict]:
-    """Build chronological public activity from one original profile's records."""
+    """Build chronological public activity from every original profile in a group."""
     from server.practices import _practice_dto, _reply_dto
     from server.reactions import decorate_practices
+    from server.groups import member_ids
+    members = member_ids(conn, profile_id)
+    marks = ",".join("?" for _ in members)
     result: list[dict] = []
     practices = conn.execute(
-        """SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id
-           WHERE p.author_profile_id=? AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
-        (profile_id,),
+           WHERE p.author_profile_id IN ({marks}) AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
+        members,
     ).fetchall()
     published = [_practice_dto(row) for row in practices]
     decorate_practices(conn, published, viewer_id)
     result.extend({"type": "practice", "at": item["published_at"], "item": item} for item in published)
 
     replies = conn.execute(
-        """SELECT r.*, a.id AS author_id, a.display_name, a.picture_url
+        f"""SELECT r.*, a.id AS author_id, a.display_name, a.picture_url
            FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id
            JOIN practices parent ON parent.id=r.practice_id
-           WHERE r.author_profile_id=? AND r.deleted_at IS NULL AND parent.deleted_at IS NULL ORDER BY r.published_at DESC, r.id DESC""",
-        (profile_id,),
+           WHERE r.author_profile_id IN ({marks}) AND r.deleted_at IS NULL AND parent.deleted_at IS NULL ORDER BY r.published_at DESC, r.id DESC""",
+        members,
     ).fetchall()
     result.extend({"type": "reply", "at": row["published_at"], "item": _reply_dto(row)} for row in replies)
 

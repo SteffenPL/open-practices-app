@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import './profile.css'
 import { BotTokenSettings } from './BotTokenSettings'
@@ -10,8 +10,10 @@ interface ProfileIdentity {
   githubHandle: string | null
   pictureUrl: string | null
 }
+interface GroupMember extends ProfileIdentity { primary: boolean }
 
 export function ProfileSettingsPage() {
+  const location = useLocation()
   const { session, loading: sessionLoading, refresh } = usePublicSession()
   const [profile, setProfile] = useState<ProfileIdentity | null>(null)
   const [displayName, setDisplayName] = useState('')
@@ -21,6 +23,13 @@ export function ProfileSettingsPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [members, setMembers] = useState<GroupMember[]>([])
+  const [groupError, setGroupError] = useState('')
+  const [groupBusy, setGroupBusy] = useState(false)
+  useEffect(() => {
+    const message = new URLSearchParams(location.search).get('linkError')
+    if (message) setGroupError(message)
+  }, [location.search])
 
   useEffect(() => {
     if (sessionLoading || !session?.signedIn) {
@@ -44,6 +53,46 @@ export function ProfileSettingsPage() {
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [session?.signedIn, sessionLoading])
+
+  async function refreshGroup() {
+    const response = await fetch('/api/profile/groups', { cache: 'no-store', headers: { Accept: 'application/json' } })
+    const value = await response.json() as { members?: GroupMember[]; error?: string }
+    if (!response.ok) throw new Error(value.error || 'Linked profiles could not be loaded.')
+    setMembers(Array.isArray(value.members) ? value.members : [])
+  }
+
+  useEffect(() => {
+    if (!session?.signedIn) return
+    let active = true
+    fetch('/api/profile/groups', { cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(async response => {
+        const value = await response.json() as { members?: GroupMember[]; error?: string }
+        if (!response.ok) throw new Error(value.error || 'Linked profiles could not be loaded.')
+        if (active) setMembers(Array.isArray(value.members) ? value.members : [])
+      })
+      .catch(reason => { if (active) setGroupError(reason instanceof Error ? reason.message : 'Linked profiles could not be loaded.') })
+    return () => { active = false }
+  }, [session?.signedIn])
+
+  async function groupAction(url: string, init: RequestInit) {
+    setGroupBusy(true)
+    setGroupError('')
+    try {
+      const response = await fetch(url, { ...init, headers: { Accept: 'application/json', 'X-Open-Practices': '1', ...(init.headers || {}) } })
+      const value = await response.json() as { error?: string; profile?: ProfileIdentity }
+      if (!response.ok) throw new Error(value.error || 'Linked profiles could not be updated.')
+      if (value.profile) {
+        setProfile(value.profile)
+        setDisplayName(value.profile.displayName || '')
+        setPictureUrl(value.profile.pictureUrl || '')
+        setGithubHandle(value.profile.githubHandle || '')
+      }
+      await refreshGroup()
+      await refresh()
+    } catch (reason) {
+      setGroupError(reason instanceof Error ? reason.message : 'Linked profiles could not be updated.')
+    } finally { setGroupBusy(false) }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -87,6 +136,17 @@ export function ProfileSettingsPage() {
       {saved && <p role="status">Profile updated.</p>}
       <button className="primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
     </form>
+    <section aria-labelledby="linked-profiles-title" className="linked-profiles">
+      <h2 id="linked-profiles-title">Linked profiles</h2>
+      <p>Link another Google account after signing in to that account. Both identities must be verified with Google.</p>
+      {members.map(member => <div className="linked-profile" key={member.id}>
+        <span>{member.displayName || 'Profile'} {member.primary && <strong>(primary)</strong>}</span>
+        {!member.primary && <button type="button" disabled={groupBusy} onClick={() => void groupAction('/api/profile/groups/primary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ primaryId: member.id }) })}>Make primary</button>}
+        {members.length > 1 && <button type="button" disabled={groupBusy} onClick={() => void groupAction(`/api/profile/groups/${encodeURIComponent(member.id)}`, { method: 'DELETE' })}>Unlink</button>}
+      </div>)}
+      <a className="button-link" href="/auth/google/link/start">Link another Google account</a>
+      {groupError && <p role="alert" className="profile-error">{groupError}</p>}
+    </section>
     <BotTokenSettings />
   </main>
 }

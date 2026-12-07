@@ -22,6 +22,8 @@ def _is_deleted(conn: sqlite3.Connection, target_type: str, target_id: str) -> b
 
 
 def decorate_practices(conn: sqlite3.Connection, items: list[dict], viewer_id: str | None = None) -> list[dict]:
+    from server.groups import member_ids, primary_id
+    viewer_members = set(member_ids(conn, viewer_id)) if viewer_id else set()
     for item in items:
         if _is_deleted(conn, "practice", item["id"]):
             item["like_count"] = 0; item["liked_by_me"] = False
@@ -33,16 +35,18 @@ def decorate_practices(conn: sqlite3.Connection, items: list[dict], viewer_id: s
         ).fetchall()
         likes = [row for row in rows if row["reaction"] == "like"]
         uses = [row for row in rows if row["reaction"] == "use"]
-        item["like_count"] = len(likes)
-        item["liked_by_me"] = bool(viewer_id and any(row["profile_id"] == viewer_id for row in likes))
-        mine = next((row for row in uses if viewer_id and row["profile_id"] == viewer_id), None)
-        item["use_count"] = len(uses)
+        item["like_count"] = len({primary_id(conn, row["profile_id"]) for row in likes})
+        item["liked_by_me"] = bool(viewer_members and any(row["profile_id"] in viewer_members for row in likes))
+        mine = next((row for row in uses if row["profile_id"] in viewer_members), None)
+        item["use_count"] = len({primary_id(conn, row["profile_id"]) for row in uses})
         item["used_by_me"] = mine is not None
         item["used_at"] = mine["created_at"] if mine else None
     return items
 
 
 def decorate_replies(conn: sqlite3.Connection, items: list[dict], viewer_id: str | None = None) -> list[dict]:
+    from server.groups import member_ids, primary_id
+    viewer_members = set(member_ids(conn, viewer_id)) if viewer_id else set()
     for item in items:
         if _is_deleted(conn, "reply", item["id"]):
             item["like_count"] = 0; item["liked_by_me"] = False
@@ -51,39 +55,49 @@ def decorate_replies(conn: sqlite3.Connection, items: list[dict], viewer_id: str
             "SELECT profile_id FROM practice_reactions WHERE target_type='reply' AND target_id=? AND reaction='like'",
             (item["id"],),
         ).fetchall()
-        item["like_count"] = len(rows)
-        item["liked_by_me"] = bool(viewer_id and any(row["profile_id"] == viewer_id for row in rows))
+        item["like_count"] = len({primary_id(conn, row["profile_id"]) for row in rows})
+        item["liked_by_me"] = bool(viewer_members and any(row["profile_id"] in viewer_members for row in rows))
     return items
 
 
-def set_reaction(conn: sqlite3.Connection, profile_id: str, target_type: str, target_id: str, reaction: str, active: bool) -> dict:
+def set_reaction(conn: sqlite3.Connection, profile_id: str, target_type: str, target_id: str, reaction: str, active: bool, grouped: bool = True) -> dict:
+    from server.groups import member_ids, primary_id
+    members = member_ids(conn, profile_id) if grouped else [profile_id]
+    marks = ",".join("?" for _ in members)
+    stored_profile_id = primary_id(conn, profile_id) if grouped else profile_id
     if active:
+        conn.execute(f"DELETE FROM practice_reactions WHERE profile_id IN ({marks}) AND target_type=? AND target_id=? AND reaction=?",
+                     (*members, target_type, target_id, reaction))
         conn.execute(
             "INSERT OR IGNORE INTO practice_reactions(profile_id,target_type,target_id,reaction,created_at) VALUES(?,?,?,?,?)",
-            (profile_id, target_type, target_id, reaction, _now()),
+            (stored_profile_id, target_type, target_id, reaction, _now()),
         )
     else:
         conn.execute(
-            "DELETE FROM practice_reactions WHERE profile_id=? AND target_type=? AND target_id=? AND reaction=?",
-            (profile_id, target_type, target_id, reaction),
+            f"DELETE FROM practice_reactions WHERE profile_id IN ({marks}) AND target_type=? AND target_id=? AND reaction=?",
+            (*members, target_type, target_id, reaction),
         )
     conn.commit()
     row = conn.execute(
         "SELECT created_at FROM practice_reactions WHERE profile_id=? AND target_type=? AND target_id=? AND reaction=?",
-        (profile_id, target_type, target_id, reaction),
+        (stored_profile_id, target_type, target_id, reaction),
     ).fetchone()
-    count = conn.execute(
-        "SELECT COUNT(*) FROM practice_reactions WHERE target_type=? AND target_id=? AND reaction=?",
+    rows = conn.execute(
+        "SELECT profile_id FROM practice_reactions WHERE target_type=? AND target_id=? AND reaction=?",
         (target_type, target_id, reaction),
-    ).fetchone()[0]
+    ).fetchall()
+    count = len({primary_id(conn, reaction_row["profile_id"]) for reaction_row in rows})
     return {"active": row is not None, "count": count, "created_at": row["created_at"] if row else None}
 
 
 def list_used(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None = None) -> list[dict]:
     from server.practices import get_practice
+    from server.groups import member_ids
+    members = member_ids(conn, profile_id)
+    marks = ",".join("?" for _ in members)
     rows = conn.execute(
-        "SELECT target_id, created_at FROM practice_reactions WHERE profile_id=? AND target_type='practice' AND reaction='use' ORDER BY created_at DESC, target_id",
-        (profile_id,),
+        f"SELECT target_id, MIN(created_at) AS created_at FROM practice_reactions WHERE profile_id IN ({marks}) AND target_type='practice' AND reaction='use' GROUP BY target_id ORDER BY created_at DESC, target_id",
+        members,
     ).fetchall()
     result = []
     for row in rows:
@@ -124,7 +138,8 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         else:
             subject = google_login.session_owner(handler)
             if subject:
-                viewer_id = ensure_profile(conn, subject)["id"]
+                from server.groups import primary_id
+                viewer_id = primary_id(conn, ensure_profile(conn, subject)["id"])
         handler.send_json(200, {"items": list_used(conn, profile_id, viewer_id)})
         return True
     kind, target_id, reaction = reaction_route.groups()
@@ -163,6 +178,6 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         handler.send_json(404, {"error": "Reaction target not found."}); return True
     if _is_deleted(conn, target_type, target_id):
         handler.send_json(404, {"error": "Reaction target not found."}); return True
-    result = set_reaction(conn, profile["id"], target_type, target_id, reaction, handler.command == "POST")
+    result = set_reaction(conn, profile["id"], target_type, target_id, reaction, handler.command == "POST", grouped=actor is None)
     handler.send_json(200, result)
     return True
