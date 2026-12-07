@@ -87,6 +87,7 @@ class GoogleLoginTests(unittest.TestCase):
         headers = dict(start.response_headers)
         params = parse_qs(urlsplit(headers["Location"]).query)
         self.assertEqual(params["prompt"], ["select_account"])
+        self.assertEqual(params["scope"], ["openid profile"])
         flow_cookie = next(value.split(";", 1)[0] for name, value in start.response_headers if name == "Set-Cookie")
         callback = Request("/auth/google/callback?code=simulated&state=" + params["state"][0], flow_cookie)
         self.assertTrue(login.handle_google(callback, "/auth/google/callback"))

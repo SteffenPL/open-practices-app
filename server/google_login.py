@@ -158,7 +158,7 @@ def handle_google(handler, path):
             return True
         verifier = secrets.token_urlsafe(48)
         params = urlencode(dict(client_id=client_id, redirect_uri=CALLBACK, response_type="code",
-                                scope="openid", state=digest("link-state:" + verifier),
+                                scope="openid profile", state=digest("link-state:" + verifier),
                                 code_challenge=digest(verifier), code_challenge_method="S256",
                                 prompt="select_account"))
         reply(handler, 303, location="https://accounts.google.com/o/oauth2/v2/auth?" + params,
@@ -173,7 +173,7 @@ def handle_google(handler, path):
     elif path.endswith("/start"):
         verifier = secrets.token_urlsafe(48)
         params = urlencode(dict(client_id=client_id, redirect_uri=CALLBACK, response_type="code",
-                                scope="openid", state=digest("state:" + verifier),
+                                scope="openid profile", state=digest("state:" + verifier),
                                 code_challenge=digest(verifier), code_challenge_method="S256"))
         reply(handler, 303, location="https://accounts.google.com/o/oauth2/v2/auth?" + params,
               cookies=[cookie(FLOW, sign(FLOW, verifier, 600), 600)])

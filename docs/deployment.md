@@ -42,6 +42,8 @@ Use a Google Cloud project with an **External** audience and create a **Web appl
 https://open-practices.exe.xyz/auth/google/callback
 ```
 
+Sign-in and linking request `openid profile` to populate optional display-name and picture defaults when Google supplies them. [Google OpenID Connect scopes](https://developers.google.com/identity/openid-connect/openid-connect#obtaininguserprofileinformation).
+
 Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `/etc/open-practices/google.env` on the VM, owned by root with mode 0600. Use one assignment per line. Restart `open-practices.service` and visit `https://open-practices.exe.xyz/auth/google/start`. Verify that sign-in returns to the site and that sign-out clears the session. See [Google's web server OAuth guide](https://developers.google.com/identity/protocols/oauth2/web-server).
 
 ## Recover the previous website
