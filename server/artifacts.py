@@ -85,6 +85,12 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
             labeled = share_labeled_artifact(conn, row)
             handler.send_json(200, {"item": {"id": artifact_id, "title": row["title"], "category": row["category"], "permalink": f"/artifacts/{artifact_id}", "sharePath": labeled["share_path"], "removed": bool(row["deleted_at"])}})
         return True
+    if ((handler.command == "POST" and path != "/api/artifacts")
+            or (handler.command in ("PATCH", "DELETE") and path == "/api/artifacts")):
+        handler.send_response(405)
+        handler.send_header("Allow", "POST on /api/artifacts; PATCH, DELETE on an artifact URL")
+        handler.end_headers()
+        return True
     if handler.command not in ("POST", "PATCH", "DELETE"):
         handler.send_response(405); handler.send_header("Allow", "POST, PATCH, DELETE"); handler.end_headers(); return True
     from server.api import _body, _same_origin, MAX_CONTRIBUTION_REQUEST_BYTES
@@ -106,6 +112,8 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         if not subject: handler.send_json(401, {"error": "Sign in to maintain artifacts."}); return True
         from server.profiles import ensure_profile
         profile_id = ensure_profile(conn, subject)["id"]
+        from server.groups import primary_id
+        profile_id = primary_id(conn, profile_id)
     if not conn.in_transaction:
         conn.execute("BEGIN IMMEDIATE")
     aid = path.rsplit("/",1)[-1] if path != "/api/artifacts" else None
@@ -134,7 +142,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         candidate_source = payload.get("sourceUrl")
         candidate_source = candidate_source.strip() if isinstance(candidate_source, str) else ""
         category,title,description,instructions,parsed=_validate(payload,row["category"],verify_source=candidate_source != (row["source_url"] or ""))
-        fields=parsed[:4] if parsed else (None,None,"",""); slug=_allocate(conn,profile_id,category,title,aid)
+        fields=parsed[:4] if parsed else (None,None,"",""); slug=_allocate(conn,row["profile_id"],category,title,aid)
         conn.execute("UPDATE artifacts SET title=?,slug=?,description=?,instructions=?,source_url=?,github_owner=?,github_repo=?,github_folder=?,github_ref=?,editor_actor_type=?,editor_bot_id=?,editor_profile_id=? WHERE id=?",(title,slug,description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,aid))
         conn.commit(); handler.send_json(200,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"}})
     except (ValueError,UnicodeError,json.JSONDecodeError) as e: conn.rollback(); handler.send_json(400,{"error":str(e)})

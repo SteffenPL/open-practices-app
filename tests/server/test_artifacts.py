@@ -15,6 +15,9 @@ class Handler:
         self.rfile = io.BytesIO(self.payload)
         self.headers = {"Origin": "https://example.test", "Host": "example.test", "X-Forwarded-Proto": "https", "Content-Length": str(len(self.payload)), **(headers or {})}
         self.response = None
+    def send_response(self, status): self.response = status, {}
+    def send_header(self, *_): pass
+    def end_headers(self): pass
     def send_json(self, status, data): self.response = status, data
 
 
@@ -178,6 +181,21 @@ class ArtifactApiTests(unittest.TestCase):
             handler = Handler(method, {"category":"bundle", "title":"Changed", "instructions":""} if method == "PATCH" else None)
             handle_routes(handler, self.conn, "/api/artifacts/11111111-1111-4111-8111-111111111111")
             self.assertEqual(handler.response[0], 404)
+
+    @patch("server.google_login.session_owner", return_value="subject-1")
+    def test_collection_and_detail_urls_enforce_method_path_contract(self, _session):
+        rich = {"root":{"type":"root","children":[{"type":"paragraph","children":[{"type":"text","text":"Instructions"}]}]}}
+        payload = {"category":"skill","title":"Method contract","description":"Use when testing API contracts","instructions":json.dumps(rich)}
+        detail_post=Handler("POST",payload)
+        handle_routes(detail_post,self.conn,"/api/artifacts/11111111-1111-4111-8111-111111111111")
+        self.assertEqual(detail_post.response[0],405)
+        patch_collection=Handler("PATCH",payload)
+        handle_routes(patch_collection,self.conn,"/api/artifacts")
+        self.assertEqual(patch_collection.response[0],405)
+        delete_collection=Handler("DELETE")
+        handle_routes(delete_collection,self.conn,"/api/artifacts")
+        self.assertEqual(delete_collection.response[0],405)
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM artifacts").fetchone()[0],0)
 
 class ArtifactHtmlTests(unittest.TestCase):
     def test_rich_content_escapes_text_and_rejects_unsafe_link_targets(self):
