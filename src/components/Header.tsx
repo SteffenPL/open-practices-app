@@ -50,6 +50,7 @@ export function Header(_props?: Record<string, never>) {
         </Link>
         <nav className="section-nav" aria-label="Open Practices">
           <NavLink to="/" end>Practices</NavLink>
+          <NavLink to="/search">Search</NavLink>
           <NavLink to="/about">About</NavLink>
         </nav>
         <nav className="site-nav" aria-label="Account">

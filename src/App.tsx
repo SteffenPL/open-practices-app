@@ -6,6 +6,7 @@ import { PublicSessionProvider } from './auth/PublicSessionProvider'
 import { AboutPage } from './pages/AboutPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
+import { SearchPage } from './pages/SearchPage'
 
 function Shell() {
   return (
@@ -14,6 +15,7 @@ function Shell() {
       <Routes>
         <Route path="/" element={<TimelineFeed />} />
         <Route path="/about" element={<AboutPage />} />
+        <Route path="/search" element={<SearchPage />} />
         <Route path="/profile/:profileId" element={<ProfilePage />} />
         <Route path="/settings" element={<ProfileSettingsPage />} />
         <Route path="/practices/:id" element={<PracticePage />} />
