@@ -37,8 +37,6 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
   async function publish() {
     if (!session?.signedIn || !state) return
     const body = state.toJSON()
-    const text = state.read(() => $getRoot().getTextContent())
-    if (!text.trim() && !JSON.stringify(body).includes('"type":"image"')) { setError('Add text or an image before publishing.'); return }
     setBusy(true); setError('')
     try {
       const response = await fetch(editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {

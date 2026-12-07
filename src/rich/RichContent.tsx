@@ -29,6 +29,7 @@ export class UrlPreviewNode extends DecoratorNode<ReactNode> {
   __title: string
   __collapsed: boolean
   static getType() { return 'url-preview' }
+  isInline() { return false }
   static clone(node: UrlPreviewNode) { return new UrlPreviewNode(node.__url, node.__title, node.__collapsed, node.__key) }
   static importJSON(serialized: SerializedUrlPreviewNode) { return $createUrlPreviewNode(serialized.url, serialized.title, serialized.collapsed) }
   constructor(url: string, title = '', collapsed = false, key?: NodeKey) { super(key); this.__url = url; this.__title = title; this.__collapsed = collapsed }
