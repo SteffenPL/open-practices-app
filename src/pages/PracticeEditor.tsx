@@ -5,12 +5,13 @@ import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { LinkNode } from '@lexical/link'
 import { $getRoot, type EditorState, type LexicalEditor } from 'lexical'
 import { Link } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 
 const theme = { paragraph: 'practice-editor-paragraph' }
-const config = { namespace: 'OpenPractices', theme, onError(error: Error) { throw error } }
+const config = { namespace: 'OpenPractices', theme, nodes: [LinkNode], onError(error: Error) { throw error } }
 
 function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState) => void; onEditor: (editor: LexicalEditor) => void }) {
   const [editor] = useLexicalComposerContext()
@@ -18,13 +19,21 @@ function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string }) {
+export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, sourceUrl }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; sourceUrl?: string }) {
   const { session } = usePublicSession()
   const [state, setState] = useState<EditorState | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const editorRef = useRef<LexicalEditor | null>(null)
   const replying = Boolean(discussionId)
+  const safeSource = (() => {
+    try { const url = new URL(sourceUrl || ''); return url.protocol === 'https:' && url.hostname === 'github.com' ? url.href : undefined }
+    catch { return undefined }
+  })()
+  const initialConfig = safeSource ? {
+    ...config,
+    editorState: JSON.stringify({ root: { children: [{ children: [{ children: [{ detail: 0, format: 0, mode: 'normal', style: '', text: safeSource, type: 'text', version: 1 }], direction: null, format: '', indent: 0, type: 'link', version: 1, url: safeSource, rel: null, target: null, title: null }], direction: null, format: '', indent: 0, type: 'paragraph', version: 1 }], direction: null, format: '', indent: 0, type: 'root', version: 1 } }),
+  } : config
   async function publish() {
     if (!session?.signedIn || !state) return
     const body = state.toJSON()
@@ -49,7 +58,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     <h2>{replying ? (replyToId ? 'Reply to this reply' : 'Join the discussion') : 'Share a practice'}</h2>
     {!session?.signedIn && <p className="composer-signin">Sign in to {replying ? 'reply' : 'share what works for you'}. <a href="/auth/google/start">Sign in</a></p>}
     {session?.signedIn && <>
-      <LexicalComposer initialConfig={config}>
+      <LexicalComposer key={safeSource || 'blank'} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">
           <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label="Practice text" />} placeholder={<div className="practice-editor-placeholder">A sentence is enough to get started…</div>} ErrorBoundary={({ children }) => <>{children}</>} />
           <HistoryPlugin />

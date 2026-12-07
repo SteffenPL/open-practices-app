@@ -83,6 +83,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         from server.bots import handle_routes as handle_bot_routes
         if handle_bot_routes(handler, conn, path, query):
             return True
+        from server.listings import handle_routes as handle_listing_routes
+        if handle_listing_routes(handler, conn, path, query):
+            return True
         if path == "/api/practices":
             if handler.command in ("GET", "HEAD"):
                 try:

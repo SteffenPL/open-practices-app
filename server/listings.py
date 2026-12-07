@@ -1,0 +1,203 @@
+"""Public GitHub Skill and Bundle listings attached to contributor profiles."""
+from __future__ import annotations
+
+import base64
+import json
+from functools import lru_cache
+import re
+import sqlite3
+import uuid
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, unquote, urlsplit
+from urllib.request import Request, urlopen
+
+
+_ID = re.compile(r"^[0-9a-fA-F-]{36}$")
+_NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
+_EXAMPLES = {
+    "skill": [
+        {"name": "Anthropic Skills", "url": "https://github.com/anthropics/skills/tree/main/skills"},
+        {"name": "Matt Pocock's Skills", "url": "https://github.com/mattpocock/skills"},
+    ],
+    "bundle": [
+        {"name": "Awesome Copilot", "url": "https://github.com/github/awesome-copilot"},
+        {"name": "Awesome Claude Skills", "url": "https://github.com/ComposioHQ/awesome-claude-skills"},
+    ],
+}
+
+
+def parse_github_source(value: object) -> tuple[str, str, str, str, str]:
+    """Validate a public GitHub repository/folder URL; preserve its exact URL."""
+    if not isinstance(value, str) or len(value) > 2048:
+        raise ValueError("Enter a public GitHub repository or folder URL.")
+    parsed = urlsplit(value.strip())
+    parts = [unquote(part) for part in parsed.path.split("/") if part]
+    if (parsed.scheme != "https" or parsed.hostname != "github.com" or parsed.username or parsed.password
+            or parsed.port not in (None, 443) or len(parts) < 2 or parsed.query or parsed.fragment):
+        raise ValueError("Enter a public GitHub repository or folder URL.")
+    owner, repo = parts[:2]
+    repo = repo.removesuffix(".git")
+    if not _NAME.fullmatch(owner) or not _NAME.fullmatch(repo) or owner in (".", "..") or repo in (".", ".."):
+        raise ValueError("Enter a public GitHub repository or folder URL.")
+    folder = ""
+    ref = ""
+    if len(parts) > 2:
+        if parts[2] not in ("tree", "blob") or len(parts) < 4:
+            raise ValueError("Use a repository URL or a GitHub tree folder URL.")
+        # Folder links must point to a directory, so only /tree/{ref}/{path...} is accepted.
+        if parts[2] != "tree":
+            raise ValueError("Use a repository URL or a GitHub tree folder URL.")
+        ref = parts[3]
+        folder = "/".join(parts[4:])
+        if any(p in (".", "..") for p in parts[3:]) or any(not p for p in parts[3:]):
+            raise ValueError("Enter a valid GitHub folder URL.")
+    return owner, repo, folder, ref, value.strip()
+
+
+@lru_cache(maxsize=256)
+def _readme(owner: str, repo: str, folder: str, ref: str) -> str | None:
+    # GitHub's API is the only remote source used. Never fetch the user-supplied URL.
+    path = f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/readme"
+    if folder:
+        path += "/" + quote(folder, safe="/")
+    if ref:
+        path += "?ref=" + quote(ref, safe="")
+    request = Request("https://api.github.com" + path, headers={
+        "Accept": "application/vnd.github+json", "User-Agent": "OpenPractices/1",
+        "X-GitHub-Api-Version": "2022-11-28",
+    })
+    try:
+        with urlopen(request, timeout=3) as response:
+            if urlsplit(response.geturl()).hostname != "api.github.com":
+                return None
+            data = json.loads(response.read(512_000).decode("utf-8"))
+        if not isinstance(data, dict) or data.get("encoding") != "base64" or not isinstance(data.get("content"), str):
+            return None
+        raw = base64.b64decode(data["content"], validate=False).decode("utf-8", errors="replace")
+        return raw[:4000]
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError, UnicodeError):
+        return None
+
+
+def _listing(row) -> dict:
+    owner, repo, folder, url = row["github_owner"], row["github_repo"], row["github_folder"], row["source_url"]
+    return {
+        "id": row["id"], "profileId": row["profile_id"], "category": row["category"],
+        "name": row["name"], "sourceUrl": url, "githubOwner": owner,
+        "githubRepo": repo, "githubFolder": folder,
+        "readme": None,
+        "createdAt": row["created_at"],
+    }
+
+
+def list_profile_listings(conn: sqlite3.Connection, profile_id: str, category: str | None = None) -> list[dict]:
+    sql = "SELECT * FROM github_listings WHERE profile_id = ?"
+    args: list[object] = [profile_id]
+    if category in ("skill", "bundle"):
+        sql += " AND category = ?"
+        args.append(category)
+    rows = conn.execute(sql + " ORDER BY created_at DESC, id", args).fetchall()
+    return [_listing(row) for row in rows]
+
+
+def add_listing(conn: sqlite3.Connection, profile_id: str, category: object, source_url: object, name: object = None) -> dict:
+    if category not in ("skill", "bundle"):
+        raise ValueError("Choose Skill or Bundle.")
+    owner, repo, folder, ref, url = parse_github_source(source_url)
+    if name is not None and (not isinstance(name, str) or len(name.strip()) > 100):
+        raise ValueError("Name must be 100 characters or fewer.")
+    label = name.strip() if isinstance(name, str) and name.strip() else f"{owner}/{repo}" + (f"/{folder}" if folder else "")
+    listing_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO github_listings(id, profile_id, category, name, source_url, github_owner, github_repo, github_folder, github_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (listing_id, profile_id, category, label, url, owner, repo, folder, ref),
+    )
+    row = conn.execute("SELECT * FROM github_listings WHERE id = ?", (listing_id,)).fetchone()
+    return _listing(row)
+
+
+def delete_listing(conn: sqlite3.Connection, profile_id: str, listing_id: str) -> bool:
+    cursor = conn.execute("DELETE FROM github_listings WHERE id = ? AND profile_id = ?", (listing_id, profile_id))
+    return cursor.rowcount > 0
+
+
+def get_listing_readme(conn: sqlite3.Connection, listing_id: str) -> str | None:
+    row = conn.execute("SELECT github_owner, github_repo, github_folder, github_ref FROM github_listings WHERE id = ?", (listing_id,)).fetchone()
+    if row is None:
+        return None
+    return _readme(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
+
+
+def _send(handler, status: int, data: dict) -> None:
+    handler.send_json(status, data)
+
+
+def _same_origin(handler) -> bool:
+    origin = handler.headers.get("Origin")
+    host = handler.headers.get("Host", "")
+    proto = handler.headers.get("X-Forwarded-Proto", "http").split(",", 1)[0].strip()
+    if origin:
+        return origin == f"{proto}://{host}" or (origin == "null" and handler.headers.get("Sec-Fetch-Site") == "same-origin")
+    return handler.headers.get("Sec-Fetch-Site") in ("same-origin", "none")
+
+
+def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> bool:
+    """Handle listing API routes. Returns false when path is not a listing route."""
+    profile_match = re.fullmatch(r"/api/profile/([^/]+)/listings", path)
+    readme_match = re.fullmatch(r"/api/listings/([^/]+)/readme", path)
+    listing_match = re.fullmatch(r"/api/listings/([^/]+)", path)
+    if not profile_match and path != "/api/listings" and not listing_match and not readme_match:
+        return False
+    from server import google_login
+    from server.profiles import ensure_profile
+    if profile_match:
+        if handler.command not in ("GET", "HEAD"):
+            _send(handler, 405, {"error": "Method not allowed."}); return True
+        category = query.get("category", [None])[0] if isinstance(query, dict) else None
+        if category is not None and category not in ("skill", "bundle"):
+            _send(handler, 400, {"error": "Unknown listing category."}); return True
+        _send(handler, 200, {"items": list_profile_listings(conn, profile_match.group(1), category), "examples": _EXAMPLES})
+        return True
+    if readme_match:
+        if handler.command not in ("GET", "HEAD"):
+            _send(handler, 405, {"error": "Method not allowed."}); return True
+        if not _ID.fullmatch(readme_match.group(1)):
+            _send(handler, 404, {"error": "Listing not found."}); return True
+        readme = get_listing_readme(conn, readme_match.group(1))
+        if readme is None:
+            _send(handler, 404, {"error": "README not found."})
+        else:
+            _send(handler, 200, {"readme": readme})
+        return True
+    if handler.command not in ("POST", "DELETE"):
+        _send(handler, 405, {"error": "Method not allowed."}); return True
+    if not _same_origin(handler):
+        _send(handler, 403, {"error": "Requests must come from this site."}); return True
+    subject = google_login.session_owner(handler)
+    if not subject:
+        _send(handler, 401, {"error": "Sign in to manage listings."}); return True
+    profile = ensure_profile(conn, subject)
+    if handler.command == "POST" and path == "/api/listings":
+        try:
+            length = int(handler.headers.get("Content-Length", "0"))
+            if length < 0 or length > 1_050_000:
+                raise ValueError("Request body is too large.")
+            raw = handler.rfile.read(length)
+            payload = json.loads(raw.decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("Expected a JSON object.")
+            item = add_listing(conn, profile["id"], payload.get("category"), payload.get("sourceUrl"), payload.get("name"))
+            conn.commit()
+            _send(handler, 201, {"item": item})
+        except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            conn.rollback(); _send(handler, 400, {"error": str(exc)})
+        return True
+    if handler.command == "DELETE" and listing_match:
+        listing_id = listing_match.group(1)
+        if not _ID.fullmatch(listing_id) or not delete_listing(conn, profile["id"], listing_id):
+            _send(handler, 404, {"error": "Listing not found."})
+        else:
+            conn.commit(); _send(handler, 200, {"deleted": True})
+        return True
+    _send(handler, 405, {"error": "Method not allowed."})
+    return True
