@@ -20,6 +20,7 @@ export type EditorCitationSnapshot = {
   title: string | null
   label: string
   authoredLabel?: string
+  authoredFragments?: Array<{text:string;format:number}>
 }
 
 export function preserveAuthoredCitationLabels(body: Record<string, unknown>, links: EditorCitationSnapshot[]): Record<string, unknown> {
@@ -37,9 +38,12 @@ export function preserveAuthoredCitationLabels(body: Record<string, unknown>, li
       if (snapshot && id && snapshot.id === id && snapshot.title === ARTIFACT_CITATION_TITLE
           && node.title === ARTIFACT_CITATION_TITLE && isGeneratedArtifactLabel(snapshot.label)
           && snapshot.authoredLabel && isGeneratedArtifactLabel(snapshot.authoredLabel)
-          && isGeneratedArtifactLabel(label) && textChildren.length) {
-        textChildren[0].text = snapshot.authoredLabel
-        for (const child of textChildren.slice(1)) child.text = ''
+          && isGeneratedArtifactLabel(label) && textChildren.length
+          && snapshot.authoredFragments?.length === textChildren.length) {
+        snapshot.authoredFragments.forEach((fragment, index) => {
+          textChildren[index].text = fragment.text
+          textChildren[index].format = fragment.format
+        })
       }
     }
     if (Array.isArray(node.children)) node.children.forEach(visit)

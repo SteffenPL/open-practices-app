@@ -23,7 +23,7 @@ import { richNodes, richTheme } from '../rich/nodes'
 
 const config = { namespace: 'OpenPractices', theme: richTheme, nodes: [...richNodes, CodeNode, HorizontalRuleNode, ListNode, ListItemNode, QuoteNode], onError(error: Error) { console.error('Could not render Practice content', error) } }
 
-function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange: (state: EditorState) => void; onEditor: (editor: LexicalEditor) => void; onInitialCitations: (labels: Map<string, {id:string;label:string}>) => void }) {
+function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange: (state: EditorState) => void; onEditor: (editor: LexicalEditor) => void; onInitialCitations: (labels: Map<string, {id:string;label:string;fragments:Array<{text:string;format:number}>}>) => void }) {
   const [editor] = useLexicalComposerContext()
   useEffect(() => {
     const formats = IS_BOLD | IS_CODE | IS_ITALIC | IS_STRIKETHROUGH | IS_UNDERLINE
@@ -37,7 +37,7 @@ function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange:
     return () => { removeTextTransform(); removeHeadingTransform() }
   }, [editor])
   useEffect(() => {
-    const labels = new Map<string, {id:string;label:string}>()
+    const labels = new Map<string, {id:string;label:string;fragments:Array<{text:string;format:number}>}>()
     editor.getEditorState().read(() => {
       const seen = new Set<string>()
       for (const text of $getRoot().getAllTextNodes()) {
@@ -46,7 +46,11 @@ function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange:
         seen.add(link.getKey())
         const id = artifactCitationId(link.getURL())
         const label = link.getTextContent()
-        if (id && isGeneratedArtifactLabel(label)) labels.set(link.getKey(), { id, label })
+        if (id && isGeneratedArtifactLabel(label)) {
+          const fragments = link.getChildren().filter((child): child is TextNode => child instanceof TextNode)
+            .map(child => ({ text: child.getTextContent(), format: child.getFormat() }))
+          labels.set(link.getKey(), { id, label, fragments })
+        }
       }
     })
     onInitialCitations(labels)
@@ -62,8 +66,8 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const editorRef = useRef<LexicalEditor | null>(null)
-  const initialCitationLabels = useRef(new Map<string, {id:string;label:string}>())
-  const saveInitialCitations = useCallback((labels: Map<string, {id:string;label:string}>) => { initialCitationLabels.current = labels }, [])
+  const initialCitationLabels = useRef(new Map<string, {id:string;label:string;fragments:Array<{text:string;format:number}>}>())
+  const saveInitialCitations = useCallback((labels: Map<string, {id:string;label:string;fragments:Array<{text:string;format:number}>}>) => { initialCitationLabels.current = labels }, [])
   const replying = Boolean(discussionId)
   const safeSource = (() => {
     try { const url = new URL(sourceUrl || ''); return url.protocol === 'https:' && url.hostname === 'github.com' ? url.href : undefined }
@@ -78,7 +82,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     if (!session?.signedIn || !state) return
     const body = state.toJSON()
     const editorLinks = state.read(() => {
-      const links: {key:string;id:string|null;title:string|null;label:string;authoredLabel?:string}[] = []
+      const links: {key:string;id:string|null;title:string|null;label:string;authoredLabel?:string;authoredFragments?:Array<{text:string;format:number}>}[] = []
       const seen = new Set<string>()
       for (const text of $getRoot().getAllTextNodes()) {
         const link = text.getParent()
@@ -86,7 +90,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
         seen.add(link.getKey())
         const id = artifactCitationId(link.getURL())
         const initial = initialCitationLabels.current.get(link.getKey())
-        links.push({key:link.getKey(),id,title:link.getTitle(),label:link.getTextContent(),authoredLabel:initial?.id===id?initial.label:undefined})
+        links.push({key:link.getKey(),id,title:link.getTitle(),label:link.getTextContent(),authoredLabel:initial?.id===id?initial.label:undefined,authoredFragments:initial?.id===id?initial.fragments:undefined})
       }
       return links
     })
