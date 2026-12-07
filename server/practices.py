@@ -108,9 +108,11 @@ def list_children(conn: sqlite3.Connection, practice_id: str) -> list[dict]:
     return [_practice_dto(row) for row in rows]
 
 
-def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None = None) -> tuple[list[dict], bool]:
+def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None = None, before_id: str | None = None) -> tuple[list[dict], bool]:
     limit = max(1, min(int(limit), 100))
     where, params = ("WHERE p.published_at < ?", [before]) if before else ("", [])
+    if before and before_id:
+        where, params = "WHERE (p.published_at, p.id) < (?, ?)", [before, before_id]
     rows = conn.execute(
         f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
             FROM practices p JOIN profiles a ON a.id=p.author_profile_id {where}

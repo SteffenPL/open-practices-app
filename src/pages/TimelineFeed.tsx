@@ -9,16 +9,22 @@ export function TimelineFeed() {
   const [items, setItems] = useState<PracticeItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  async function load() {
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  async function load(last?: PracticeItem) {
+    if (last) setLoadingMore(true)
+    const suffix = last ? '?' + new URLSearchParams({ before: last.published_at, before_id: last.id }) : ''
     try {
-      const response = await fetch('/api/practices', { headers: { Accept: 'application/json' } })
+      const response = await fetch('/api/practices' + suffix, { headers: { Accept: 'application/json' } })
       if (!response.ok) throw new Error('Could not load Practices.')
       const payload = await response.json()
-      setItems(Array.isArray(payload.items) ? payload.items as PracticeItem[] : [])
+      const page: PracticeItem[] = payload.items
+      setItems(current => last ? [...current, ...page] : page)
+      setHasMore(payload.has_more === true)
       setError('')
     } catch {
       setError('Practices could not be loaded. Try again in a moment.')
-    } finally { setLoading(false) }
+    } finally { setLoading(false); setLoadingMore(false) }
   }
   useEffect(() => { void load() }, [])
   function addPublished(item: PracticeItem) {
@@ -33,6 +39,7 @@ export function TimelineFeed() {
         {error && <p className="timeline-error" role="alert">{error}</p>}
         {!loading && !error && items.length === 0 && <p className="timeline-empty">No practices shared yet.</p>}
         {items.map(item => <PracticeCard key={item.id} item={item} />)}
+        {hasMore && <button type="button" disabled={loadingMore} onClick={() => void load(items[items.length - 1])}>{loadingMore ? 'Loading…' : 'Load more practices'}</button>}
       </section>
     </div>
   </main>

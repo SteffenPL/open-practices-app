@@ -106,7 +106,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         if path == "/api/practices":
             if handler.command in ("GET", "HEAD"):
                 try:
-                    items, more = list_practices(conn, int(query.get("limit", [20])[0]), query.get("before", [None])[0])
+                    items, more = list_practices(conn, int(query.get("limit", [20])[0]), query.get("before", [None])[0], query.get("before_id", [None])[0])
                 except (ValueError, TypeError):
                     handler.send_json(400, {"error": "Invalid feed pagination."})
                     return True
