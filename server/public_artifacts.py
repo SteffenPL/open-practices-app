@@ -5,7 +5,7 @@ import html
 import json
 import re
 import sqlite3
-from urllib.parse import parse_qs, quote
+from urllib.parse import parse_qs, quote, urljoin
 
 from server.groups import member_ids
 from server.content import destination, read_content
@@ -118,7 +118,7 @@ def _rich_html(serialized: str) -> str:
     return render(doc.get("root",{})) if isinstance(doc,dict) else ""
 
 
-def _markdown_html(markdown: str) -> str:
+def _markdown_html(markdown: str, base_url: str | None = None) -> str:
     """Render a small safe Markdown subset for upstream human documentation."""
     blocks = []
     paragraph = []
@@ -133,6 +133,8 @@ def _markdown_html(markdown: str) -> str:
             elif part.startswith("["):
                 match = re.fullmatch(r"\[([^\]]+)\]\(([^)]+)\)", part)
                 url = destination(match.group(2)) if match else None
+                if match and url is None and base_url:
+                    url = destination(urljoin(base_url, match.group(2)))
                 rendered.append(f'<a href="{_escape(url)}">{_escape(match.group(1))}</a>' if url else _escape(part))
             elif part.startswith("**") and part.endswith("**"):
                 rendered.append("<strong>" + _escape(part[2:-2]) + "</strong>")
@@ -214,13 +216,20 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
     if not instructions and row["source_url"]:
         document = read_public_documentation(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
         if document:
-            filename, markdown = document
-            human_docs = f'<section><h2>{_escape(filename)}</h2>{_markdown_html(markdown)}</section>'
+            filename, markdown, *source_links = document
+            base_url = source_links[0] if source_links else None
+            branch = "/".join(quote(part, safe="") for part in (row["github_ref"] or "HEAD").split("/"))
+            folder = "/".join(quote(part, safe="") for part in (row["github_folder"] or "").split("/") if part)
+            source_path = "/".join(part for part in (quote(row["github_owner"], safe=""), quote(row["github_repo"], safe=""), "blob", branch, folder, quote(filename, safe="")) if part)
+            base_url = base_url or "https://github.com/" + source_path
+            human_docs = f'<section><h2>{_escape(filename)}</h2>{_markdown_html(markdown, base_url)}</section>'
         else:
             human_docs = '<section><h2>Documentation</h2><p>No open-practices.md, README.md, AGENTS.md, or SKILL.md is currently available publicly at this source.</p></section>'
     description = f'<p>{_escape(row["description"])}</p>' if row["description"] else ""
     author = row["bot_name"] if row["actor_type"] == "bot" and row["bot_name"] else row["display_name"] or "Open Practices contributor"
-    editor = row["editor_bot_name"] if row["editor_actor_type"] == "bot" else row["editor_profile_name"]
+    same_editor = (row["editor_actor_type"] == row["actor_type"] and
+                   (row["editor_bot_id"] == row["actor_bot_id"] if row["editor_actor_type"] == "bot" else row["editor_profile_id"] == row["profile_id"]))
+    editor = None if same_editor else row["editor_bot_name"] if row["editor_actor_type"] == "bot" else row["editor_profile_name"]
     edited = f'<p>Edited by {_escape(editor)}</p>' if editor else ""
     body = (f'<p>By {_escape(author)}</p>{edited}'
             f'{description}{source}{fallback}{human_docs}{address}'
@@ -265,18 +274,7 @@ def resolve_public_artifact(conn: sqlite3.Connection, path: str) -> dict | None:
         "SELECT a.*, p.display_name, b.name AS bot_name, eb.name AS editor_bot_name, ep.display_name AS editor_profile_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id",
         (*members, category),
     ).fetchall()
-    # Slugs are unique per original profile. A merged collection needs a stable
-    # combined namespace, so assign suffixes in a deterministic creation/id order.
-    used: set[str] = set()
-    labeled_rows = []
-    for row in sorted(rows, key=lambda item: (item["created_at"], item["id"])):
-        base = row["slug"]
-        current, suffix = base, 2
-        while current in used:
-            current = f"{base}-{suffix}"
-            suffix += 1
-        used.add(current)
-        labeled_rows.append((row, current))
+    labeled_rows = _combined_slugs(rows)
     if slug is not None:
         row = next((row for row, current in labeled_rows if current == slug), None)
         return {"type": "detail", "artifact": share_labeled_artifact(conn, row)} if row else {"type": "missing", "title": "Artifact not found"}
@@ -285,31 +283,50 @@ def resolve_public_artifact(conn: sqlite3.Connection, path: str) -> dict | None:
             "collection": collection_name, "rows": rows}
 
 
+def _combined_slugs(rows):
+    """Assign one deterministic readable namespace across merged profiles."""
+    used: set[str] = set()
+    labeled = []
+    for row in sorted(rows, key=lambda item: (item["created_at"], item["id"])):
+        base = row["slug"]
+        current, suffix = base, 2
+        while current in used:
+            current = f"{base}-{suffix}"
+            suffix += 1
+        used.add(current)
+        labeled.append((row, current))
+    return labeled
+
+
+def share_labeled_artifacts(conn: sqlite3.Connection, rows) -> dict[str, dict]:
+    """Label a whole combined collection with one slug assignment pass."""
+    if not rows:
+        return {}
+    from server.groups import primary_id
+    primary = primary_id(conn, rows[0]["profile_id"])
+    claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (primary,)).fetchone()
+    share_profile = claim[0] if claim else primary
+    labeled = {}
+    for row, current_slug in _combined_slugs(rows):
+        collection = "skills" if row["category"] == "skill" else "bundles"
+        path = f"/u/{quote(share_profile, safe='')}/{collection}/{quote(current_slug, safe='')}"
+        labeled[row["id"]] = dict(row, share_path=path)
+    return labeled
+
+
 def share_labeled_artifact(conn: sqlite3.Connection, row: sqlite3.Row | dict) -> dict:
     """Return an artifact with the current short path used as its friendly label."""
     from server.groups import member_ids, primary_id
     primary = primary_id(conn, row["profile_id"])
     members = member_ids(conn, primary)
-    marks = ",".join("?" for _ in members)
     rows = conn.execute(
-        f"SELECT a.id, a.slug, a.created_at FROM artifacts a WHERE a.profile_id IN ({marks}) AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at, a.id",
+        "SELECT a.*,p.display_name,b.name AS bot_name,eb.name AS editor_bot_name,ep.display_name AS editor_profile_name "
+        "FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id "
+        "LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id "
+        "WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at, a.id",
         (*members, row["category"]),
     ).fetchall()
-    used: set[str] = set()
-    current_slug = None
-    for item in rows:
-        base, candidate, suffix = item["slug"], item["slug"], 2
-        while candidate in used:
-            candidate = f"{base}-{suffix}"
-            suffix += 1
-        used.add(candidate)
-        if item["id"] == row["id"]:
-            current_slug = candidate
-            break
-    claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (primary,)).fetchone()
-    share_profile = claim[0] if claim else primary
-    collection = "skills" if row["category"] == "skill" else "bundles"
-    return dict(row, share_path=f"/u/{quote(share_profile, safe='')}/{collection}/{quote(current_slug or row['slug'], safe='')}")
+    return share_labeled_artifacts(conn, rows).get(row["id"], dict(row))
 
 
 def _send_markdown(handler, status: int, body: str, download: bool = False) -> None:

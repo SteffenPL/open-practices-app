@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 
 function AccountMenu() {
@@ -41,6 +41,11 @@ function AccountMenu() {
 
 export function Header(_props?: Record<string, never>) {
   const { session } = usePublicSession()
+  const location = useLocation()
+  const about = new URLSearchParams(location.search).get('about')
+  const signInHref = about && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(about)
+    ? `/auth/google/start?about=${encodeURIComponent(about)}`
+    : '/auth/google/start'
   return (
     <header className="site-header">
       <div className="site-header-inner">
@@ -54,7 +59,7 @@ export function Header(_props?: Record<string, never>) {
           <NavLink to="/about">About</NavLink>
         </nav>
         <nav className="site-nav" aria-label="Account">
-          {!session?.signedIn && <a className="site-login" href="/auth/google/start">Sign in</a>}
+          {!session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
           {session?.signedIn && <AccountMenu />}
         </nav>
       </div>

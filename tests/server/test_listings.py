@@ -99,6 +99,15 @@ class ListingsTests(unittest.TestCase):
         handle_routes(handler,self.conn,"/api/listings",{})
         self.assertEqual(handler.response[0],201)
 
+    @patch("server.listings.verify_public_source")
+    @patch("server.google_login.session_owner", return_value=None)
+    def test_unauthenticated_add_does_not_contact_github(self, _session_owner, verify):
+        request=json.dumps({"category":"skill","sourceUrl":"https://github.com/owner/repo"}).encode()
+        handler=RouteHandler("POST",{"Origin":"https://site.example","Host":"site.example","X-Forwarded-Proto":"https","Content-Length":str(len(request))},request)
+        handle_routes(handler,self.conn,"/api/listings",{})
+        self.assertEqual(handler.response[0],401)
+        verify.assert_not_called()
+
     @patch("server.listings.build_opener")
     def test_readme_is_requested_from_trusted_api_with_folder_and_ref(self, build_opener):
         item = add_listing(self.conn, "profile-1", "bundle", "https://github.com/owner/repo/tree/release/skills")
@@ -113,6 +122,18 @@ class ListingsTests(unittest.TestCase):
         self.assertEqual(get_listing_readme(self.conn, item["id"]), "# Skill readme")
         request = opener.open.call_args.args[0]
         self.assertEqual(request.full_url, "https://api.github.com/repos/owner/repo/contents/skills/README.md?ref=release")
+
+    def test_legacy_readme_uses_current_artifact_source_and_hides_removed_artifact(self):
+        legacy=add_listing(self.conn,"profile-1","skill","https://github.com/owner/old")
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo,github_folder,github_ref) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                          (legacy["id"],"profile-1","skill","Current","current","https://github.com/owner/new/tree/feature/review/docs","owner","new","docs","feature/review")); self.conn.commit()
+        with patch("server.listings._readme",return_value="current docs") as readme:
+            self.assertEqual(get_listing_readme(self.conn,legacy["id"]),"current docs")
+        readme.assert_called_once_with("owner","new","docs","feature/review")
+        self.conn.execute("UPDATE artifacts SET deleted_at='now' WHERE id=?",(legacy["id"],)); self.conn.commit()
+        with patch("server.listings._readme") as readme:
+            self.assertIsNone(get_listing_readme(self.conn,legacy["id"]))
+        readme.assert_not_called()
 
     @patch("server.listings._github_json", return_value=[])
     def test_public_source_verification_checks_exact_folder_and_ref(self, github):
@@ -129,16 +150,56 @@ class ListingsTests(unittest.TestCase):
             "/repos/owner/repo/contents/skills?ref=feature%2Freview",
         ])
 
+    @patch("server.listings._github_json", side_effect=SourceVerificationError("That repository or folder is missing or not publicly accessible."))
+    def test_unknown_repository_or_folder_is_rejected(self, github):
+        with self.assertRaisesRegex(SourceVerificationError,"missing or not publicly accessible"):
+            verify_public_source(parse_github_source("https://github.com/owner/missing"))
+        github.assert_called_once()
+
+    @patch("server.listings._github_json", side_effect=SourceVerificationError("That repository or folder is private or GitHub denied anonymous access."))
+    def test_private_repository_fails_without_trying_alternate_folder_refs(self, github):
+        with self.assertRaisesRegex(SourceVerificationError,"private"):
+            verify_public_source(parse_github_source("https://github.com/owner/private/tree/main/skill"))
+        github.assert_called_once()
+
+    @patch("server.listings._github_json", return_value={"message":"Expected a folder"})
+    def test_non_directory_repository_response_is_not_accepted(self, github):
+        with self.assertRaisesRegex(SourceVerificationError,"must point to a public repository or folder"):
+            verify_public_source(parse_github_source("https://github.com/owner/repo"))
+        github.assert_called_once()
+
+    @patch("server.listings._github_json", side_effect=SourceVerificationError("GitHub could not verify this source right now. Retry in a moment."))
+    def test_transient_source_verification_failure_is_retryable(self, github):
+        with self.assertRaisesRegex(SourceVerificationError,"Retry"):
+            verify_public_source(parse_github_source("https://github.com/owner/repo/tree/main/skill"))
+        github.assert_called_once()
+
     @patch("server.listings._github_json")
     def test_human_documentation_uses_required_filename_precedence(self, github):
         import base64
         github.side_effect = [SourceVerificationError("missing or not publicly accessible"),
                               {"encoding": "base64", "content": base64.b64encode(b"# Human guide").decode()}]
-        self.assertEqual(read_public_documentation("owner", "repo", "folder", "release"), ("README.md", "# Human guide"))
+        self.assertEqual(read_public_documentation("owner", "repo", "folder", "release"), ("README.md", "# Human guide", None))
         self.assertEqual([call.args[0] for call in github.call_args_list], [
             "/repos/owner/repo/contents/folder/open-practices.md?ref=release",
             "/repos/owner/repo/contents/folder/README.md?ref=release",
         ])
+
+    @patch("server.listings.build_opener")
+    def test_github_json_does_not_truncate_regular_sized_repository_directory(self, build_opener):
+        payload=json.dumps([{"name":str(index)+"x"*900,"type":"file"} for index in range(800)]).encode()
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): pass
+            def geturl(self): return "https://api.github.com/repos/owner/repo/contents"
+            def read(self,size):
+                self.requested_size=size
+                return payload[:size]
+        response=Response(); build_opener.return_value.open.return_value=response
+        from server.listings import _github_json
+        rows=_github_json("/repos/owner/repo/contents")
+        self.assertEqual(len(rows),800)
+        self.assertGreater(response.requested_size,512_000)
 
 
 if __name__ == "__main__":

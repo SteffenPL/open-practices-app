@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from urllib.parse import unquote, urlsplit
 
-from server.public_artifacts import resolve_public_artifact, share_labeled_artifact
+from server.public_artifacts import resolve_public_artifact, share_labeled_artifact, share_labeled_artifacts
 from server.groups import member_ids, primary_id
 
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
@@ -55,9 +55,10 @@ def _search(conn, value: str):
         f"SELECT a.*, p.display_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id WHERE a.profile_id IN ({marks}) AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at, a.id",
         (*members, category),
     ).fetchall()
+    labeled_rows = share_labeled_artifacts(conn, rows)
     result = []
     for row in rows:
-        labeled = share_labeled_artifact(conn, row)
+        labeled = labeled_rows[row["id"]]
         # Match the suffix typed by the author against its current readable address.
         if labeled["share_path"].rsplit("/", 1)[-1].lower().startswith(prefix.lower()):
             result.append(_dto(labeled))

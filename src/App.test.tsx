@@ -32,4 +32,18 @@ describe('public session navigation', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls.map(call => call[0])).toContain('/auth/session')
   })
+
+  it('keeps an about subject in the shared header sign-in link', async () => {
+    const id = '33333333-3333-4333-8333-333333333333'
+    window.location.hash = `/?about=${id}`
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url === '/auth/session') return new Response(JSON.stringify({ signedIn: false }), { status: 200 })
+      if (url === `/api/artifacts/${id}`) return new Response(JSON.stringify({ item: { id, title: 'Review', permalink: `/artifacts/${id}`, removed: false } }), { status: 200 })
+      return new Response(JSON.stringify({ items: [], has_more: false }), { status: 200 })
+    })
+    render(<App />)
+    const signIn = await screen.findByRole('link', { name: 'Sign in' })
+    expect(signIn.getAttribute('href')).toBe(`/auth/google/start?about=${id}`)
+  })
 })

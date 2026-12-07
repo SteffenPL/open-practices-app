@@ -14,43 +14,37 @@ export function isGeneratedArtifactLabel(label: string): boolean {
   return GENERATED_LABEL.test(label)
 }
 
-/** Keep the stored citation label when an editor refreshes it for display. */
-export function preserveAuthoredCitationLabels(body: Record<string, unknown>, authored: Record<string, unknown>): Record<string, unknown> {
-  const labels = new Map<string, string[]>()
-  const collect = (value: unknown) => {
-    if (!value || typeof value !== 'object') return
-    const node = value as Record<string, unknown>
-    if (node.type === 'link' && node.title === ARTIFACT_CITATION_TITLE) {
-      const id = artifactCitationId(node.url)
-      const children = Array.isArray(node.children) ? node.children : []
-      const label = children.map(child => child && typeof child === 'object' && (child as Record<string, unknown>).type === 'text' ? String((child as Record<string, unknown>).text ?? '') : '').join('')
-      if (id && isGeneratedArtifactLabel(label)) labels.set(id, [...(labels.get(id) ?? []), label])
-    }
-    if (Array.isArray(node.children)) node.children.forEach(collect)
-  }
+/** Restore generated labels from the matching live Lexical links before saving an edit. */
+export type EditorCitationSnapshot = {
+  id: string | null
+  title: string | null
+  label: string
+  authoredLabel?: string
+}
+
+export function preserveAuthoredCitationLabels(body: Record<string, unknown>, links: EditorCitationSnapshot[]): Record<string, unknown> {
   const restored = JSON.parse(JSON.stringify(body)) as Record<string, unknown>
-  const replacements = new Map<string, number>()
-  collect(authored.root)
-  const restore = (value: unknown) => {
+  let linkIndex = 0
+  const visit = (value: unknown) => {
     if (!value || typeof value !== 'object') return
     const node = value as Record<string, unknown>
-    if (node.type === 'link' && node.title === ARTIFACT_CITATION_TITLE) {
+    if (node.type === 'link' || node.type === 'autolink') {
+      const snapshot = links[linkIndex++]
       const id = artifactCitationId(node.url)
       const children = Array.isArray(node.children) ? node.children : []
-      const label = children.map(child => child && typeof child === 'object' && (child as Record<string, unknown>).type === 'text' ? String((child as Record<string, unknown>).text ?? '') : '').join('')
-      const originals = id ? labels.get(id) : undefined
-      if (id && originals?.length && isGeneratedArtifactLabel(label) && Array.isArray(node.children) && node.children.length === 1) {
-        const index = replacements.get(id) ?? 0
-        if (index < originals.length) {
-          const text = node.children[0] as Record<string, unknown>
-          if (text?.type === 'text') text.text = originals[index]
-          replacements.set(id, index + 1)
-        }
+      const textChildren = children.filter(child => child && typeof child === 'object' && (child as Record<string, unknown>).type === 'text') as Record<string, unknown>[]
+      const label = textChildren.map(child => String(child.text ?? '')).join('')
+      if (snapshot && id && snapshot.id === id && snapshot.title === ARTIFACT_CITATION_TITLE
+          && node.title === ARTIFACT_CITATION_TITLE && isGeneratedArtifactLabel(snapshot.label)
+          && snapshot.authoredLabel && isGeneratedArtifactLabel(snapshot.authoredLabel)
+          && isGeneratedArtifactLabel(label) && textChildren.length) {
+        textChildren[0].text = snapshot.authoredLabel
+        for (const child of textChildren.slice(1)) child.text = ''
       }
     }
-    if (Array.isArray(node.children)) node.children.forEach(restore)
+    if (Array.isArray(node.children)) node.children.forEach(visit)
   }
-  restore(restored.root)
+  visit(restored.root)
   return restored
 }
 

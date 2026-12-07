@@ -11,6 +11,16 @@ from server.listings import parse_github_source, verify_public_source
 
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
 
+def _editor_identity(row):
+    actor_type = row["actor_type"]
+    editor_type = row["editor_actor_type"]
+    same_actor = (editor_type == actor_type and
+                  (row["editor_bot_id"] == row["actor_bot_id"] if editor_type == "bot" else row["editor_profile_id"] == row["profile_id"]))
+    if not editor_type or same_actor:
+        return None
+    return {"id":row["editor_profile_id"] or row["profile_id"],"type":editor_type,"is_bot":editor_type=="bot",
+            "display_name":row["editor_bot_name"] if editor_type=="bot" else row["editor_profile_name"] or row["display_name"]}
+
 def _slug(title):
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "artifact"
 
@@ -23,7 +33,9 @@ def _allocate(conn, profile, category, title, exclude=None):
 
 
 def _preview_address(conn, query):
+    from datetime import datetime, timezone
     from server.groups import member_ids, primary_id
+    from server.public_artifacts import _combined_slugs
     profile = query.get("profileId", [""])[0]
     category = query.get("category", [""])[0]
     title = query.get("title", [""])[0]
@@ -32,18 +44,22 @@ def _preview_address(conn, query):
         return None
     primary = primary_id(conn, profile)
     members = member_ids(conn, primary)
-    used = {row[0] for row in conn.execute(
-        "SELECT slug FROM artifacts WHERE profile_id IN (" + ",".join("?" for _ in members) + ") AND category=? AND deleted_at IS NULL AND id<>?",
+    current = conn.execute("SELECT profile_id,created_at FROM artifacts WHERE id=? AND deleted_at IS NULL", (exclude,)).fetchone() if exclude else None
+    owner = current["profile_id"] if current else primary
+    allocated_profiles = owner if current else members
+    raw_slug = _allocate(conn, allocated_profiles, category, title, exclude or None)
+    rows = [dict(row) for row in conn.execute(
+        "SELECT id,profile_id,category,slug,created_at FROM artifacts WHERE profile_id IN (" + ",".join("?" for _ in members) + ") AND category=? AND deleted_at IS NULL AND id<>?",
         (*members, category, exclude),
-    )}
-    base = _slug(title)
-    slug, suffix = base, 2
-    while slug in used:
-        slug = f"{base}-{suffix}"; suffix += 1
+    )]
+    artifact_id = exclude or "ffffffff-ffff-4fff-8fff-ffffffffffff"
+    created_at = current["created_at"] if current else datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    rows.append({"id":artifact_id,"profile_id":owner,"category":category,"slug":raw_slug,"created_at":created_at})
+    current_slug = next(slug for row, slug in _combined_slugs(rows) if row["id"] == artifact_id)
     claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (primary,)).fetchone()
     share_id = claim[0] if claim else primary
     collection = "skills" if category == "skill" else "bundles"
-    return f"/u/{share_id}/{collection}/{slug}"
+    return f"/u/{share_id}/{collection}/{current_slug}"
 
 def _validate(data, category=None, *, verify_source=True):
     category = category or data.get("category")
@@ -105,7 +121,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         conn.commit()
         items=[]
         for r in rows:
-            items.append({"id":r["id"],"profileId":r["profile_id"],"category":r["category"],"title":r["title"],"name":r["title"],"slug":r["slug"],"description":r["description"],"instructions":r["instructions"],"sourceUrl":r["source_url"],"githubOwner":r["github_owner"],"githubRepo":r["github_repo"],"githubFolder":r["github_folder"],"author":{"id":r["profile_id"],"type":r["actor_type"],"is_bot":r["actor_type"]=="bot","display_name":r["bot_name"] if r["actor_type"]=="bot" else r["display_name"] or "Open Practices contributor"},"editor":{"id":r["editor_profile_id"] or r["profile_id"],"type":r["editor_actor_type"],"is_bot":r["editor_actor_type"]=="bot","display_name":r["editor_bot_name"] if r["editor_actor_type"]=="bot" else r["editor_profile_name"] or r["display_name"]} if r["editor_actor_type"] else None})
+            items.append({"id":r["id"],"profileId":r["profile_id"],"category":r["category"],"title":r["title"],"name":r["title"],"slug":r["slug"],"description":r["description"],"instructions":r["instructions"],"sourceUrl":r["source_url"],"githubOwner":r["github_owner"],"githubRepo":r["github_repo"],"githubFolder":r["github_folder"],"author":{"id":r["profile_id"],"type":r["actor_type"],"is_bot":r["actor_type"]=="bot","display_name":r["bot_name"] if r["actor_type"]=="bot" else r["display_name"] or "Open Practices contributor"},"editor":_editor_identity(r)})
         handler.send_json(200,{"items":items,"examples":{"skill":[{"name":"Anthropic Skills","url":"https://github.com/anthropics/skills/tree/main/skills"},{"name":"Matt Pocock's Skills","url":"https://github.com/mattpocock/skills"}],"bundle":[{"name":"Awesome Copilot","url":"https://github.com/github/awesome-copilot"},{"name":"Awesome Claude Skills","url":"https://github.com/ComposioHQ/awesome-claude-skills"}]}})
         return True
     if path != "/api/artifacts" and not re.fullmatch(r"/api/artifacts/[0-9a-fA-F-]{36}", path): return False
@@ -115,9 +131,9 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         if row is None:
             handler.send_json(404, {"error": "Artifact not found."})
         else:
-            from server.public_artifacts import share_labeled_artifact
-            labeled = share_labeled_artifact(conn, row)
-            handler.send_json(200, {"item": {"id": artifact_id, "title": row["title"], "category": row["category"], "permalink": f"/artifacts/{artifact_id}", "sharePath": labeled["share_path"], "removed": bool(row["deleted_at"])}})
+            # The composer needs only this compact subject reference. Avoid
+            # computing a collection address or returning editing metadata.
+            handler.send_json(200, {"item": {"id": artifact_id, "title": row["title"], "permalink": f"/artifacts/{artifact_id}", "removed": bool(row["deleted_at"])}})
         return True
     if ((handler.command == "POST" and path != "/api/artifacts")
             or (handler.command in ("PATCH", "DELETE") and path == "/api/artifacts")):
@@ -171,7 +187,8 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
             fields=parsed[:4] if parsed else (None,None,"","")
             from server.groups import member_ids
             aid=str(uuid.uuid4()); slug=_allocate(conn,member_ids(conn,profile_id),category,title)
-            conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,description,instructions,source_url,github_owner,github_repo,github_folder,github_ref,actor_type,actor_bot_id,editor_actor_type,editor_bot_id,editor_profile_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,profile_id,category,title,slug,description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id))
+            created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
+            conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,description,instructions,source_url,github_owner,github_repo,github_folder,github_ref,actor_type,actor_bot_id,editor_actor_type,editor_bot_id,editor_profile_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,profile_id,category,title,slug,description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,created_at))
             conn.commit(); handler.send_json(201,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"}})
         except (ValueError,UnicodeError,json.JSONDecodeError) as e:
             if conn.in_transaction: conn.rollback()
