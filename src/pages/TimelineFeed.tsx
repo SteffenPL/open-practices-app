@@ -18,7 +18,7 @@ export function TimelineFeed() {
       const response = await fetch('/api/practices' + suffix, { headers: { Accept: 'application/json' } })
       if (!response.ok) throw new Error('Could not load Practices.')
       const payload = await response.json()
-      const page: PracticeItem[] = payload.items
+      const page: PracticeItem[] = Array.isArray(payload.items) ? payload.items : []
       setItems(current => last ? [...current, ...page] : page)
       setHasMore(payload.has_more === true)
       setError('')
