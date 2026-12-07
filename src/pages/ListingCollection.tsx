@@ -83,6 +83,7 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
       <h3>{item.title || item.name}</h3><p>{item.description}</p>{artifactBody(item.instructions) && <RichDocument body={artifactBody(item.instructions)!} />}
       {item.sourceUrl && <p className="listing-attribution">Source: <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</a></p>}
       {item.id && <p><a href={`/artifacts/${item.id}`}>Open artifact</a> <button type="button" onClick={() => void navigator.clipboard.writeText(new URL(`/artifacts/${item.id}`,location.origin).href)}>Copy link</button></p>}
+      {isOwner && item.id && item.category === 'skill' && !item.sourceUrl && item.instructions && <p><a href={`/artifacts/${item.id}?download=1`} download="SKILL.md">Download SKILL.md</a></p>}
       {isOwner && <button type="button" onClick={() => { setEditing(item); setTitle(item.title || item.name); setDescription(item.description || ''); setSource(item.sourceUrl || ''); setComposing(true) }}>Edit</button>}
       {item.sourceUrl && <Link className="listing-write" to={`/?source=${encodeURIComponent(item.sourceUrl)}`}>Write a Practice using this</Link>}
       {isOwner && <button type="button" className="listing-remove" onClick={() => void remove(item.id)}>Remove listing</button>}
