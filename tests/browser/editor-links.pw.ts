@@ -22,7 +22,7 @@ test('dismissing one preview keeps both inline links through publish and edit', 
   await expect(editor.locator('a')).toHaveCount(2)
   await page.getByRole('button', { name: 'Publish practice' }).click()
   const post = page.locator('.practice-card')
-  await expect(post.locator('a').filter({ hasText: first })).toHaveAttribute('href', first)
+  await expect(post.getByRole('link', { name: 'example.com/start', exact: true })).toHaveAttribute('href', first)
   await expect(post.locator('.link-gallery-card')).toHaveCount(1)
   await expect(post.locator('.link-gallery-card a')).toHaveAttribute('href', second)
   await post.getByRole('button', { name: 'Edit', exact: true }).click()

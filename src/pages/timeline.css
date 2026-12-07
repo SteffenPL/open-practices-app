@@ -184,3 +184,13 @@
 .practice-editor em, .practice-body em, .practice-editor i { font-synthesis: style; }
 .practice-link-popover { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; padding: .4rem .7rem; }
 .practice-link-popover input { flex: 1 1 9rem; min-width: 0; padding: .35rem .5rem; border: 1px solid var(--app-rule); border-radius: .35rem; }
+.link-gallery-image { width: 100%; max-height: 8rem; aspect-ratio: 2.2; object-fit: cover; border-radius: .25rem; margin-bottom: .25rem; }
+.link-gallery-nav { display: flex; align-items: center; justify-content: flex-end; gap: .35rem; margin-inline: .5rem; }
+.link-gallery-nav span { font-size: .8rem; font-variant-numeric: tabular-nums; color: #546257; }
+.link-gallery-nav button { display: grid; place-items: center; min-height: 2rem; min-width: 2rem; padding: .2rem; }
+.link-gallery.is-carousel { container-type: inline-size; }
+.is-carousel .link-gallery-cards { grid-template-columns: repeat(3, minmax(0,1fr)); }
+@container (max-width: 30rem) {
+  .is-carousel .link-gallery-cards { grid-template-columns: 1fr; }
+  .is-carousel .link-gallery-card:nth-child(n+2) { display: none; }
+}

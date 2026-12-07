@@ -12,6 +12,8 @@ const server = await createServer({
         const path = req.url?.split('?')[0]
         if (!path?.startsWith('/auth/') && !path?.startsWith('/api/')) return next()
 
+        if (req.method === 'GET' && path === '/api/preview') return next()
+
         let data
         if (req.method === 'GET' && path === '/auth/session') {
           data = { signedIn: true, loginAvailable: true, profileId: '01892bdd-e208-4621-95ed-455459573954', displayName: 'Test writer' }

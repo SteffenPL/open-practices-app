@@ -2,6 +2,7 @@
 """Start Vite and a local API with disposable empty state."""
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import signal
@@ -25,6 +26,9 @@ def choose_api_port() -> int:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--editor", action="store_true", help="Open the signed-in editor preview")
+    options = parser.parse_args()
     npm = shutil.which("npm")
     if not npm:
         print("npm is required to run the Vite development server.", file=sys.stderr)
@@ -36,10 +40,11 @@ def main() -> int:
     env["VITE_API_PORT"] = str(api_port)
     with tempfile.TemporaryDirectory(prefix="open-practices-examples-") as temporary_data:
         env["OPEN_PRACTICES_DB"] = str(Path(temporary_data) / "examples.sqlite")
-        return run_servers(env, api_port, sys.executable, npm)
+        frontend = ["node", "scripts/dev/open-editor.mjs"] if options.editor else [npm, "run", "dev", "--", "--host", "127.0.0.1"]
+        return run_servers(env, api_port, sys.executable, frontend)
 
 
-def run_servers(env: dict[str, str], api_port: int, python: str, npm: str) -> int:
+def run_servers(env: dict[str, str], api_port: int, python: str, frontend: list[str]) -> int:
     def handle_sigterm(*_):
         raise KeyboardInterrupt
 
@@ -58,7 +63,7 @@ def run_servers(env: dict[str, str], api_port: int, python: str, npm: str) -> in
         else:
             raise RuntimeError("The local example API did not become ready.")
         vite = subprocess.Popen(
-            [npm, "run", "dev", "--", "--host", "127.0.0.1"],
+            frontend,
             cwd=ROOT, env=env, start_new_session=True,
         )
         print("The development API uses disposable empty state; no imported database is needed.")

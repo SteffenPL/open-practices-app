@@ -92,6 +92,22 @@ function safeHref(value: string): string | null {
   return safeLink(value)
 }
 
+// Only shorten labels that spell out their own destination. Keep authored formatting.
+function linkLabel(node: Record<string, unknown>, href: string, key: string, fallback: ReactNode) {
+  if (!Array.isArray(node.children) || !node.children.every(child => child?.type === 'text' && typeof child.text === 'string')) return fallback
+  const text = node.children.map(child => child.text).join('')
+  const scheme = text.match(/^https?:\/\//i)
+  if (!scheme || safeLink(text) !== href) return fallback
+  const end = /^https?:\/\/[^/?#]+\/$/i.test(text) ? text.length - 1 : text.length
+  let position = 0
+  return node.children.map((child, i) => {
+    const start = position
+    position += child.text.length
+    const label = text.slice(Math.max(start, scheme[0].length), Math.min(position, end))
+    return label ? renderNode({ ...child, text: label }, `${key}-label-${i}`) : null
+  })
+}
+
 function renderNode(value: unknown, key: string): ReactNode {
   if (!value || typeof value !== 'object') return null
   const node = value as Record<string, unknown>
@@ -100,7 +116,7 @@ function renderNode(value: unknown, key: string): ReactNode {
     case 'root': return <div className="practice-body-content" key={key}>{children}</div>
     case 'paragraph': {
       const href = standaloneUrl(node)
-      return <p key={key}>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : children.length ? children : <br />}</p>
+      return <p key={key}>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{linkLabel(node, href, key, children)}</a> : children.length ? children : <br />}</p>
     }
     case 'heading': return node.tag === 'h1' ? <h1 key={key}>{children}</h1> : node.tag === 'h2' ? <h2 key={key}>{children}</h2> : <h3 key={key}>{children}</h3>
     case 'quote': return <blockquote key={key}>{children}</blockquote>
@@ -122,11 +138,14 @@ function renderNode(value: unknown, key: string): ReactNode {
     case 'autolink': {
       const href = typeof node.url === 'string' ? safeHref(node.url) : null
       const internal = href?.startsWith('/#/')
-      return href ? <a key={key} href={href} target={internal ? undefined : '_blank'} rel={internal ? undefined : 'noopener noreferrer'}>{children}</a> : <span key={key}>{children}</span>
+      return href ? <a key={key} href={href} target={internal ? undefined : '_blank'} rel={internal ? undefined : 'noopener noreferrer'}>{linkLabel(node, href, key, children)}</a> : <span key={key}>{children}</span>
     }
     case 'url-preview': {
       const href = typeof node.url === 'string' ? safeLink(node.url) : null
-      return href ? <a key={key} className="inline-url-preview" href={href} target="_blank" rel="noopener noreferrer">{typeof node.title === 'string' && node.title ? node.title : href}</a> : null
+      if (!href) return null
+      const label = typeof node.title === 'string' && node.title ? node.title : href
+      const shown = safeLink(label) === href ? label.replace(/^https?:\/\//i, '').replace(/^([^/?#]+)\/$/, '$1') : label
+      return <a key={key} className="inline-url-preview" href={href} target="_blank" rel="noopener noreferrer">{shown}</a>
     }
     case 'image': return isSafeImageSource(node.src) ? <img key={key} className="rich-image" src={node.src} alt={typeof node.altText === 'string' ? node.altText : ''} loading="lazy" /> : null
     case 'url-gallery': return null

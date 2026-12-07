@@ -11,7 +11,7 @@
     "test": "vitest run",
     "preview": "vite preview",
     "test:browser": "playwright test",
-    "dev:editor": "node scripts/dev/open-editor.mjs"
+    "dev:editor": "python3 scripts/dev/start-examples.py --editor"
   },
   "dependencies": {
     "@fontsource-variable/source-sans-3": "^5.3.1",
