@@ -46,6 +46,11 @@ test('author, edit, and remove an artifact from the profile collection', async (
   await expect(page.getByLabel('Public repository or folder URL')).toHaveValue('https://github.com/example/skills/tree/main/review')
   await page.getByRole('button', { name: 'Publish artifact' }).click()
   await expect(page.getByText('Review a patch')).toBeVisible()
+  await page.route('**/artifacts/artifact-id?download=1', route => route.fulfill({ status: 200, headers: { 'content-type': 'text/markdown; charset=utf-8', 'content-disposition': 'attachment; filename="SKILL.md"' }, body: '---\nname: review-a-patch\n---\n' }))
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download SKILL.md' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('SKILL.md')
   await page.screenshot({ path: '/tmp/op-artifacts/44-composer.png', fullPage: true })
   await page.getByRole('button', { name: 'Edit' }).click()
   await page.getByLabel('Title').fill('Review a pull request')

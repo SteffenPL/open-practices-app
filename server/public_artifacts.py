@@ -5,7 +5,7 @@ import html
 import json
 import re
 import sqlite3
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote
 
 from server.groups import member_ids
 from server.content import destination
@@ -40,6 +40,7 @@ def _send_html(handler, status: int, body: str) -> None:
     handler.send_header("Content-Length", str(len(encoded)))
     handler.send_header("X-Content-Type-Options", "nosniff")
     handler.send_header("Cache-Control", "public, max-age=60")
+    handler.send_header("Vary", "Accept")
     handler.end_headers()
     if handler.command != "HEAD":
         handler.wfile.write(encoded)
@@ -217,7 +218,22 @@ def share_labeled_artifact(conn: sqlite3.Connection, row: sqlite3.Row | dict) ->
     return dict(row, share_path=f"/u/{quote(share_profile, safe='')}/{collection}/{quote(current_slug or row['slug'], safe='')}")
 
 
-def handle_route(handler, conn: sqlite3.Connection, path: str) -> bool:
+def _send_markdown(handler, status: int, body: str, download: bool = False) -> None:
+    encoded = body.encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "text/markdown; charset=utf-8")
+    handler.send_header("Content-Length", str(len(encoded)))
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Cache-Control", "public, max-age=60")
+    handler.send_header("Vary", "Accept")
+    if download:
+        handler.send_header("Content-Disposition", 'attachment; filename="SKILL.md"')
+    handler.end_headers()
+    if handler.command != "HEAD":
+        handler.wfile.write(encoded)
+
+
+def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") -> bool:
     """Serve public collection, title address, and immutable artifact pages."""
     resolved = resolve_public_artifact(conn, path)
     if resolved is None:
@@ -226,6 +242,25 @@ def handle_route(handler, conn: sqlite3.Connection, path: str) -> bool:
         handler.send_response(405)
         handler.send_header("Allow", "GET, HEAD")
         handler.end_headers()
+        return True
+    download = parse_qs(query).get("download") == ["1"]
+    accepts_markdown = "text/markdown" in handler.headers.get("Accept", "")
+    from server.artifact_markdown import artifact_markdown, collection_markdown
+    if download or accepts_markdown:
+        if resolved["type"] == "missing":
+            _send_markdown(handler, 404, "# Not found\n\nThis artifact or collection is unavailable.\n")
+        elif resolved["type"] == "removed":
+            row = resolved["artifact"]
+            content = f"# {row['title']}\n\nThis artifact has been removed by its owner.\n"
+            _send_markdown(handler, 410 if download else 200, content, download=download)
+        elif resolved["type"] == "detail":
+            row = dict(resolved["artifact"])
+            if download and (row["category"] != "skill" or row["source_url"]):
+                _send_markdown(handler, 400, "# Download unavailable\n\nOnly text-only Skills can be downloaded as SKILL.md.\n")
+            else:
+                _send_markdown(handler, 200, artifact_markdown(row), download=download)
+        else:
+            _send_markdown(handler, 200, collection_markdown(resolved))
         return True
     if resolved["type"] == "missing":
         _send_html(handler, 404, _page(resolved["title"], "<p>This artifact or collection is unavailable.</p>"))
