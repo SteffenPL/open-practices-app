@@ -1,0 +1,14 @@
+.search-page { display: grid; gap: 1.2rem; }
+.destination-search { display: grid; gap: .55rem; padding: 1rem; border: 1px solid var(--app-rule); }
+.destination-search label { font-weight: 700; }
+.destination-search > div { display: flex; gap: .55rem; }
+.destination-search input { flex: 1; min-width: 0; min-height: 2.6rem; padding: .55rem .7rem; border: 1px solid var(--app-rule); border-radius: 3px; }
+.destination-search p, .search-empty { color: var(--app-muted); font-size: .9rem; }
+.search-results { display: grid; gap: .75rem; }
+.search-results h2 { margin: 0; padding-bottom: .45rem; border-bottom: 1px solid var(--app-rule); font-size: 1.2rem; }
+.search-result { display: grid; gap: .65rem; padding: .9rem 0; border-bottom: 1px solid var(--app-rule); }
+.search-result > header { display: flex; align-items: baseline; gap: .7rem; }
+.search-result time, .listing-search-result span { color: var(--app-muted); font-size: .85rem; }
+.search-result .practice-body { padding: 0; }
+.listing-search-result > div { display: grid; gap: .2rem; }
+@media (max-width: 540px) { .destination-search > div { align-items: stretch; flex-direction: column; } }

@@ -90,6 +90,8 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             ON practice_reactions(profile_id, reaction, created_at DESC);
         """
     )
+    from server.bots import initialize_bot_schema
+    initialize_bot_schema(conn)
     # Existing installs get the relationship column without rebuilding the table.
     columns = {row[1] for row in conn.execute("PRAGMA table_info(practices)")}
     if "parent_practice_id" not in columns:

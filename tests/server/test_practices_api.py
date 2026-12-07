@@ -73,6 +73,11 @@ class PracticesApiTests(unittest.TestCase):
         from server import google_login
         cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "rich-author", 3600)
         image_body = {"root": {"type": "root", "version": 1, "children": [{"type": "image", "version": 1, "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l6sAAAAASUVORK5CYII=", "altText": "diagram", "unexpected": "discard me"}], "unexpected": "discard me"}}
+        import base64
+        # A normal uploaded raster can exceed the limit for remote URL strings.
+        image_body["root"]["children"][0]["src"] = "data:image/png;base64," + base64.b64encode(
+            b"\x89PNG\r\n\x1a\n" + bytes(8192)
+        ).decode()
         status, result = self.request("POST", "/api/practices", {"body": image_body}, cookie)
         self.assertEqual(status, 201, result)
         image_node = result["item"]["body"]["root"]["children"][0]
