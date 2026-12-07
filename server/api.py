@@ -137,10 +137,17 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         handler.send_json(200, {"items": list_replies(conn, practice_id)})
                     return True
                 if handler.command == "POST":
-                    if not _same_origin(handler):
+                    actor = _bearer_actor(handler, conn)
+                    if actor is False:
+                        handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
+                        return True
+                    if actor and actor["tier"] == "read-only":
+                        handler.send_json(403, {"error": "This access token is read-only."})
+                        return True
+                    if not actor and not _same_origin(handler):
                         handler.send_json(403, {"error": "Requests must come from this site."})
                         return True
-                    profile = _profile_for(handler, conn)
+                    profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn)
                     if profile is None:
                         handler.send_json(401, {"error": "Sign in to reply."})
                         return True
