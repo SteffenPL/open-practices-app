@@ -26,8 +26,9 @@ sha256sum -c SHA256SUMS
 sqlite3 -readonly open-practices.sqlite 'PRAGMA integrity_check;'
 systemctl stop open-practices
 db=/var/lib/open-practices-rebuild/open-practices.sqlite
-install -o open-practices -g open-practices -m 0600 open-practices.sqlite "$db.next"
-mv -T "$db.next" "$db"
+sqlite3 "$db" ".restore open-practices.sqlite"
+chown open-practices:open-practices "$db"
+chmod 0600 "$db"
 systemctl start open-practices
 ```
 
