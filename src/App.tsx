@@ -3,6 +3,8 @@ import { Header } from './components/Header'
 import { TimelineFeed } from './pages/TimelineFeed'
 import { PublicSessionProvider } from './auth/PublicSessionProvider'
 import { AboutPage } from './pages/AboutPage'
+import { ProfilePage } from './pages/ProfilePage'
+import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
 
 function Shell() {
   return (
@@ -11,6 +13,8 @@ function Shell() {
       <Routes>
         <Route path="/" element={<TimelineFeed />} />
         <Route path="/about" element={<AboutPage />} />
+        <Route path="/profile/:profileId" element={<ProfilePage />} />
+        <Route path="/settings" element={<ProfileSettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>
