@@ -37,6 +37,8 @@ def read_content(body):
         if not isinstance(node, dict):
             return ""
         kind = node.get("type")
+        if kind == "url-gallery":
+            return ""
         if kind == "text":
             value = node.get("text", "")
             if not detect_links:
@@ -46,6 +48,8 @@ def read_content(body):
             return value
         if kind == "linebreak":
             return "\n"
+        if kind == "tab":
+            return "\t"
         if kind == "image":
             src = node.get("src")
             if isinstance(src, str):
@@ -55,8 +59,8 @@ def read_content(body):
             add_link(node.get("url"))
         if kind == "url-preview":
             return node.get("title") or node.get("url", "")
-        separator = "\n" if kind == "root" else ""
-        return separator.join(visit(child, detect_links and kind not in {"link", "autolink"}) for child in node.get("children", []))
+        separator = "\n" if kind in {"root", "list"} else ""
+        return separator.join(visit(child, detect_links and kind not in {"link", "autolink"}) for child in node.get("children", []) if isinstance(child, dict) and child.get("type") != "url-gallery")
 
     text = visit(body.get("root")) if isinstance(body, dict) else ""
     return {"text": text, "source_urls": list(links), "image_references": list(images)}

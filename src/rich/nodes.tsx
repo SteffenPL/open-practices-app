@@ -1,11 +1,11 @@
 import { type ReactNode } from 'react'
-import { UrlPreviewDecorator } from './UrlPreviewDecorator'
-import { LinkNode } from '@lexical/link'
+import { AutoLinkNode, LinkNode } from '@lexical/link'
 import { HeadingNode } from '@lexical/rich-text'
-import { DecoratorNode, type LexicalEditor, $applyNodeReplacement, type EditorConfig, type NodeKey, type SerializedLexicalNode } from 'lexical'
+import { DecoratorNode, $applyNodeReplacement, type EditorConfig, type NodeKey, type SerializedLexicalNode } from 'lexical'
 
 export type SerializedImageNode = SerializedLexicalNode & { src: string; altText: string; title?: string }
 export type SerializedUrlPreviewNode = SerializedLexicalNode & { url: string; title: string; collapsed: boolean }
+export type SerializedUrlGalleryNode = SerializedLexicalNode & { removedUrls: string[] }
 
 export class ImageNode extends DecoratorNode<ReactNode> {
   __src: string
@@ -34,19 +34,37 @@ export class UrlPreviewNode extends DecoratorNode<ReactNode> {
   exportJSON(): SerializedUrlPreviewNode { return { type: 'url-preview', version: 1, url: this.__url, title: this.__title, collapsed: this.__collapsed } }
   createDOM(_config: EditorConfig) { const el = document.createElement('div'); el.className = 'url-preview-node'; return el }
   updateDOM() { return false }
-  setPreview(url: string, title: string, collapsed: boolean) { const self = this.getWritable(); self.__url = url; self.__title = title; self.__collapsed = collapsed }
-  decorate(editor: LexicalEditor) {
-    const save = (url: string, title: string, collapsed: boolean) => {
-      const href = safeLink(url)
-      if (href) editor.update(() => this.setPreview(href, title.slice(0, 300), collapsed))
-    }
-    return <UrlPreviewDecorator update={save} url={this.__url} title={this.__title} collapsed={this.__collapsed} /> }
+  decorate() {
+    const url = safeLink(this.__url)
+    return url ? <a className="rich-inline-link" href={url} target="_blank" rel="noopener noreferrer">{this.__title || url}</a> : null
+  }
 }
 export function $createUrlPreviewNode(url: string, title = '', collapsed = false) { return $applyNodeReplacement(new UrlPreviewNode(url, title, collapsed)) }
-export const richNodes = [HeadingNode, LinkNode, ImageNode, UrlPreviewNode]
-export const richTheme = { paragraph: 'practice-editor-paragraph', heading: { h1: 'rich-heading', h2: 'rich-heading', h3: 'rich-heading' }, link: 'rich-inline-link' }
+
+/** Stores dismissed gallery cards in the document without changing their inline links. */
+export class UrlGalleryNode extends DecoratorNode<null> {
+  __removedUrls: string[]
+  static getType() { return 'url-gallery' }
+  isInline() { return false }
+  static clone(node: UrlGalleryNode) { return new UrlGalleryNode(node.__removedUrls, node.__key) }
+  static importJSON(serialized: SerializedUrlGalleryNode) { return $createUrlGalleryNode(serialized.removedUrls) }
+  constructor(removedUrls: string[] = [], key?: NodeKey) { super(key); this.__removedUrls = [...new Set(removedUrls.map(value => safeLink(value)).filter((value): value is string => Boolean(value)))] }
+  exportJSON(): SerializedUrlGalleryNode { return { type: 'url-gallery', version: 1, removedUrls: this.__removedUrls } }
+  createDOM() { const element = document.createElement('span'); element.hidden = true; return element }
+  updateDOM() { return false }
+  decorate() { return null }
+  getRemovedUrls() { return this.getLatest().__removedUrls }
+  setRemovedUrls(urls: string[]) { this.getWritable().__removedUrls = [...new Set(urls)] }
+}
+export function $createUrlGalleryNode(removedUrls: string[] = []) { return $applyNodeReplacement(new UrlGalleryNode(removedUrls)) }
+export const richNodes = [HeadingNode, LinkNode, AutoLinkNode, ImageNode, UrlPreviewNode, UrlGalleryNode]
+export const richTheme = {
+  code: 'rich-code-block',
+  text: { underline: 'rich-underline', strikethrough: 'rich-strike', underlineStrikethrough: 'rich-underline-strike', code: 'rich-inline-code' },
+  paragraph: 'practice-editor-paragraph', heading: { h1: 'rich-heading', h2: 'rich-heading', h3: 'rich-heading' }, link: 'rich-inline-link' }
 
 export const safeLink = (value: string) => {
-  try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : null } catch { return null }
+  if (value.length > 4096) return null
+  try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) && Boolean(url.hostname) && !url.username && !url.password ? url.href : null } catch { return null }
 }
 export const safeImage = (value: string) => /^https?:\/\//i.test(value) || /^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(value)

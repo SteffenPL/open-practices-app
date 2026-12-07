@@ -1,0 +1,304 @@
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
+import { $createLinkNode, TOGGLE_LINK_COMMAND } from '@lexical/link'
+import { $createHeadingNode, $createQuoteNode, $isHeadingNode } from '@lexical/rich-text'
+import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND, REMOVE_LIST_COMMAND, $isListNode } from '@lexical/list'
+import { ListPlugin } from '@lexical/react/LexicalListPlugin'
+import { $createCodeNode } from '@lexical/code'
+import { $createHorizontalRuleNode } from '@lexical/react/LexicalHorizontalRuleNode'
+import { $setBlocksType } from '@lexical/selection'
+import {
+  $createRangeSelection,
+  $createParagraphNode,
+  $createTextNode,
+  $getRoot,
+  $getSelection,
+  $isRangeSelection,
+  $setSelection,
+  COMMAND_PRIORITY_LOW,
+  FORMAT_TEXT_COMMAND,
+  PASTE_COMMAND,
+  type RangeSelection,
+} from 'lexical'
+import {
+  AtSign, Bold, Code, CodeXml, Heading1, Heading2, Heading3, Italic,
+  Link2, List, ListOrdered, Minus, Plus, Quote, Smile, Strikethrough, Type, Underline,
+} from 'lucide-react'
+import { safeImage, safeLink, $createImageNode } from '../rich/nodes'
+
+type Popover = 'link' | 'emoji' | 'mention' | null
+type Profile = { id: string; display_name: string }
+
+export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
+  const [editor] = useLexicalComposerContext()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const savedSelection = useRef<RangeSelection | null>(null)
+  const [toolbarVisible, setToolbarVisible] = useState(true)
+  const [popover, setPopover] = useState<Popover>(null)
+  const [linkValue, setLinkValue] = useState('')
+  const [query, setQuery] = useState('')
+  const [profiles, setProfiles] = useState<Profile[]>([])
+  const [formats, setFormats] = useState<Set<string>>(new Set())
+  const [blockType, setBlockType] = useState('paragraph')
+  const [listType, setListType] = useState('')
+  const [attachmentError, setAttachmentError] = useState('')
+
+  useEffect(() => {
+    return editor.registerUpdateListener(({ editorState }) => editorState.read(() => {
+      const selection = $getSelection()
+      if (!$isRangeSelection(selection)) return
+      setFormats(new Set(['bold', 'italic', 'underline', 'strikethrough', 'code'].filter(format => selection.hasFormat(format as 'bold'))))
+      const top = selection.anchor.getNode().getTopLevelElement()
+      setBlockType(top?.getType() === 'heading' ? (top as ReturnType<typeof $createHeadingNode>).getTag() : top?.getType() || 'paragraph')
+      setListType(top && $isListNode(top) ? top.getListType() : '')
+    }))
+  }, [editor])
+
+  useEffect(() => {
+    if (popover !== 'mention') return
+    let active = true
+    const timer = window.setTimeout(() => {
+      fetch(`/api/profiles/search?q=${encodeURIComponent(query)}`, { headers: { Accept: 'application/json' } })
+        .then(response => response.ok ? response.json() : { items: [] })
+        .then(payload => { if (active) setProfiles(Array.isArray(payload.items) ? payload.items : []) })
+        .catch(() => { if (active) setProfiles([]) })
+    }, 120)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [popover, query])
+
+  useEffect(() => {
+    if (!popover) return
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setPopover(null)
+      editor.update(() => { restoreSelection() })
+      editor.focus()
+    }
+    document.addEventListener('keydown', dismiss)
+    return () => document.removeEventListener('keydown', dismiss)
+  }, [popover, editor])
+
+  function rememberSelection() {
+    savedSelection.current = null
+    editor.getEditorState().read(() => {
+      const selection = $getSelection()
+      if ($isRangeSelection(selection)) savedSelection.current = selection.clone()
+    })
+  }
+
+  function restoreSelection() {
+    const selection = savedSelection.current
+    if (selection) {
+      $setSelection(selection.clone())
+      return selection.clone()
+    }
+    const range = $createRangeSelection()
+    $getRoot().selectEnd()
+    const current = $getSelection()
+    if ($isRangeSelection(current)) return current
+    $setSelection(range)
+    return range
+  }
+
+  function openPopover(next: Exclude<Popover, null>) {
+    rememberSelection()
+    setPopover(current => current === next ? null : next)
+  }
+
+  function formatText(format: 'bold' | 'italic' | 'underline' | 'strikethrough' | 'code') {
+    editor.update(() => {
+      const selection = $getSelection()
+      if (!$isRangeSelection(selection)) restoreSelection()
+      editor.dispatchCommand(FORMAT_TEXT_COMMAND, format as 'bold')
+    })
+    editor.focus()
+  }
+
+  function setBlock(type: 'h1' | 'h2' | 'h3' | 'quote' | 'code') {
+    editor.update(() => {
+      const selection = $getSelection()
+      if (!$isRangeSelection(selection)) {
+        restoreSelection()
+      }
+      const activeSelection = $getSelection()
+      if (!$isRangeSelection(activeSelection)) return
+      const top = activeSelection.anchor.getNode().getTopLevelElement()
+      const shouldReset = type.startsWith('h')
+        ? top != null && $isHeadingNode(top) && top.getTag() === type
+        : top?.getType() === type
+      $setBlocksType(activeSelection, () => {
+        if (shouldReset) return $createParagraphNode()
+        if (type === 'quote') return $createQuoteNode()
+        if (type === 'code') return $createCodeNode()
+        return $createHeadingNode(type)
+      })
+    })
+  }
+
+  function toggleList(kind: 'bullet' | 'number') {
+    editor.update(() => {
+      const selection = $getSelection()
+      if (!$isRangeSelection(selection)) restoreSelection()
+      const active = kind === 'bullet' ? listType === 'bullet' : listType === 'number'
+      editor.dispatchCommand(active ? REMOVE_LIST_COMMAND : kind === 'bullet' ? INSERT_UNORDERED_LIST_COMMAND : INSERT_ORDERED_LIST_COMMAND, undefined)
+    })
+    editor.focus()
+  }
+
+  function insertEmoji(emoji: string) {
+    editor.update(() => {
+      const selection = restoreSelection()
+      if ($isRangeSelection(selection)) selection.insertText(emoji)
+    })
+    setPopover(null)
+    editor.focus()
+  }
+
+  function insertMention(profile: Profile) {
+    editor.update(() => {
+      const selection = restoreSelection()
+      if (!$isRangeSelection(selection)) return
+      const link = $createLinkNode(`/#/profile/${encodeURIComponent(profile.id)}`)
+      link.append($createTextNode(`@${profile.display_name}`))
+      const trailingSpace = $createTextNode(' ')
+      selection.insertNodes([link, trailingSpace])
+      trailingSpace.selectEnd()
+    })
+    setPopover(null)
+    setQuery('')
+    editor.focus()
+  }
+
+  function submitLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const url = safeLink(linkValue)
+    if (!url) return
+    editor.update(() => {
+      const selection = restoreSelection()
+      if (!$isRangeSelection(selection)) return
+      if (selection.isCollapsed()) {
+        const link = $createLinkNode(url)
+        link.append($createTextNode(url))
+        const trailingSpace = $createTextNode(' ')
+        selection.insertNodes([link, trailingSpace])
+        trailingSpace.selectEnd()
+      } else {
+        editor.dispatchCommand(TOGGLE_LINK_COMMAND, url)
+      }
+    })
+    setPopover(null)
+    setLinkValue('')
+    editor.focus()
+  }
+
+  async function insertImage(file: File) {
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+      setAttachmentError('Choose a PNG, JPEG, GIF or WebP image.')
+      return
+    }
+    if (file.size > 300_000) {
+      setAttachmentError('Choose an image under 300 KB.')
+      return
+    }
+    setAttachmentError('')
+    const src = await readImageFile(file)
+    if (!safeImage(src)) return
+    editor.update(() => {
+      const selection = restoreSelection()
+      const image = $createImageNode(src, file.name)
+      if ($isRangeSelection(selection)) selection.insertNodes([image])
+      else $getRoot().append(image)
+    })
+    setPopover(null)
+    editor.focus()
+  }
+
+  function keepEditorFocus(event: MouseEvent) {
+    event.preventDefault()
+  }
+
+  return <>
+    <LinkPlugin />
+    <ListPlugin />
+    <ImagePastePlugin insertImage={insertImage} rememberSelection={rememberSelection} />
+    {toolbarVisible && <div className="practice-format-toolbar" role="toolbar" aria-label="Text formatting">
+      <FormatButton label="Bold" pressed={formats.has('bold')} icon={<Bold />} onMouseDown={keepEditorFocus} onClick={() => formatText('bold')} />
+      <FormatButton label="Italic" pressed={formats.has('italic')} icon={<Italic />} onMouseDown={keepEditorFocus} onClick={() => formatText('italic')} />
+      <FormatButton label="Underline" pressed={formats.has('underline')} icon={<Underline />} onMouseDown={keepEditorFocus} onClick={() => formatText('underline')} />
+      <FormatButton label="Strikethrough" pressed={formats.has('strikethrough')} icon={<Strikethrough />} onMouseDown={keepEditorFocus} onClick={() => formatText('strikethrough')} />
+      <span className="practice-toolbar-divider" />
+      <FormatButton label="Heading 1" pressed={blockType === 'h1'} icon={<Heading1 />} onMouseDown={keepEditorFocus} onClick={() => setBlock('h1')} />
+      <FormatButton label="Heading 2" pressed={blockType === 'h2'} icon={<Heading2 />} onMouseDown={keepEditorFocus} onClick={() => setBlock('h2')} />
+      <FormatButton label="Heading 3" pressed={blockType === 'h3'} icon={<Heading3 />} onMouseDown={keepEditorFocus} onClick={() => setBlock('h3')} />
+      <FormatButton label="Bulleted list" pressed={listType === 'bullet'} icon={<List />} onMouseDown={keepEditorFocus} onClick={() => toggleList('bullet')} />
+      <FormatButton label="Numbered list" pressed={listType === 'number'} icon={<ListOrdered />} onMouseDown={keepEditorFocus} onClick={() => toggleList('number')} />
+      <FormatButton label="Quote" pressed={blockType === 'quote'} icon={<Quote />} onMouseDown={keepEditorFocus} onClick={() => setBlock('quote')} />
+      <FormatButton label="Inline code" pressed={formats.has('code')} icon={<Code />} onMouseDown={keepEditorFocus} onClick={() => formatText('code')} />
+      <FormatButton label="Code block" pressed={blockType === 'code'} icon={<CodeXml />} onMouseDown={keepEditorFocus} onClick={() => setBlock('code')} />
+      <FormatButton label="Divider" icon={<Minus />} onMouseDown={keepEditorFocus} onClick={() => {
+        rememberSelection()
+        editor.update(() => {
+        restoreSelection()
+        const rule = $createHorizontalRuleNode()
+        const selection = $getSelection()
+        if ($isRangeSelection(selection)) selection.insertNodes([rule])
+        else $getRoot().append(rule)
+        })
+      }} />
+      <FormatButton label="Add link" icon={<Link2 />} onMouseDown={keepEditorFocus} onClick={() => openPopover('link')} />
+    </div>}
+    {popover === 'link' && <form className="practice-link-popover" onSubmit={submitLink}>
+      <input autoFocus aria-label="Link URL" value={linkValue} onChange={event => setLinkValue(event.target.value)} placeholder="https://example.com" />
+      <button type="submit">Apply link</button>
+    </form>}
+    <div className="practice-editor-field">
+      {children}
+    </div>
+    <div className="practice-editor-insertbar">
+      <button type="button" aria-label="Add image" title="Add image" onMouseDown={event => { keepEditorFocus(event); rememberSelection() }} onClick={() => { rememberSelection(); fileRef.current?.click() }}><Plus /></button>
+      <button type="button" aria-label="Toggle formatting toolbar" aria-pressed={toolbarVisible} title="Toggle formatting toolbar" onMouseDown={keepEditorFocus} onClick={() => setToolbarVisible(value => !value)}><Type /></button>
+      <button type="button" aria-label="Insert emoji" aria-expanded={popover === 'emoji'} title="Insert emoji" onMouseDown={keepEditorFocus} onClick={() => openPopover('emoji')}><Smile /></button>
+      <button type="button" aria-label="Mention profile" aria-expanded={popover === 'mention'} title="Mention profile" onMouseDown={keepEditorFocus} onClick={() => openPopover('mention')}><AtSign /></button>
+      <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={event => {
+        const file = event.target.files?.[0]
+        if (file) void insertImage(file)
+        event.currentTarget.value = ''
+      }} />
+      {attachmentError && <span className="practice-attachment-error" role="alert">{attachmentError}</span>}
+      {popover === 'emoji' && <div className="practice-emoji-picker" role="group" aria-label="Choose emoji">{['😀', '😊', '🎉', '❤️', '👍', '💡', '🌱', '✨'].map(emoji => <button key={emoji} type="button" aria-label={emoji} onMouseDown={keepEditorFocus} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}</div>}
+      {popover === 'mention' && <div className="practice-mention-picker">
+        <input autoFocus aria-label="Search profiles" placeholder="Search profiles…" value={query} onChange={event => setQuery(event.target.value)} />
+        <div role="listbox" aria-label="Profiles">{profiles.map(profile => <button key={profile.id} type="button" role="option" onMouseDown={keepEditorFocus} onClick={() => insertMention(profile)}>{profile.display_name}</button>)}{!profiles.length && <span>No profiles found</span>}</div>
+      </div>}
+    </div>
+  </>
+}
+
+function FormatButton({ label, pressed, icon, onMouseDown, onClick }: { label: string; pressed?: boolean; icon: ReactNode; onMouseDown: (event: MouseEvent) => void; onClick: () => void }) {
+  return <button type="button" aria-label={label} title={label} aria-pressed={pressed} onMouseDown={onMouseDown} onClick={onClick}>{icon}</button>
+}
+
+function readImageFile(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
+
+function ImagePastePlugin({ insertImage, rememberSelection }: { insertImage: (file: File) => Promise<void>; rememberSelection: () => void }) {
+  const [editor] = useLexicalComposerContext()
+  useEffect(() => editor.registerCommand(PASTE_COMMAND, event => {
+    if (!(event instanceof ClipboardEvent)) return false
+    const item = Array.from(event.clipboardData?.items ?? []).find(candidate => candidate.kind === 'file' && /^image\/(png|jpeg|gif|webp)$/.test(candidate.type))
+    const file = item?.getAsFile()
+    if (!file) return false
+    event.preventDefault()
+    rememberSelection()
+    void insertImage(file)
+    return true
+  }, COMMAND_PRIORITY_LOW), [editor, insertImage, rememberSelection])
+  return null
+}

@@ -1,21 +1,38 @@
 import { notifyProfileActivity } from './useProfileRevision'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { $getRoot, type EditorState, type LexicalEditor } from 'lexical'
+import { CodeNode } from '@lexical/code'
+import { HorizontalRuleNode } from '@lexical/react/LexicalHorizontalRuleNode'
+import { ListItemNode, ListNode } from '@lexical/list'
+import { HeadingNode, QuoteNode } from '@lexical/rich-text'
+import { $getRoot, IS_BOLD, IS_CODE, IS_ITALIC, IS_STRIKETHROUGH, IS_UNDERLINE, TextNode, type EditorState, type LexicalEditor } from 'lexical'
 import { Link } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
-import { ReadMore, RichDocument, RichToolbarPlugin } from '../rich/RichContent'
+import { RichDocument } from '../rich/RichContent'
+import { PracticeEditorToolbar } from './PracticeEditorToolbar'
+import { EditorLinksPlugin } from '../rich/EditorLinksPlugin'
 import { richNodes, richTheme } from '../rich/nodes'
 
-const config = { namespace: 'OpenPractices', theme: richTheme, nodes: richNodes, onError(error: Error) { console.error('Could not render Practice content', error) } }
+const config = { namespace: 'OpenPractices', theme: richTheme, nodes: [...richNodes, CodeNode, HorizontalRuleNode, ListNode, ListItemNode, QuoteNode], onError(error: Error) { console.error('Could not render Practice content', error) } }
 
 function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState) => void; onEditor: (editor: LexicalEditor) => void }) {
   const [editor] = useLexicalComposerContext()
+  useEffect(() => {
+    const formats = IS_BOLD | IS_CODE | IS_ITALIC | IS_STRIKETHROUGH | IS_UNDERLINE
+    const removeTextTransform = editor.registerNodeTransform(TextNode, node => {
+      if (node.getStyle()) node.setStyle('')
+      if (node.getFormat() & ~formats) node.setFormat(node.getFormat() & formats)
+    })
+    const removeHeadingTransform = editor.registerNodeTransform(HeadingNode, node => {
+      if (!['h1', 'h2', 'h3'].includes(node.getTag())) node.setTag('h3')
+    })
+    return () => { removeTextTransform(); removeHeadingTransform() }
+  }, [editor])
   onEditor(editor)
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
@@ -60,10 +77,10 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     {session?.signedIn && <>
       <LexicalComposer key={editUrl || (initialBody ? 'initial-body' : safeSource || 'blank')} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">
-          <RichToolbarPlugin />
-          <div className="practice-editor-field">
+          <PracticeEditorToolbar>
             <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label="Practice text" />} placeholder={<div className="practice-editor-placeholder">A sentence is enough to get started…</div>} ErrorBoundary={({ children }) => <>{children}</>} />
-          </div>
+          </PracticeEditorToolbar>
+          <EditorLinksPlugin />
           <HistoryPlugin />
           <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} />
         </div>
@@ -132,7 +149,7 @@ export function Attribution({ author, editor, publishedAt }: { author: Contribut
 
 export function PracticeBody({ body }: { body: Record<string, unknown> | null }) {
   if (!body) return <p className="practice-deleted">This contribution was deleted.</p>
-  return <ReadMore><RichDocument body={body} /></ReadMore>
+  return <RichDocument body={body} />
 }
 
 export function PracticeCard({ item: original, onDeleted }: { item: PracticeItem; onDeleted?: (id: string) => void }) {

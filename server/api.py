@@ -142,6 +142,13 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         from server.listings import handle_routes as handle_listing_routes
         if handle_listing_routes(handler, conn, path, query):
             return True
+        if path == "/api/profiles/search":
+            if handler.command not in ("GET", "HEAD"):
+                _method_not_allowed(handler, "GET, HEAD")
+                return True
+            from server.profiles import search_public_profiles
+            handler.send_json(200, {"items": search_public_profiles(conn, query.get("q", [""])[0])})
+            return True
         if path == "/api/search":
             if handler.command not in ("GET", "HEAD"):
                 _method_not_allowed(handler, "GET, HEAD")

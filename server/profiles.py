@@ -26,6 +26,31 @@ def get_profile(conn: sqlite3.Connection, profile_id: str) -> dict | None:
     return dict(zip(("id", "display_name", "github_handle", "picture_url"), row))
 
 
+def search_public_profiles(conn: sqlite3.Connection, term: str) -> list[dict]:
+    """Find a mention destination by its visible name or public GitHub handle."""
+    query = term.strip().removeprefix("@")
+    if not query or len(query) > 80:
+        return []
+    conn.create_function("casefold", 1, lambda value: value.casefold() if value else "", deterministic=True)
+    rows = conn.execute("""
+        WITH visible AS (
+            SELECT p.id, p.github_handle,
+                   CASE WHEN pref.custom_display_name THEN pref.display_name
+                        ELSE p.display_name END AS display_name
+            FROM profiles p
+            LEFT JOIN profile_group_members m ON m.profile_id = p.id
+            LEFT JOIN profile_identity_preferences pref ON pref.profile_id = p.id
+            WHERE m.primary_profile_id IS NULL OR m.primary_profile_id = p.id
+        )
+        SELECT id, COALESCE(NULLIF(display_name, ''), github_handle) AS display_name
+        FROM visible
+        WHERE instr(casefold(display_name), ?) > 0
+           OR instr(casefold(github_handle), ?) > 0
+        ORDER BY display_name COLLATE NOCASE, id LIMIT 10
+    """, (query.casefold(), query.casefold()))
+    return [{"id": row[0], "display_name": row[1]} for row in rows]
+
+
 def ensure_profile(conn: sqlite3.Connection, google_subject: str, display_name: str | None = None,
                    picture_url: str | None = None) -> dict:
     """Create or retrieve the stable profile associated with one login subject."""

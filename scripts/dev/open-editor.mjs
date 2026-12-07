@@ -14,7 +14,11 @@ const server = await createServer({
 
         let data
         if (req.method === 'GET' && path === '/auth/session') {
-          data = { signedIn: true, loginAvailable: true, profileId: 'test-writer', displayName: 'Test writer' }
+          data = { signedIn: true, loginAvailable: true, profileId: '01892bdd-e208-4621-95ed-455459573954', displayName: 'Test writer' }
+        } else if (req.method === 'GET' && path === '/api/profiles/search') {
+          const query = new URL(req.url, 'http://localhost').searchParams.get('q')?.trim().toLowerCase()
+          const writer = { id: '01892bdd-e208-4621-95ed-455459573954', display_name: 'Test writer' }
+          data = { items: query && writer.display_name.toLowerCase().includes(query) ? [writer] : [] }
         } else if (req.method === 'GET' && path === '/api/practices') {
           data = { items: [], has_more: false }
         } else {

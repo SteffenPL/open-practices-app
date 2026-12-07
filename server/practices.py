@@ -6,6 +6,7 @@ import sqlite3
 import uuid
 import base64
 import binascii
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
@@ -39,6 +40,12 @@ def _safe_url(value: object, image: bool = False) -> bool:
     return parsed.scheme in ("http", "https") and bool(parsed.netloc) and not parsed.username and not parsed.password
 
 
+def _safe_link(value: object, mention: bool = False) -> bool:
+    if _safe_url(value):
+        return True
+    return bool(mention and isinstance(value, str) and re.fullmatch(r"/#/profile/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}", value))
+
+
 def _sanitize_node(node: object, depth: int = 0) -> tuple[dict, str, bool]:
     """Accept only the small Lexical schema rendered by the app."""
     if depth > 24 or not isinstance(node, dict):
@@ -55,11 +62,13 @@ def _sanitize_node(node: object, depth: int = 0) -> tuple[dict, str, bool]:
         if not isinstance(children, list) or len(children) > 2000:
             raise ValueError("Practice content has invalid children.")
         clean = [_sanitize_node(child, depth + 1) for child in children]
+        if sum(entry[0]["type"] == "url-gallery" for entry in clean) > 1:
+            raise ValueError("Practice content has more than one link gallery.")
         out.update({"direction": node.get("direction") if node.get("direction") in ("ltr", "rtl") else None,
                     "format": "", "indent": 0, "children": [entry[0] for entry in clean], "textFormat": 0, "textStyle": ""})
         text = "".join(entry[1] for entry in clean)
         has_image = any(entry[2] for entry in clean)
-    elif kind in ("paragraph", "heading", "link"):
+    elif kind in ("paragraph", "heading", "link", "autolink", "quote", "list", "listitem", "code"):
         children = node.get("children")
         if not isinstance(children, list) or len(children) > 2000:
             raise ValueError("Practice content has invalid children.")
@@ -71,8 +80,28 @@ def _sanitize_node(node: object, depth: int = 0) -> tuple[dict, str, bool]:
             if tag not in ("h1", "h2", "h3"):
                 raise ValueError("Practice content has an unsupported heading.")
             out["tag"] = tag
-        if kind == "link":
-            if not _safe_url(node.get("url")):
+        if kind == "list":
+            list_type = node.get("listType", "bullet")
+            if list_type not in ("bullet", "number"):
+                raise ValueError("Practice content has an unsupported list.")
+            start = node.get("start", 1)
+            if not isinstance(start, int) or start < 1:
+                raise ValueError("Practice content has an invalid list start.")
+            out.update({"listType": list_type, "start": start, "tag": "ol" if list_type == "number" else "ul"})
+        if kind == "listitem":
+            value = node.get("value", 1)
+            if not isinstance(value, int) or value < 1:
+                raise ValueError("Practice content has an invalid list item.")
+            out["value"] = value
+            if isinstance(node.get("checked"), bool):
+                out["checked"] = node["checked"]
+        if kind == "code":
+            language, theme = node.get("language", ""), node.get("theme", "")
+            if not isinstance(language, str) or len(language) > 100 or not isinstance(theme, str) or len(theme) > 100:
+                raise ValueError("Practice code block is malformed.")
+            out.update({"language": language, "theme": theme})
+        if kind in ("link", "autolink"):
+            if not _safe_link(node.get("url"), mention=kind == "link"):
                 raise ValueError("Practice links must use http or https URLs.")
             out.update({"url": node["url"], "target": None, "rel": None, "title": node.get("title") if isinstance(node.get("title"), str) else None})
         text = "".join(entry[1] for entry in clean)
@@ -85,11 +114,22 @@ def _sanitize_node(node: object, depth: int = 0) -> tuple[dict, str, bool]:
         if not isinstance(fmt, int) or fmt < 0 or fmt > 2047:
             raise ValueError("Practice content has invalid formatting.")
         out.update({"detail": node.get("detail", 0) if isinstance(node.get("detail", 0), int) else 0,
-                    "format": fmt, "mode": node.get("mode", "normal") if node.get("mode", "normal") in ("normal", "token", "segmented") else "normal",
-                    "style": node.get("style", "") if isinstance(node.get("style", ""), str) else "", "text": value})
+                    "format": fmt & 31, "mode": node.get("mode", "normal") if node.get("mode", "normal") in ("normal", "token", "segmented") else "normal",
+                    "style": "", "text": value})
         text = value
     elif kind == "linebreak":
         pass
+    elif kind == "tab":
+        text = "\t"
+    elif kind == "horizontalrule":
+        pass
+    elif kind == "url-gallery":
+        if depth != 1:
+            raise ValueError("Link gallery metadata belongs at the document root.")
+        removed = node.get("removedUrls", [])
+        if not isinstance(removed, list) or len(removed) > 500 or any(not _safe_url(url) for url in removed):
+            raise ValueError("Practice URL gallery is malformed.")
+        out["removedUrls"] = list(dict.fromkeys(removed))
     elif kind == "url-preview":
         if not _safe_url(node.get("url")):
             raise ValueError("URL previews must use http or https URLs.")

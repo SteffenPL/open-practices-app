@@ -2,23 +2,25 @@
 
 ## What authors can use
 
-| In the editor | Available elements |
-| --- | --- |
-| Format menu | Paragraph, Heading 1, Heading 2, Heading 3. A Practice can start with any of these. |
-| Keyboard | Bold, italic, and underline with Ctrl+B/I/U on Windows or Linux, or Cmd+B/I/U on macOS. Enter starts a paragraph and Shift+Enter inserts a line break. |
-| Links | Select text and choose **Add link**, or paste a URL into an empty paragraph to create an editable preview. |
-| Images | Enter an image URL, upload a raster image, or paste one from the clipboard. |
+Practices and replies use the same editor. Open the local signed-in composer with `npm run dev:editor`.
 
-The published view also renders strikethrough and inline code when present in the document. They have no dedicated toolbar controls. Lists, blockquotes, and fenced code blocks are outside the current publishing schema.
+| Control | What it does |
+| --- | --- |
+| Formatting toolbar | Apply bold, italic, underline, strikethrough, or inline code. Use H1, H2, and H3 for headings. |
+| Block controls | Insert a numbered or bulleted list, blockquote, code block, or horizontal divider. |
+| Links | Type or paste an HTTP(S) URL in a sentence to make it clickable. To give a link a label, select the label and use the chain icon. |
+| Link gallery | External links appear below the text, once per destination. Remove a banner while composing or editing to keep just its inline link. |
+| ＋ | Choose a PNG, JPEG, GIF, or WebP image up to 300 KB. You can also paste an image. |
+| Formatting toggle | Show or hide the formatting toolbar while writing. |
+| Emoji | Insert an emoji at the cursor. |
+| @ | Search public profiles by display name or GitHub handle. A mention links to the profile and keeps the display name used when writing. |
 
 ## Stored document
 
-Practices and replies share the same version 1 Lexical document schema. The root is a `root` node with an array of supported block nodes. Supported blocks are `paragraph`, `heading` (`h1` through `h3`), `url-preview`, and `linebreak`; supported inline nodes are `text` and `link`; `image` is a block decorator node.
+The API validates a version 1 Lexical snapshot before saving it. Its `root.children` can contain paragraphs, H1–H3 headings, lists with list items, quotes, code blocks, horizontal rules, and image nodes. Inline content includes formatted text, links, automatic links, tabs, and line breaks. Both practices and replies use this format for publishing and editing.
 
-Text nodes preserve Lexical's formatting bitmask, detail, mode, and style. Links preserve editable child text and accept only absolute `http` or `https` destinations. URL preview nodes store `url`, optional `title`, and the author's `collapsed` choice. Images store `src`, `altText`, and optional `title`; sources are absolute HTTP(S) URLs or base64 embedded PNG, JPEG, GIF, or WebP data up to 300 KB. The client embeds pasted and uploaded raster files up to 300 KB. Image-only documents are valid.
+External links store their destination in `url`. A profile mention is a link with a local `/#/profile/<UUID>` destination. Images store `src`, `altText`, and an optional `title`. Earlier posts can contain absolute HTTP(S) image sources. Upload and paste embed raster data in the snapshot.
 
-The API validates and reconstructs this allowlisted structure before persistence. It rejects unsupported node types, unsafe link schemes, oversized/deep trees, malformed text and unsupported headings. Readers render the same schema as React nodes and ignore unknown nodes, so malformed historical data cannot crash a feed. Plain URL paragraphs show a preview card only when metadata is available; otherwise they remain clickable plain links. A sole inline link whose label looks like a URL uses its stored `link.url` destination. Authors can insert a URL preview and persist a title, destination, and collapsed choice; an authored title takes precedence over fetched metadata. The URL remains clickable in either state, and preview failure never affects publishing.
+A single root-level `url-gallery` node can store `removedUrls`. Dismissing a card preserves the source URL for search, export, and agent context. Older `url-preview` nodes carry their own destination, optional title, and collapsed state.
 
-Metadata is best-effort. The server fetches only repository metadata from the fixed GitHub API for HTTPS `github.com/{owner}/{repo}` URLs. Requests have a two-second timeout, a 32 KB response limit, no redirect following, and a ten-minute in-memory cache. Other hosts and unsupported GitHub URLs use the ordinary hostname and link. No arbitrary URL is fetched server-side. This metadata endpoint is optional; offline, rate-limited, private, deleted, or otherwise unavailable repositories remain valid links. Reader-side preview state is local; the author's collapsed choice is persisted in the document.
-
-Search, context, and export consumers should treat this versioned Lexical document as the source body and recursively recognize `text`, `link`, and `image` nodes. Link destinations live in `link.url`; embedded image bytes or remote references live in `image.src`. Do not infer arbitrary server-side preview fetches from stored URLs.
+The preview service can retrieve GitHub repository metadata through the GitHub API. Other destinations show their hostname and path. A metadata lookup failure leaves the link usable.

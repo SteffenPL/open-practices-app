@@ -8,7 +8,7 @@ from server.groups import choose_primary, group_members, link_profiles, member_i
 from server.listings import add_listing, list_profile_listings
 from server.reactions import decorate_practices, list_used, set_reaction
 from server.profiles import ensure_profile, get_group_profile, get_profile, update_profile
-from server.profiles import list_profile_activity, list_profile_practices
+from server.profiles import list_profile_activity, list_profile_practices, search_public_profiles
 from server.api import _profile_for, _profile_for_actor
 
 
@@ -23,6 +23,15 @@ class GroupTests(unittest.TestCase):
 
     def tearDown(self):
         self.conn.close()
+
+    def test_mentions_find_the_public_group_identity_once(self):
+        link_profiles(self.conn, self.a["id"], self.b["id"])
+        update_profile(self.conn, self.a["id"], {"displayName": "Élodie Writer", "githubHandle": "writer-dev"})
+        expected = [{"id": self.a["id"], "display_name": "Élodie Writer"}]
+        self.assertEqual(search_public_profiles(self.conn, "élo"), expected)
+        self.assertEqual(search_public_profiles(self.conn, "@writer-dev"), expected)
+        self.assertEqual(search_public_profiles(self.conn, "%"), [])
+        self.assertEqual(search_public_profiles(self.conn, ""), [])
 
     def test_original_admin_cannot_replace_the_groups_chosen_identity(self):
         link_profiles(self.conn, self.a["id"], self.b["id"])

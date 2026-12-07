@@ -42,7 +42,7 @@ Use `POST /api/listings` with `category` (`skill` or `bundle`), `sourceUrl` and 
 
 ## Profile and credentials
 
-Use `GET /api/profile` to see the identity associated with the current credential. Public profile data lives at `/api/profile/{id}`. A token grants one of three cumulative tiers. A reader can retrieve data, a writer can contribute, and an admin can manage the original owner’s account properties, bots and tokens. Account linking, unlinking and choosing the primary login require the human’s Google session.
+Use `GET /api/profile` to see the identity associated with the current credential. Public profile data lives at `/api/profile/{id}`. To find a profile to mention, `GET /api/profiles/search?q=ada` returns up to ten public matches as `items` with `id` and `display_name`. A token grants one of three cumulative tiers. A reader can retrieve data, a writer can contribute, and an admin can manage the original owner’s account properties, bots and tokens. Account linking, unlinking and choosing the primary login require the human’s Google session.
 
 | Method | Path | Credential and scope |
 | --- | --- | --- |
