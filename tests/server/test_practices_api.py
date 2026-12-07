@@ -78,7 +78,7 @@ class PracticesApiTests(unittest.TestCase):
         import base64
         # A normal uploaded raster can exceed the limit for remote URL strings.
         image_body["root"]["children"][0]["src"] = "data:image/png;base64," + base64.b64encode(
-            b"\x89PNG\r\n\x1a\n" + bytes(8192)
+            b"\x89PNG\r\n\x1a\n" + bytes(3_000_000 - 8)
         ).decode()
         status, result = self.request("POST", "/api/practices", {"body": image_body}, cookie)
         self.assertEqual(status, 201, result)
@@ -90,6 +90,9 @@ class PracticesApiTests(unittest.TestCase):
         reply_status, reply_result = self.request("POST", f"/api/practices/{parent['item']['id']}/replies", {"body": image_body}, cookie)
         self.assertEqual(reply_status, 201, reply_result)
         self.assertEqual(reply_result["item"]["body"]["root"]["children"][0]["type"], "image")
+        # The image is exactly divisible into base64 triplets; append one decoded byte.
+        image_body["root"]["children"][0]["src"] += "AA=="
+        self.assertEqual(self.request("POST", "/api/practices", {"body": image_body}, cookie)[0], 400)
         bad_body = {"root": {"type": "root", "children": [{"type": "link", "url": "javascript:alert(1)", "children": [{"type": "text", "text": "unsafe"}]}]}}
         self.assertEqual(self.request("POST", "/api/practices", {"body": bad_body}, cookie)[0], 400)
 

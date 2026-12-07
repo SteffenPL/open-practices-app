@@ -197,8 +197,8 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
       setAttachmentError('Choose a PNG, JPEG, GIF or WebP image.')
       return
     }
-    if (file.size > 300_000) {
-      setAttachmentError('Choose an image under 300 KB.')
+    if (file.size > 3_000_000) {
+      setAttachmentError('Choose an image up to 3 MB.')
       return
     }
     setAttachmentError('')

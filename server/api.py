@@ -7,10 +7,11 @@ from urllib.parse import parse_qs
 
 from server import google_login
 from server.db import get_db
-from server.practices import (create_practice, create_reply, delete_contribution, get_practice,
+from server.practices import (MAX_DOCUMENT_BYTES, create_practice, create_reply, delete_contribution, get_practice,
                               list_children, list_practices, list_replies, update_contribution)
 
 MAX_REQUEST_BYTES = 1_050_000
+MAX_CONTRIBUTION_REQUEST_BYTES = MAX_DOCUMENT_BYTES + 50_000
 PRACTICE_ID = re.compile(r"^[0-9a-fA-F-]{36}$")
 
 
@@ -25,13 +26,13 @@ def _same_origin(handler) -> bool:
     return handler.headers.get("Sec-Fetch-Site") in ("same-origin", "none")
 
 
-def _body(handler):
+def _body(handler, max_bytes=MAX_REQUEST_BYTES):
     raw_length = handler.headers.get("Content-Length", "0")
     try:
         length = int(raw_length)
     except ValueError:
         raise ValueError("Invalid Content-Length.")
-    if length < 0 or length > MAX_REQUEST_BYTES:
+    if length < 0 or length > max_bytes:
         raise ValueError("Request body is too large.")
     raw = handler.rfile.read(length)
     try:
@@ -175,7 +176,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 return True
             if handler.command == "POST":
                 try:
-                    data = _body(handler)
+                    data = _body(handler, MAX_CONTRIBUTION_REQUEST_BYTES)
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     handler.send_json(400, {"error": str(exc)})
                     return True
@@ -256,7 +257,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 data = None
                 if handler.command == "PATCH":
                     try:
-                        data = _body(handler)
+                        data = _body(handler, MAX_CONTRIBUTION_REQUEST_BYTES)
                     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                         handler.send_json(400, {"error": str(exc)})
                         return True
@@ -314,7 +315,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     return True
                 if handler.command == "POST":
                     try:
-                        data = _body(handler)
+                        data = _body(handler, MAX_CONTRIBUTION_REQUEST_BYTES)
                     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                         handler.send_json(400, {"error": str(exc)})
                         return True

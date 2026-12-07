@@ -11,6 +11,10 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 
+MAX_IMAGE_BYTES = 3_000_000
+MAX_DOCUMENT_BYTES = 10_000_000  # Includes base64-encoded attachments.
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -19,7 +23,7 @@ def _safe_url(value: object, image: bool = False) -> bool:
     if not isinstance(value, str):
         return False
     if image and value.startswith("data:image/"):
-        if len(value) > 420_000:
+        if len(value) > 4 * ((MAX_IMAGE_BYTES + 2) // 3) + len("data:image/jpeg;base64,"):
             return False
         mime, separator, encoded = value.partition(",")
         if not separator or mime not in ("data:image/png;base64", "data:image/jpeg;base64", "data:image/gif;base64", "data:image/webp;base64"):
@@ -28,7 +32,7 @@ def _safe_url(value: object, image: bool = False) -> bool:
             data = base64.b64decode(encoded, validate=True)
         except (binascii.Error, ValueError):
             return False
-        if len(data) > 300_000:
+        if len(data) > MAX_IMAGE_BYTES:
             return False
         return ((mime.endswith("png;base64") and data.startswith(b"\x89PNG\r\n\x1a\n"))
                 or (mime.endswith("jpeg;base64") and data.startswith(b"\xff\xd8\xff"))
@@ -174,7 +178,7 @@ def validate_body(body: dict, label: str) -> str:
     if not plain_text.strip() and not has_image:
         raise ValueError(f"Add text or an image before {('publishing' if label == 'Practice' else 'replying')}.")
     serialized = json.dumps({"root": clean_root}, ensure_ascii=False, separators=(",", ":"))
-    if len(serialized.encode("utf-8")) > 1_000_000:
+    if len(serialized.encode("utf-8")) > MAX_DOCUMENT_BYTES:
         raise ValueError(f"{label} body is too large.")
     return serialized
 

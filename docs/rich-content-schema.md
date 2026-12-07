@@ -10,7 +10,7 @@ Practices and replies use the same editor. Open the local signed-in composer wit
 | Block controls | Insert a numbered or bulleted list, blockquote, code block, or horizontal divider. |
 | Links | Type or paste an HTTP(S) URL in a sentence to make it clickable. Both the composer and published post show compact URL labels. Pasted links shorten immediately. Typed links shorten when you finish with a space, start another paragraph, or leave the editor. To give a link a label, select the label and use the chain icon. |
 | Link gallery | External links appear below the text, once per destination. With four or more links, use the arrows to cycle through the gallery. Remove a banner while composing or editing to keep just its inline link. |
-| ＋ | Choose a PNG, JPEG, GIF, or WebP image up to 300 KB. You can also paste an image. |
+| ＋ | Choose a PNG, JPEG, GIF, or WebP image up to 3 MB (3,000,000 bytes) per image. You can also paste an image. |
 | Formatting toggle | Show or hide the formatting toolbar while writing. |
 | Emoji | Insert an emoji at the cursor. |
 | @ | Search public profiles by display name or GitHub handle. A mention links to the profile and keeps the display name used when writing. |
