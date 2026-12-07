@@ -33,12 +33,14 @@ def read_content(body):
         if destination(value):
             links.setdefault(value, None)
 
-    def visit(node):
+    def visit(node, detect_links=True):
         if not isinstance(node, dict):
             return ""
         kind = node.get("type")
         if kind == "text":
             value = node.get("text", "")
+            if not detect_links:
+                return value
             for match in re.finditer(r"https?://[^\s<>]+", value):
                 add_link(match.group().rstrip(".,;!"))
             return value
@@ -54,7 +56,7 @@ def read_content(body):
         if kind == "url-preview":
             return node.get("title") or node.get("url", "")
         separator = "\n" if kind == "root" else ""
-        return separator.join(visit(child) for child in node.get("children", []))
+        return separator.join(visit(child, detect_links and kind not in {"link", "autolink"}) for child in node.get("children", []))
 
     text = visit(body.get("root")) if isinstance(body, dict) else ""
     return {"text": text, "source_urls": list(links), "image_references": list(images)}

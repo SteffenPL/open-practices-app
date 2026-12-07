@@ -1,3 +1,4 @@
+import { ActorIdentity, type ContributorIdentity } from './PracticeEditor'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Attribution, PracticeBody, type PracticeItem, type ReplyItem } from './PracticeEditor'
@@ -11,7 +12,7 @@ interface ListingResult {
   name: string
   sourceUrl: string
   githubFolder: string
-  author?: { id: string; type?: 'human' | 'bot'; is_bot?: boolean; display_name: string; picture_url?: string | null; profile_url?: string; owner?: { display_name: string; profile_url?: string } }
+  author?: ContributorIdentity
 }
 interface SearchResults {
   practices: PracticeItem[]
@@ -79,7 +80,7 @@ export function SearchPage() {
       <section className="search-results" aria-labelledby="listing-results-title">
         <h2 id="listing-results-title">Skills and Bundles</h2>
         {results.listings.length ? results.listings.map(listing => <article className="search-result listing-search-result" key={listing.id}>
-          <div><strong>{listing.name}</strong><span>{listing.category === 'skill' ? 'Skill' : 'Bundle'} · listed by {listing.author?.display_name || listing.profileName}{listing.author?.is_bot ? ` (bot owned by ${listing.author.owner?.display_name || listing.profileName})` : ''}</span></div>
+          <div><strong>{listing.name}</strong><span>{listing.category === 'skill' ? 'Skill' : 'Bundle'} · listed by {listing.author ? <ActorIdentity person={listing.author} /> : listing.profileName}</span></div>
           <a href={listing.sourceUrl} target="_blank" rel="noreferrer">Open {listing.githubFolder || 'repository'} on GitHub ↗</a>
           <Link to={`/profile/${encodeURIComponent(listing.profileId)}`}>View contributor profile</Link>
         </article>) : <p className="search-empty">No matching Skills or Bundles.</p>}

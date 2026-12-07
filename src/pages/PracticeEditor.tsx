@@ -105,7 +105,7 @@ export interface ReplyItem {
   liked_by_me?: boolean
 }
 
-interface ContributorIdentity {
+export interface ContributorIdentity {
   id: string
   type?: 'human' | 'bot'
   is_bot?: boolean
@@ -116,13 +116,16 @@ interface ContributorIdentity {
   owner?: { id: string; display_name: string; profile_url?: string }
 }
 
-export function Attribution({ author, editor, publishedAt }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt: string }) {
-  const actor = (person: ContributorIdentity) => <>
+export function ActorIdentity({ person }: { person: ContributorIdentity }) {
+  return <>
     {person.picture_url ? <img className={`practice-avatar${person.is_bot ? ' practice-avatar-bot' : ''}`} src={person.picture_url} alt="" /> : <span className={`practice-avatar${person.is_bot ? ' practice-avatar-bot' : ''}`} aria-label={person.is_bot ? 'Bot' : undefined}>{person.is_bot ? 'B' : person.display_name.slice(0, 1).toUpperCase()}</span>}
     <Link to={person.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.display_name}</Link>
     {person.is_bot && <span className="bot-owner">Bot · owned by <Link to={person.owner?.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.owner?.display_name || 'profile owner'}</Link></span>}
   </>
-  return <header className="practice-byline">{actor(author)}{editor && <span className="edited-by">edited by {actor(editor)}</span>}<time dateTime={publishedAt}>{new Date(publishedAt).toLocaleString()}</time></header>
+}
+
+export function Attribution({ author, editor, publishedAt }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt: string }) {
+  return <header className="practice-byline"><ActorIdentity person={author} />{editor && <span className="edited-by">edited by <ActorIdentity person={editor} /></span>}<time dateTime={publishedAt}>{new Date(publishedAt).toLocaleString()}</time></header>
 }
 
 export function PracticeBody({ body }: { body: Record<string, unknown> | null }) {

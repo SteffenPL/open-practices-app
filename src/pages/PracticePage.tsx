@@ -4,8 +4,12 @@ import { Attribution, PracticeCard, PracticeBody, PracticeEditor, ReactionAction
 import { usePublicSession } from '../auth/usePublicSession'
 
 export function PracticePage() {
-  const { session } = usePublicSession()
   const { id = '' } = useParams()
+  return <DiscussionPage key={id} id={id} />
+}
+
+function DiscussionPage({ id }: { id: string }) {
+  const { session } = usePublicSession()
   const [searchParams, setSearchParams] = useSearchParams()
   const [item, setItem] = useState<PracticeItem | null>(null)
   const [replies, setReplies] = useState<ReplyItem[]>([])
