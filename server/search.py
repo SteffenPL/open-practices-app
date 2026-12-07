@@ -30,7 +30,8 @@ def search_destination(conn: sqlite3.Connection, value: object) -> dict:
     rows = conn.execute(
         """SELECT r.*, a.id AS author_id, a.display_name, a.picture_url
            FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id
-           WHERE r.deleted_at IS NULL ORDER BY r.published_at DESC, r.id DESC"""
+           JOIN practices p ON p.id=r.practice_id
+           WHERE r.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY r.published_at DESC, r.id DESC"""
     ).fetchall()
     for row in rows:
         body = json.loads(row["body"]) if row["body"] else None

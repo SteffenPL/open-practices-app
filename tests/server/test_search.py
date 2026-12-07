@@ -61,6 +61,7 @@ class SearchTests(unittest.TestCase):
         practice = create_practice(self.conn, self.profile, body(link("https://example.com/offline")))
         reply = create_reply(self.conn, self.profile, practice["id"], body(link("https://example.com/offline")))
         delete_contribution(self.conn, "practice", practice["id"], "profile-1")
+        self.assertEqual(search_destination(self.conn, "https://example.com/offline")["replies"], [])
         delete_contribution(self.conn, "reply", reply["id"], "profile-1")
         results = search_destination(self.conn, "https://example.com/offline")
         self.assertEqual(results, {"practices": [], "replies": [], "listings": []})
