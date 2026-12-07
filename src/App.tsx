@@ -2,6 +2,8 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Header } from './components/Header'
 import { TimelineFeed } from './pages/TimelineFeed'
 import { PublicSessionProvider } from './auth/PublicSessionProvider'
+import { ProfilePage } from './pages/ProfilePage'
+import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
 
 function Shell() {
   return (
@@ -9,6 +11,8 @@ function Shell() {
       <Header />
       <Routes>
         <Route path="/" element={<TimelineFeed />} />
+        <Route path="/profile/:profileId" element={<ProfilePage />} />
+        <Route path="/settings" element={<ProfileSettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>

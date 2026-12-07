@@ -32,6 +32,8 @@ function AccountMenu() {
       <span className="account-chevron" aria-hidden="true">⌄</span>
     </summary>
     <div className="account-panel">
+      {session.profileId && <Link to={`/profile/${encodeURIComponent(session.profileId)}`}>View profile</Link>}
+      <Link to="/settings">Settings</Link>
       <form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
     </div>
   </details>
