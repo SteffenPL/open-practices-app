@@ -79,6 +79,8 @@ def _rich_html(serialized: str) -> str:
 
 def _detail(handler, row: sqlite3.Row) -> None:
     link = f"/artifacts/{quote(row['id'], safe='')}"
+    short = row.get("share_path") if isinstance(row, dict) else None
+    address = f'<p>Current address: <a href="{_escape(short)}">{_escape(short)}</a></p>' if short else ""
     title = row["title"]
     source = ""
     if row["source_url"]:
@@ -91,7 +93,7 @@ def _detail(handler, row: sqlite3.Row) -> None:
     editor = row["editor_bot_name"] if row["editor_actor_type"] == "bot" else row["editor_profile_name"]
     edited = f'<p>Edited by {_escape(editor)}</p>' if editor else ""
     body = (f'<p>By {_escape(author)}</p>{edited}'
-            f'{description}{source}{fallback}'
+            f'{description}{source}{fallback}{address}'
             f'<p><a href="{link}">{link}</a> <button type="button" data-copy-link="{link}">Copy link</button></p>')
     _send_html(handler, 200, _page(title, body))
 
@@ -111,28 +113,71 @@ def resolve_public_artifact(conn: sqlite3.Connection, path: str) -> dict | None:
             (artifact_id,),
         ).fetchone()
         if row is None: return {"type": "missing", "title": "Artifact not found"}
-        return {"type": "removed" if row["deleted_at"] else "detail", "artifact": row}
+        if row["deleted_at"]: return {"type": "removed", "artifact": row}
+        return {"type": "detail", "artifact": share_labeled_artifact(conn, row)}
 
     profile_id, collection_name, slug = collection.groups()
     if not _UUID.fullmatch(profile_id):
-        return {"type": "missing", "title": "Collection not found"}
-    profile = conn.execute("SELECT id, display_name FROM profiles WHERE id=?", (profile_id,)).fetchone()
+        claim = conn.execute("SELECT profile_id FROM github_account_claims WHERE github_login=? COLLATE NOCASE", (profile_id,)).fetchone()
+        if claim is None:
+            return {"type": "missing", "title": "Collection not found"}
+        profile_id = claim[0]
+    from server.groups import primary_id
+    requested_primary = primary_id(conn, profile_id)
+    profile = conn.execute("SELECT id, display_name FROM profiles WHERE id=?", (requested_primary,)).fetchone()
     if profile is None:
         return {"type": "missing", "title": "Collection not found"}
     category = "skill" if collection_name == "skills" else "bundle"
     members = member_ids(conn, profile_id)
-    if slug is not None:
-        row = conn.execute(
-            "SELECT a.*, p.display_name, b.name AS bot_name, eb.name AS editor_bot_name, ep.display_name AS editor_profile_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.slug=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id LIMIT 1",
-            (*members, category, slug),
-        ).fetchone()
-        return {"type": "detail", "artifact": row} if row else {"type": "missing", "title": "Artifact not found"}
     rows = conn.execute(
         "SELECT a.*, p.display_name, b.name AS bot_name, eb.name AS editor_bot_name, ep.display_name AS editor_profile_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id",
         (*members, category),
     ).fetchall()
+    # Slugs are unique per original profile. A merged collection needs a stable
+    # combined namespace, so assign suffixes in a deterministic creation/id order.
+    used: set[str] = set()
+    labeled_rows = []
+    for row in sorted(rows, key=lambda item: (item["created_at"], item["id"])):
+        base = row["slug"]
+        current, suffix = base, 2
+        while current in used:
+            current = f"{base}-{suffix}"
+            suffix += 1
+        used.add(current)
+        labeled_rows.append((row, current))
+    if slug is not None:
+        row = next((row for row, current in labeled_rows if current == slug), None)
+        return {"type": "detail", "artifact": share_labeled_artifact(conn, row)} if row else {"type": "missing", "title": "Artifact not found"}
+    rows = [dict(row, current_slug=current) for row, current in labeled_rows]
     return {"type": "collection", "profile": profile, "category": category,
             "collection": collection_name, "rows": rows}
+
+
+def share_labeled_artifact(conn: sqlite3.Connection, row: sqlite3.Row | dict) -> dict:
+    """Return an artifact with the current short path used as its friendly label."""
+    from server.groups import member_ids, primary_id
+    primary = primary_id(conn, row["profile_id"])
+    members = member_ids(conn, primary)
+    marks = ",".join("?" for _ in members)
+    rows = conn.execute(
+        f"SELECT a.id, a.slug, a.created_at FROM artifacts a WHERE a.profile_id IN ({marks}) AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at, a.id",
+        (*members, row["category"]),
+    ).fetchall()
+    used: set[str] = set()
+    current_slug = None
+    for item in rows:
+        base, candidate, suffix = item["slug"], item["slug"], 2
+        while candidate in used:
+            candidate = f"{base}-{suffix}"
+            suffix += 1
+        used.add(candidate)
+        if item["id"] == row["id"]:
+            current_slug = candidate
+            break
+    claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (primary,)).fetchone()
+    share_profile = claim[0] if claim else primary
+    collection = "skills" if row["category"] == "skill" else "bundles"
+    return dict(row, share_path=f"/u/{quote(share_profile, safe='')}/{collection}/{quote(current_slug or row['slug'], safe='')}")
 
 
 def handle_route(handler, conn: sqlite3.Connection, path: str) -> bool:
@@ -155,8 +200,10 @@ def handle_route(handler, conn: sqlite3.Connection, path: str) -> bool:
     else:
         profile, collection_name, rows = resolved["profile"], resolved["collection"], resolved["rows"]
         cards = []
+        claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (profile["id"],)).fetchone()
+        share_profile = claim[0] if claim else profile["id"]
         for row in rows:
-            short = f"/u/{quote(profile['id'], safe='')}/{collection_name}/{quote(row['slug'], safe='')}"
+            short = f"/u/{quote(share_profile, safe='')}/{collection_name}/{quote(row['current_slug'], safe='')}"
             cards.append(f'<article><h2><a href="{short}">{_escape(row["title"])}</a></h2><p>By {_escape(row["display_name"] or "Open Practices contributor")}</p>{_source_link(row)}<p><a href="/artifacts/{_escape(row["id"])}">Permanent link</a></p></article>')
         body = "".join(cards) if cards else f"<p>No {collection_name} published yet.</p>"
         _send_html(handler, 200, _page(f"{profile['display_name'] or 'Contributor'}’s {collection_name.title()}", body))
