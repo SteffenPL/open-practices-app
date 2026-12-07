@@ -8,7 +8,8 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import { $getRoot, type EditorState, type LexicalEditor } from 'lexical'
 import { Link } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
-import { ReadMore, RichDocument, RichToolbarPlugin, richNodes, richTheme } from '../rich/RichContent'
+import { ReadMore, RichDocument, RichToolbarPlugin } from '../rich/RichContent'
+import { richNodes, richTheme } from '../rich/nodes'
 
 const config = { namespace: 'OpenPractices', theme: richTheme, nodes: richNodes, onError(error: Error) { console.error('Could not render Practice content', error) } }
 

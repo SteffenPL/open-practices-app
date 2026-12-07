@@ -1,52 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
-import { LinkNode, TOGGLE_LINK_COMMAND } from '@lexical/link'
-import { HeadingNode, $createHeadingNode } from '@lexical/rich-text'
-import { DecoratorNode, $getNodeByKey, $getSelection, $isRangeSelection, $getRoot, $createParagraphNode, $applyNodeReplacement, COMMAND_PRIORITY_LOW, PASTE_COMMAND, type EditorConfig, type NodeKey, type SerializedLexicalNode } from 'lexical'
+import { TOGGLE_LINK_COMMAND } from '@lexical/link'
+import { $createHeadingNode } from '@lexical/rich-text'
+import { $getSelection, $isRangeSelection, $getRoot, $createParagraphNode, COMMAND_PRIORITY_LOW, PASTE_COMMAND } from 'lexical'
 import type { ReactNode } from 'react'
-
-export type SerializedImageNode = SerializedLexicalNode & { src: string; altText: string; title?: string }
-export type SerializedUrlPreviewNode = SerializedLexicalNode & { url: string; title: string; collapsed: boolean }
-
-export class ImageNode extends DecoratorNode<ReactNode> {
-  __src: string
-  __altText: string
-  __title: string
-  static getType() { return 'image' }
-  static clone(node: ImageNode) { return new ImageNode(node.__src, node.__altText, node.__title, node.__key) }
-  static importJSON(serialized: SerializedImageNode) { return $createImageNode(serialized.src, serialized.altText, serialized.title) }
-  constructor(src: string, altText: string, title = '', key?: NodeKey) { super(key); this.__src = src; this.__altText = altText; this.__title = title }
-  exportJSON(): SerializedImageNode { return { type: 'image', version: 1, src: this.__src, altText: this.__altText, ...(this.__title ? { title: this.__title } : {}) } }
-  createDOM(_config: EditorConfig) { const el = document.createElement('span'); el.className = 'rich-image-node'; return el }
-  updateDOM() { return false }
-  decorate() { return <img src={this.__src} alt={this.__altText} title={this.__title || undefined} loading="lazy" className="rich-image" /> }
-}
-export function $createImageNode(src: string, altText = '', title = '') { return $applyNodeReplacement(new ImageNode(src, altText, title)) }
-
-export class UrlPreviewNode extends DecoratorNode<ReactNode> {
-  __url: string
-  __title: string
-  __collapsed: boolean
-  static getType() { return 'url-preview' }
-  isInline() { return false }
-  static clone(node: UrlPreviewNode) { return new UrlPreviewNode(node.__url, node.__title, node.__collapsed, node.__key) }
-  static importJSON(serialized: SerializedUrlPreviewNode) { return $createUrlPreviewNode(serialized.url, serialized.title, serialized.collapsed) }
-  constructor(url: string, title = '', collapsed = false, key?: NodeKey) { super(key); this.__url = url; this.__title = title; this.__collapsed = collapsed }
-  exportJSON(): SerializedUrlPreviewNode { return { type: 'url-preview', version: 1, url: this.__url, title: this.__title, collapsed: this.__collapsed } }
-  createDOM(_config: EditorConfig) { const el = document.createElement('div'); el.className = 'url-preview-node'; return el }
-  updateDOM() { return false }
-  setPreview(url: string, title: string, collapsed: boolean) { const self = this.getWritable(); self.__url = url; self.__title = title; self.__collapsed = collapsed }
-  decorate() { return <UrlPreviewDecorator nodeKey={this.__key} url={this.__url} title={this.__title} collapsed={this.__collapsed} /> }
-}
-export function $createUrlPreviewNode(url: string, title = '', collapsed = false) { return $applyNodeReplacement(new UrlPreviewNode(url, title, collapsed)) }
-export const richNodes = [HeadingNode, LinkNode, ImageNode, UrlPreviewNode]
-export const richTheme = { paragraph: 'practice-editor-paragraph', heading: { h1: 'rich-heading', h2: 'rich-heading', h3: 'rich-heading' }, link: 'rich-inline-link' }
-
-const safeLink = (value: string) => {
-  try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : null } catch { return null }
-}
-const safeImage = (value: string) => /^https?:\/\//i.test(value) || /^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(value)
+import { safeLink, safeImage, $createImageNode, $createUrlPreviewNode } from './nodes'
 
 function RichToolbar() {
   const [editor] = useLexicalComposerContext()
@@ -79,22 +38,6 @@ function ImageUrlForm({ onAdd }: { onAdd: (src: string) => void }) {
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
   return <form className="image-url-form" onSubmit={event => { event.preventDefault(); const url = safeLink(value); if (!url) { setError('Enter an http or https image URL.'); return } onAdd(url) }}><input aria-label="Image URL" value={value} onChange={event => setValue(event.target.value)} placeholder="https://example.com/image.png" /><button>Add</button>{error && <span role="alert">{error}</span>}</form>
-}
-
-function UrlPreviewDecorator({ nodeKey, url, title, collapsed }: { nodeKey: NodeKey; url: string; title: string; collapsed: boolean }) {
-  const [editor] = useLexicalComposerContext()
-  const [urlValue, setUrlValue] = useState(url)
-  const [titleValue, setTitleValue] = useState(title)
-  const parsed = new URL(url)
-  const displayTitle = title || parsed.hostname.replace(/^www\./, '')
-  function update(nextUrl: string, nextTitle: string, nextCollapsed: boolean) {
-    const safe = safeLink(nextUrl)
-    if (!safe) return
-    editor.update(() => { const node = $getNodeByKey(nodeKey); if (node instanceof UrlPreviewNode) node.setPreview(safe, nextTitle.slice(0, 300), nextCollapsed) })
-  }
-  return collapsed
-    ? <div className="url-preview-editor"><a href={url} target="_blank" rel="noopener noreferrer">{title || url}</a><button type="button" onClick={() => update(url, title, false)}>Show preview</button></div>
-    : <aside className="link-preview link-preview-editor"><a href={url} target="_blank" rel="noopener noreferrer"><strong>{displayTitle}</strong><span>{parsed.pathname === '/' ? url : `${parsed.hostname}${parsed.pathname}`}</span></a><label>Title<input aria-label="Preview title" value={titleValue || displayTitle} onChange={event => setTitleValue(event.target.value)} onBlur={() => update(url, titleValue, collapsed)} /></label><label>URL<input aria-label="Preview URL" value={urlValue} onChange={event => setUrlValue(event.target.value)} onBlur={() => update(urlValue, titleValue, collapsed)} /></label><button type="button" onClick={() => update(urlValue, titleValue, true)}>Show as link</button></aside>
 }
 
 export function RichToolbarPlugin() { return <><LinkPlugin /><RichToolbar /><ImagePastePlugin /></> }
@@ -198,7 +141,7 @@ function renderNode(value: unknown, key: string): ReactNode {
 export function RichDocument({ body }: { body: Record<string, unknown> }) {
   const root = body?.root
   if (!root || typeof root !== 'object' || ((root as Record<string, unknown>).type !== 'root' && !Array.isArray((root as Record<string, unknown>).children))) return <p className="practice-body-fallback">This content is unavailable.</p>
-  try { return <div className="practice-body">{renderNode(root, 'root')}</div> } catch { return <p className="practice-body-fallback">This content is unavailable.</p> }
+  return <div className="practice-body">{renderNode(root, 'root')}</div>
 }
 
-export function isSafeImageSource(value: unknown): value is string { return typeof value === 'string' && safeImage(value) }
+function isSafeImageSource(value: unknown): value is string { return typeof value === 'string' && safeImage(value) }
