@@ -1,7 +1,9 @@
+import { useProfileRevision } from './useProfileRevision'
 import { useEffect, useState } from 'react'
 import { PracticeCard, type PracticeItem } from './PracticeEditor'
 
 export function UsedPractices({ profileId }: { profileId: string }) {
+  const revision = useProfileRevision()
   const [items, setItems] = useState<PracticeItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -16,7 +18,7 @@ export function UsedPractices({ profileId }: { profileId: string }) {
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load Used Practices.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [profileId])
+  }, [profileId, revision])
   return <section className="used-practices" aria-label="Used Practices"><h2>Used Practices</h2>
     {loading ? <p role="status">Loading Used Practices…</p> : error ? <p role="alert">{error}</p> : items.length ? items.map(item => <div key={item.id}><p className="used-practices-date">Using since {item.used_at ? new Date(item.used_at).toLocaleDateString() : 'recently'}</p><PracticeCard item={item} /></div>) : <p>No Practices marked as used yet.</p>}
   </section>

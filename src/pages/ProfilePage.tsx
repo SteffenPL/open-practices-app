@@ -1,3 +1,4 @@
+import { useProfileRevision } from './useProfileRevision'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import './profile.css'
@@ -72,6 +73,7 @@ export function ProfilePage() {
 }
 
 function ProfileFeed({ profileId }: { profileId: string }) {
+  const revision = useProfileRevision()
   const [items, setItems] = useState<ProfileActivity[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -87,7 +89,7 @@ function ProfileFeed({ profileId }: { profileId: string }) {
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load profile activity.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [profileId])
+  }, [profileId, revision])
 
   return <section className="profile-activity" aria-label="Profile feed">
     {loading ? <p role="status">Loading profile activity…</p> : error ? <p role="alert">{error}</p> : items.length ? items.map(activity => <ProfileActivityEntry key={`${activity.type}-${activity.item.id}`} activity={activity} />) : <p className="profile-empty">No activity yet.</p>}
@@ -122,6 +124,7 @@ function ProfileActivityEntry({ activity }: { activity: ProfileActivity }) {
 }
 
 function ProfilePractices({ profileId }: { profileId: string }) {
+  const revision = useProfileRevision()
   const [items, setItems] = useState<PracticeItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -137,7 +140,7 @@ function ProfilePractices({ profileId }: { profileId: string }) {
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load Practices.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [profileId])
+  }, [profileId, revision])
   return <section className="profile-practices" aria-label="Published Practices">
     <h2>Practices</h2>
     {loading ? <p role="status">Loading Practices…</p> : error ? <p role="alert">{error}</p> : items.length ? items.map(item => <PracticeCard key={item.id} item={item} />) : <p className="profile-empty">No Practices published yet.</p>}

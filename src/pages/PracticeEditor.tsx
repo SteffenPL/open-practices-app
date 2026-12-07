@@ -1,3 +1,4 @@
+import { notifyProfileActivity } from './useProfileRevision'
 import { useRef, useState } from 'react'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
@@ -139,6 +140,7 @@ export function PracticeCard({ item: original, onDeleted }: { item: PracticeItem
     if (!window.confirm('Delete this Practice? Its public text and images will be removed.')) return
     const response = await fetch(`/api/practices/${item.id}`, { method: 'DELETE', credentials: 'same-origin' })
     if (!response.ok) { setError('Could not delete this Practice.'); return }
+    notifyProfileActivity()
     onDeleted?.(item.id)
     setItem({ ...item, body: null, deleted: true })
   }
@@ -167,7 +169,10 @@ export function ReactionActions({ target, id, likeCount, liked, useCount, used }
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not update reaction.')
       if (reaction === 'like') setLikeState({ count: payload.count, active: payload.active })
-      else setUseReactionState({ count: payload.count, active: payload.active })
+      else {
+        setUseReactionState({ count: payload.count, active: payload.active })
+        notifyProfileActivity()
+      }
     } catch (cause) {
       setLikeState(oldLike); setUseReactionState(oldUse)
       setError(cause instanceof Error ? cause.message : 'Could not update reaction.')
