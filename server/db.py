@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import re
+from urllib.parse import unquote, urlsplit
 from threading import Lock
 from pathlib import Path
 
@@ -132,3 +134,73 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE github_listings ADD COLUMN actor_type TEXT NOT NULL DEFAULT 'human'")
     if "actor_bot_id" not in listing_columns:
         conn.execute("ALTER TABLE github_listings ADD COLUMN actor_bot_id TEXT")
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS artifacts (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            category TEXT NOT NULL CHECK (category IN ('skill', 'bundle')),
+            title TEXT NOT NULL,
+            slug TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            instructions TEXT NOT NULL DEFAULT '',
+            source_url TEXT,
+            github_owner TEXT,
+            github_repo TEXT,
+            github_folder TEXT NOT NULL DEFAULT '',
+            github_ref TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            actor_type TEXT NOT NULL DEFAULT 'human',
+            actor_bot_id TEXT,
+            editor_actor_type TEXT,
+            editor_bot_id TEXT,
+            deleted_at TEXT,
+            UNIQUE(profile_id, category, slug)
+        );
+        CREATE INDEX IF NOT EXISTS artifacts_collection_order
+            ON artifacts(profile_id, category, created_at DESC, id);
+        """
+    )
+    _migrate_github_listings(conn)
+    conn.commit()
+
+
+def _artifact_slug(title: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    return slug or "artifact"
+
+
+def _migrate_github_listings(conn: sqlite3.Connection) -> None:
+    """Copy existing listings once, retaining listing IDs as artifact permalinks."""
+    rows = conn.execute(
+        "SELECT * FROM github_listings ORDER BY profile_id, category, created_at, id"
+    ).fetchall()
+    for row in rows:
+        if conn.execute("SELECT 1 FROM artifacts WHERE id = ?", (row["id"],)).fetchone():
+            continue
+        base = _artifact_slug(row["name"])
+        slug = base
+        suffix = 2
+        while conn.execute(
+            "SELECT 1 FROM artifacts WHERE profile_id = ? AND category = ? AND slug = ?",
+            (row["profile_id"], row["category"], slug),
+        ).fetchone():
+            slug = f"{base}-{suffix}"
+            suffix += 1
+        columns = {item[1] for item in conn.execute("PRAGMA table_info(github_listings)")}
+        ref = row["github_ref"] if "github_ref" in columns else ""
+        if not ref:
+            parts = [unquote(part) for part in urlsplit(row["source_url"]).path.split("/") if part]
+            if len(parts) >= 4 and parts[2] == "tree":
+                ref = parts[3]
+        actor_type = row["actor_type"] if "actor_type" in columns else "human"
+        actor_bot_id = row["actor_bot_id"] if "actor_bot_id" in columns else None
+        conn.execute(
+            """INSERT INTO artifacts(
+                id, profile_id, category, title, slug, source_url, github_owner,
+                github_repo, github_folder, github_ref, created_at, actor_type, actor_bot_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (row["id"], row["profile_id"], row["category"], row["name"], slug,
+             row["source_url"], row["github_owner"], row["github_repo"],
+             row["github_folder"], ref, row["created_at"], actor_type, actor_bot_id),
+        )

@@ -95,6 +95,30 @@ class MinimalServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual([item['type'] for item in json.loads(body)['items']], ['listing', 'practice'])
 
+    def test_artifact_collection_detail_and_permalink_are_public_http_pages(self):
+        from server.db import get_db
+        conn = get_db()
+        try:
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES ('22222222-2222-4222-8222-222222222222', 'artifact-owner', 'Ada')")
+            conn.execute("INSERT INTO github_listings(id, profile_id, category, name, source_url, github_owner, github_repo, github_folder, github_ref, created_at) VALUES ('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', 'skill', 'Review a patch', 'https://github.com/ada/skills/tree/main/review', 'ada', 'skills', 'review', 'main', '2026-12-01T00:00:00Z')")
+            conn.commit()
+        finally:
+            conn.close()
+
+        collection_status, collection_headers, collection_body = self.get('/u/22222222-2222-4222-8222-222222222222/skills')
+        self.assertEqual(collection_status, 200)
+        self.assertIn('text/html', collection_headers['Content-Type'])
+        self.assertIn(b'Review a patch', collection_body)
+        self.assertIn(b'/u/22222222-2222-4222-8222-222222222222/skills/review-a-patch', collection_body)
+
+        detail_status, _, detail_body = self.get('/u/22222222-2222-4222-8222-222222222222/skills/review-a-patch')
+        self.assertEqual(detail_status, 200)
+        self.assertIn(b'Copy link', detail_body)
+        self.assertIn(b'/artifacts/33333333-3333-4333-8333-333333333333', detail_body)
+        permalink_status, _, permalink_body = self.get('/artifacts/33333333-3333-4333-8333-333333333333')
+        self.assertEqual(permalink_status, 200)
+        self.assertIn(b'Review a patch', permalink_body)
+
     def test_session_status_signout_and_retired_writes(self):
         from server import google_login
         with patch.dict(os.environ, GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret"):

@@ -1,0 +1,114 @@
+"""Signed-out HTML pages for maintained Skill and Bundle artifacts."""
+from __future__ import annotations
+
+import html
+import re
+import sqlite3
+from urllib.parse import quote
+
+from server.groups import member_ids
+
+_UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
+_COLLECTION = re.compile(r"^/u/([^/]+)/(skills|bundles)(?:/([^/]+))?$")
+_PERMALINK = re.compile(r"^/artifacts/([^/]+)$")
+
+
+def _escape(value: object) -> str:
+    return html.escape(str(value or ""), quote=True)
+
+
+def _source_link(row: sqlite3.Row) -> str:
+    if not row["source_url"]:
+        return ""
+    label = "/".join(part for part in (row["github_owner"], row["github_repo"], row["github_folder"]) if part)
+    return f'<p>Source: <a href="{_escape(row["source_url"])}">{_escape(label)}</a></p>'
+
+
+def _page(title: str, body: str) -> str:
+    return ("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<link rel=\"stylesheet\" href=\"/artifact.css\"><script src=\"/artifact-copy-link.js\" defer></script>"
+            f"<title>{_escape(title)} · Open Practices</title><main><p><a href=\"/\">Open Practices</a></p><h1>{_escape(title)}</h1>{body}</main></html>")
+
+
+def _send_html(handler, status: int, body: str) -> None:
+    encoded = body.encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "text/html; charset=utf-8")
+    handler.send_header("Content-Length", str(len(encoded)))
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Cache-Control", "public, max-age=60")
+    handler.end_headers()
+    if handler.command != "HEAD":
+        handler.wfile.write(encoded)
+
+
+def _detail(handler, row: sqlite3.Row) -> None:
+    link = f"/artifacts/{quote(row['id'], safe='')}"
+    title = row["title"]
+    body = (f'<p>By {_escape(row["display_name"] or "Open Practices contributor")}</p>'
+            f'{_source_link(row)}'
+            f'<p><a href="{link}">{link}</a> <button type="button" data-copy-link="{link}">Copy link</button></p>')
+    _send_html(handler, 200, _page(title, body))
+
+
+def resolve_public_artifact(conn: sqlite3.Connection, path: str) -> dict | None:
+    """Resolve a public path into its canonical artifact or collection data."""
+    permalink = _PERMALINK.fullmatch(path)
+    collection = _COLLECTION.fullmatch(path)
+    if not permalink and not collection:
+        return None
+    if permalink:
+        artifact_id = permalink.group(1)
+        if not _UUID.fullmatch(artifact_id):
+            return {"type": "missing", "title": "Artifact not found"}
+        row = conn.execute(
+            "SELECT a.*, p.display_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id WHERE a.id=? AND a.deleted_at IS NULL",
+            (artifact_id,),
+        ).fetchone()
+        return {"type": "detail", "artifact": row} if row else {"type": "missing", "title": "Artifact not found"}
+
+    profile_id, collection_name, slug = collection.groups()
+    if not _UUID.fullmatch(profile_id):
+        return {"type": "missing", "title": "Collection not found"}
+    profile = conn.execute("SELECT id, display_name FROM profiles WHERE id=?", (profile_id,)).fetchone()
+    if profile is None:
+        return {"type": "missing", "title": "Collection not found"}
+    category = "skill" if collection_name == "skills" else "bundle"
+    members = member_ids(conn, profile_id)
+    if slug is not None:
+        row = conn.execute(
+            "SELECT a.*, p.display_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.slug=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id LIMIT 1",
+            (*members, category, slug),
+        ).fetchone()
+        return {"type": "detail", "artifact": row} if row else {"type": "missing", "title": "Artifact not found"}
+    rows = conn.execute(
+        "SELECT a.*, p.display_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id",
+        (*members, category),
+    ).fetchall()
+    return {"type": "collection", "profile": profile, "category": category,
+            "collection": collection_name, "rows": rows}
+
+
+def handle_route(handler, conn: sqlite3.Connection, path: str) -> bool:
+    """Serve public collection, title address, and immutable artifact pages."""
+    resolved = resolve_public_artifact(conn, path)
+    if resolved is None:
+        return False
+    if handler.command not in ("GET", "HEAD"):
+        handler.send_response(405)
+        handler.send_header("Allow", "GET, HEAD")
+        handler.end_headers()
+        return True
+    if resolved["type"] == "missing":
+        _send_html(handler, 404, _page(resolved["title"], "<p>This artifact or collection is unavailable.</p>"))
+    elif resolved["type"] == "detail":
+        _detail(handler, resolved["artifact"])
+    else:
+        profile, collection_name, rows = resolved["profile"], resolved["collection"], resolved["rows"]
+        cards = []
+        for row in rows:
+            short = f"/u/{quote(profile['id'], safe='')}/{collection_name}/{quote(row['slug'], safe='')}"
+            cards.append(f'<article><h2><a href="{short}">{_escape(row["title"])}</a></h2><p>By {_escape(row["display_name"] or "Open Practices contributor")}</p>{_source_link(row)}<p><a href="/artifacts/{_escape(row["id"])}">Permanent link</a></p></article>')
+        body = "".join(cards) if cards else f"<p>No {collection_name} published yet.</p>"
+        _send_html(handler, 200, _page(f"{profile['display_name'] or 'Contributor'}’s {collection_name.title()}", body))
+    return True
