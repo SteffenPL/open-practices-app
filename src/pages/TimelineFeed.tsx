@@ -1,11 +1,14 @@
 import './timeline.css'
 import { useEffect, useState } from 'react'
-import { PracticeCard, PracticeEditor, type PracticeItem } from './PracticeEditor'
+import { PracticeCard, PracticeEditor, type ArtifactSubject, type PracticeItem } from './PracticeEditor'
 import { useSearchParams } from 'react-router-dom'
 
 export function TimelineFeed() {
   const [searchParams] = useSearchParams()
   const sourceUrl = searchParams.get('source') || undefined
+  const aboutId = searchParams.get('about') || undefined
+  const [subjectArtifact, setSubjectArtifact] = useState<ArtifactSubject | null>(null)
+  const [subjectError, setSubjectError] = useState('')
   const [items, setItems] = useState<PracticeItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -27,13 +30,28 @@ export function TimelineFeed() {
     } finally { setLoading(false); setLoadingMore(false) }
   }
   useEffect(() => { void load() }, [])
+  useEffect(() => {
+    let active = true
+    setSubjectArtifact(null)
+    setSubjectError('')
+    if (!aboutId) return () => { active = false }
+    void fetch(`/api/artifacts/${encodeURIComponent(aboutId)}`, { headers: { Accept: 'application/json' } })
+      .then(async response => {
+        const payload = await response.json()
+        if (!response.ok || !payload.item) throw new Error(payload.error || 'Could not load this artifact.')
+        if (payload.item.removed) throw new Error('This artifact has been removed.')
+        if (active) setSubjectArtifact({ id: payload.item.id, title: payload.item.title, permalink: payload.item.permalink, removed: false })
+      })
+      .catch(cause => { if (active) setSubjectError(cause instanceof Error ? cause.message : 'Could not load this artifact.') })
+    return () => { active = false }
+  }, [aboutId])
   function addPublished(item: PracticeItem) {
     setItems(current => [item, ...current])
   }
   return <main className="timeline-page">
     <div className="timeline-shell">
       <header className="feed-heading"><h1>Feed</h1></header>
-      <PracticeEditor key={sourceUrl || 'blank'} onPublished={addPublished} sourceUrl={sourceUrl} />
+      {aboutId && !subjectArtifact ? <p role={subjectError ? 'alert' : 'status'}>{subjectError || 'Loading artifact…'}</p> : <PracticeEditor key={subjectArtifact?.id || sourceUrl || 'blank'} onPublished={addPublished} subjectArtifact={subjectArtifact} sourceUrl={sourceUrl} />}
       <section className="timeline-feed" aria-label="Practices">
         {loading && <p className="timeline-empty" role="status">Loading practices…</p>}
         {error && <p className="timeline-error" role="alert">{error}</p>}

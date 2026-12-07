@@ -170,6 +170,13 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
     artifact_columns = {row[1] for row in conn.execute("PRAGMA table_info(artifacts)")}
     if "editor_profile_id" not in artifact_columns:
         conn.execute("ALTER TABLE artifacts ADD COLUMN editor_profile_id TEXT")
+    # Removed artifacts retain their permanent UUID but release their readable
+    # address. The marker cannot be produced by the title slugger.
+    conn.execute("UPDATE artifacts SET slug='!deleted-' || id WHERE deleted_at IS NOT NULL AND slug NOT LIKE '!deleted-%'")
+    practice_columns = {row[1] for row in conn.execute("PRAGMA table_info(practices)")}
+    if "subject_artifact_id" not in practice_columns:
+        conn.execute("ALTER TABLE practices ADD COLUMN subject_artifact_id TEXT REFERENCES artifacts(id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS practices_subject_order ON practices(subject_artifact_id, published_at DESC, id DESC)")
     _migrate_github_listings(conn)
     conn.commit()
 

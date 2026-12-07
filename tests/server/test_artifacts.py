@@ -39,6 +39,8 @@ class ArtifactApiTests(unittest.TestCase):
         first_item = first.response[1]["item"]
         self.assertEqual(first_item["slug"], "review-a-patch")
         artifact_id = first_item["id"]
+        self.conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, subject_artifact_id) VALUES ('practice-about-first', 'profile-1', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', ?)", (artifact_id,))
+        self.conn.commit()
         edited = Handler("PATCH", {**data, "title": "Review pull requests"})
         handle_routes(edited, self.conn, f"/api/artifacts/{artifact_id}")
         self.assertEqual(edited.response[1]["item"]["slug"], "review-pull-requests")
@@ -47,7 +49,8 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(deleted.response[0], 200)
         replacement = Handler("POST", {**data, "title": "Review pull requests"})
         handle_routes(replacement, self.conn, "/api/artifacts")
-        self.assertEqual(replacement.response[1]["item"]["slug"], "review-pull-requests-2")
+        self.assertEqual(replacement.response[1]["item"]["slug"], "review-pull-requests")
+        self.assertEqual(self.conn.execute("SELECT subject_artifact_id FROM practices WHERE id='practice-about-first'").fetchone()[0], artifact_id)
         row = self.conn.execute("SELECT id, deleted_at, instructions FROM artifacts WHERE id=?", (artifact_id,)).fetchone()
         self.assertEqual(row["id"], artifact_id)
         self.assertTrue(row["deleted_at"])
@@ -124,6 +127,18 @@ class ArtifactApiTests(unittest.TestCase):
         exported=build_export(self.conn,["profile-1"])
         self.assertEqual([item["id"] for item in exported["skills"]],[artifact_id])
         self.assertEqual(exported["artifacts"][0]["title"],"Review")
+
+    @patch("server.google_login.session_owner", return_value="subject-1")
+    def test_schema_releases_historical_deleted_artifact_slugs(self, _session):
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,deleted_at) VALUES('77777777-7777-4777-8777-777777777777','profile-1','skill','Old title','review-a-patch','2026-12-01T00:00:00Z')")
+        self.conn.commit()
+        initialize_schema(self.conn)
+        rich = {"root": {"type": "root", "children": [{"type": "paragraph", "children": [{"type": "text", "text": "Review changes."}]}]}}
+        create = Handler("POST", {"category": "skill", "title": "Review a patch", "description": "Review code patches", "instructions": json.dumps(rich)})
+        handle_routes(create, self.conn, "/api/artifacts")
+        self.assertEqual(create.response[0], 201)
+        self.assertEqual(create.response[1]["item"]["slug"], "review-a-patch")
+        self.assertEqual(self.conn.execute("SELECT slug FROM artifacts WHERE id='77777777-7777-4777-8777-777777777777'").fetchone()[0], "!deleted-77777777-7777-4777-8777-777777777777")
 
     def test_citation_search_and_short_url_resolution_use_current_addresses(self):
         from server.artifact_citations import handle_route

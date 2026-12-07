@@ -185,6 +185,38 @@ class PracticesApiTests(unittest.TestCase):
         self.assertNotIn("diagram.png", json.dumps(tombstone))
         self.assertNotIn("Use https", json.dumps(tombstone))
 
+    def test_explicit_artifact_subject_is_durable_in_public_context_and_survives_removal(self):
+        from server import google_login
+        from server.db import get_db
+        profile_id = "71717171-7171-4171-8171-717171717171"
+        artifact_id = "81818181-8181-4181-8181-818181818181"
+        conn = get_db()
+        try:
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'subject-author', 'Ada')", (profile_id,))
+            conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug) VALUES (?, ?, 'skill', 'Review a patch', 'review-a-patch')", (artifact_id, profile_id))
+            conn.commit()
+        finally:
+            conn.close()
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "subject-author", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "My experience."}]}]}}
+        status, published = self.request("POST", "/api/practices", {"body": body, "subject_artifact_id": artifact_id}, cookie)
+        self.assertEqual(status, 201, published)
+        practice_id = published["item"]["id"]
+        self.assertEqual(published["item"]["subject"], {"id": artifact_id, "title": "Review a patch", "permalink": f"/artifacts/{artifact_id}", "removed": False})
+        _, context = self.request("GET", f"/api/practices/{practice_id}/context")
+        self.assertEqual(context["subject"], {**published["item"]["subject"], "permalink": self.base + f"/artifacts/{artifact_id}"})
+
+        conn = get_db()
+        try:
+            conn.execute("UPDATE artifacts SET title='Review a patch carefully', slug='review-a-patch-carefully' WHERE id=?", (artifact_id,))
+            conn.execute("UPDATE artifacts SET deleted_at='2026-12-07T12:00:00Z', instructions='', description='' WHERE id=?", (artifact_id,))
+            conn.commit()
+        finally:
+            conn.close()
+        _, context = self.request("GET", f"/api/practices/{practice_id}/context")
+        self.assertEqual(context["subject"], {"id": artifact_id, "title": "Review a patch carefully", "permalink": self.base + f"/artifacts/{artifact_id}", "removed": True})
+        self.assertEqual(self.request("POST", "/api/practices", {"body": body, "subject_artifact_id": "91919191-9191-4191-8191-919191919191"}, cookie)[0], 400)
+
     def test_reply_target_must_belong_to_discussion(self):
         from server import google_login
         cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "discussion-author", 3600)

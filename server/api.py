@@ -243,7 +243,14 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         parent = get_practice(conn, parent_id) if isinstance(parent_id, str) and PRACTICE_ID.fullmatch(parent_id) else None
                         if parent is None or parent["deleted"]:
                             raise ValueError("Parent Practice not found.")
-                    item = create_practice(conn, profile, data.get("body"), parent_id, actor)
+                    subject_id = data.get("subject_artifact_id")
+                    if subject_id is not None:
+                        if not isinstance(subject_id, str) or not PRACTICE_ID.fullmatch(subject_id):
+                            raise ValueError("Artifact subject not found.")
+                        subject = conn.execute("SELECT id FROM artifacts WHERE id=? AND deleted_at IS NULL", (subject_id,)).fetchone()
+                        if subject is None:
+                            raise ValueError("Artifact subject not found.")
+                    item = create_practice(conn, profile, data.get("body"), parent_id, actor, subject_id)
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     conn.rollback()
                     handler.send_json(400, {"error": str(exc)})
@@ -291,6 +298,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     "image_references": content["image_references"],
                     "artifact_citations": artifact_citations,
                     "parent_permalink": _absolute_public_url(handler, item["parent_permalink"]) if item["parent_permalink"] else None,
+                    "subject": {**item["subject"], "permalink": _absolute_public_url(handler, item["subject"]["permalink"])} if item["subject"] else None,
                     "links": {
                         "self": _absolute_public_url(handler, base + "/context"),
                         "discussion": _absolute_public_url(handler, base + "/replies"),

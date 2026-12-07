@@ -42,7 +42,7 @@ class GoogleLoginTests(unittest.TestCase):
         login.handle_google(start, "/auth/google/start")
         headers = dict(start.response_headers)
         params = parse_qs(urlsplit(headers["Location"]).query)
-        cookie = headers["Set-Cookie"].split(";")[0]
+        cookie = next(value.split(";", 1)[0] for name, value in start.response_headers if name == "Set-Cookie" and value.startswith(login.FLOW + "="))
         callback = Request("/auth/google/callback?code=simulated&state=" + params["state"][0], cookie)
         with patch.object(login, "google_subject", return_value="simulated-google-subject"):
             login.handle_google(callback, "/auth/google/callback")
@@ -60,7 +60,7 @@ class GoogleLoginTests(unittest.TestCase):
         login.handle_google(start, "/auth/google/start")
         headers = dict(start.response_headers)
         state = parse_qs(urlsplit(headers["Location"]).query)["state"][0]
-        cookie = headers["Set-Cookie"].split(";")[0]
+        cookie = next(value.split(";", 1)[0] for name, value in start.response_headers if name == "Set-Cookie" and value.startswith(login.FLOW + "="))
         callback_url = "/auth/google/callback?code=simulated&state=" + state
         with patch.object(login, "google_subject", return_value="subject") as exchange:
             for value in ("", cookie + "x"):

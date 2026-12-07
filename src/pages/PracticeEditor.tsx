@@ -39,7 +39,7 @@ function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, sourceUrl, initialBody, editUrl, artifactCategory, artifactTitle, artifactDescription, artifactSource, artifactSourceControl, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactSource?: string; artifactSourceControl?: ReactNode; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
+export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, artifactCategory, artifactTitle, artifactDescription, artifactSource, artifactSourceControl, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactSource?: string; artifactSourceControl?: ReactNode; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
   const { session } = usePublicSession()
   const [state, setState] = useState<EditorState | null>(null)
   const [busy, setBusy] = useState(false)
@@ -62,7 +62,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     try {
       const response = await fetch(artifactCategory ? (editUrl || '/api/artifacts') : editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
         method: editUrl ? 'PATCH' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(artifactCategory ? { category: artifactCategory, title: artifactTitle, description: artifactDescription, instructions: JSON.stringify(body), sourceUrl: artifactSource } : editUrl ? { body } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null }),
+        body: JSON.stringify(artifactCategory ? { category: artifactCategory, title: artifactTitle, description: artifactDescription, instructions: JSON.stringify(body), sourceUrl: artifactSource } : editUrl ? { body } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null, subject_artifact_id: subjectArtifact?.id ?? null }),
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not publish this Practice.')
@@ -76,7 +76,8 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
   }
   return <section className="practice-composer" aria-label={artifactCategory ? `Write a ${artifactCategory}` : replying ? 'Write a reply' : 'Write a Practice'}>
     <h2>{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? 'Instructions for the agent' : replying ? (replyToId ? 'Reply to this reply' : 'Join the discussion') : 'Share a practice'}</h2>
-    {!session?.signedIn && <p className="composer-signin"><a href="/auth/google/start">Sign in</a> to {replying ? 'reply' : 'share what works for you'}.</p>}
+    {subjectArtifact && <p className="practice-subject">About: <a href={subjectArtifact.permalink}>{subjectArtifact.title}</a></p>}
+    {!session?.signedIn && <p className="composer-signin"><a href={subjectArtifact ? `/auth/google/start?about=${encodeURIComponent(subjectArtifact.id)}` : '/auth/google/start'}>Sign in</a> to {replying ? 'reply' : 'share what works for you'}.</p>}
     {session?.signedIn && <>
       <LexicalComposer key={editUrl || (initialBody ? 'initial-body' : safeSource || 'blank')} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">
@@ -105,6 +106,7 @@ export interface PracticeItem {
   permalink: string
   parent_practice_id?: string | null
   parent_permalink?: string | null
+  subject?: ArtifactSubject | null
   author: ContributorIdentity
   editor?: ContributorIdentity | null
   like_count?: number
@@ -112,6 +114,13 @@ export interface PracticeItem {
   use_count?: number
   used_by_me?: boolean
   used_at?: string | null
+}
+
+export interface ArtifactSubject {
+  id: string
+  title: string
+  permalink: string
+  removed: boolean
 }
 
 export interface ReplyItem {
@@ -173,6 +182,7 @@ export function PracticeCard({ item: original, onDeleted }: { item: PracticeItem
   }
   return <article className="practice-card">
     <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} />
+    {item.subject && <p className="practice-subject">About: <a href={item.subject.permalink}>{item.subject.title}{item.subject.removed ? ' (removed)' : ''}</a></p>}
     {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && item.body ? <PracticeEditor initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false) }} /> : <PracticeBody body={item.body} />}
     <footer><Link to={`/practices/${item.id}`} aria-label="Open Practice">Open discussion</Link>{owner && !item.deleted && <><button type="button" onClick={() => setEditing(value => !value)}>{editing ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={() => void remove()}>Delete</button></>}{!item.deleted && <ReactionActions target="practices" id={item.id} likeCount={item.like_count ?? 0} liked={item.liked_by_me ?? false} useCount={item.use_count} used={item.used_by_me} />}</footer>
     {error && <p role="alert" className="composer-error">{error}</p>}
