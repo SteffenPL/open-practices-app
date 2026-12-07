@@ -99,6 +99,14 @@ def _profile_dto(profile):
     }
 
 
+def _absolute_public_url(handler, path: str) -> str:
+    """Build a public URL from the origin serving this request."""
+    proto = handler.headers.get("X-Forwarded-Proto", "http").split(",", 1)[0].strip()
+    if proto not in ("http", "https"):
+        proto = "https"
+    return f"{proto}://{handler.headers.get('Host', '')}{path}"
+
+
 def handle_api(handler, path: str, query_string: str = "") -> bool:
     """Handle /api paths. Returns false only for paths outside this API."""
     if path != "/api" and not path.startswith("/api/"):
@@ -177,6 +185,41 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
 
         if path.startswith("/api/practices/"):
             suffix = path[len("/api/practices/"):]
+            context_match = re.fullmatch(r"([0-9a-fA-F-]{36})/context", suffix)
+            if context_match:
+                if handler.command not in ("GET", "HEAD"):
+                    _method_not_allowed(handler, "GET, HEAD")
+                    return True
+                practice_id = context_match.group(1)
+                item = get_practice(conn, practice_id)
+                if item is None:
+                    handler.send_json(404, {"error": "Practice not found."})
+                    return True
+                from server.content import read_content
+                content = read_content(item["body"]) if not item["deleted"] and item["body"] else {"text": "", "source_urls": [], "image_references": []}
+                base = f"/api/practices/{practice_id}"
+                parent_id = item["parent_practice_id"]
+                handler.send_json(200, {
+                    "id": item["id"],
+                    "text": content["text"],
+                    "author": item["author"],
+                    "editor": item["editor"],
+                    "published_at": item["published_at"],
+                    "updated_at": item["updated_at"],
+                    "deleted": item["deleted"],
+                    "deleted_at": item["deleted_at"],
+                    "permalink": _absolute_public_url(handler, item["permalink"]),
+                    "source_urls": content["source_urls"],
+                    "image_references": content["image_references"],
+                    "parent_permalink": _absolute_public_url(handler, item["parent_permalink"]) if item["parent_permalink"] else None,
+                    "links": {
+                        "self": _absolute_public_url(handler, base + "/context"),
+                        "discussion": _absolute_public_url(handler, base + "/replies"),
+                        "parent_context": _absolute_public_url(handler, f"/api/practices/{parent_id}/context") if parent_id else None,
+                        "parent_discussion": _absolute_public_url(handler, f"/api/practices/{parent_id}/replies") if parent_id else None,
+                    },
+                })
+                return True
             contribution_match = re.fullmatch(r"([0-9a-fA-F-]{36})(?:/replies/([0-9a-fA-F-]{36}))?", suffix)
             if contribution_match and (handler.command in ("PATCH", "DELETE")):
                 practice_id, reply_id = contribution_match.groups()

@@ -117,6 +117,46 @@ class PracticesApiTests(unittest.TestCase):
         self.assertEqual(detail["child_practices"][0]["id"], child_item["id"])
         self.assertIn(child_item["id"], [item["id"] for item in self.request("GET", "/api/practices")[1]["items"]])
 
+    def test_public_context_is_signed_out_retrievable_and_tombstones_hide_content(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "context-author", 3600)
+        parent_body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Parent."}]}]}}
+        _, parent = self.request("POST", "/api/practices", {"body": parent_body}, cookie)
+        parent_id = parent["item"]["id"]
+        body = {"root": {"children": [
+            {"type": "paragraph", "children": [
+                {"type": "text", "text": "Use https://example.test/tool?q=1"},
+                {"type": "link", "url": "https://example.test/docs", "children": [{"type": "text", "text": "docs"}]},
+            ]},
+            {"type": "image", "src": "https://example.test/diagram.png", "altText": "diagram"},
+        ]}}
+        _, child = self.request("POST", "/api/practices", {"body": body, "parent_practice_id": parent_id}, cookie)
+        practice_id = child["item"]["id"]
+
+        status, context = self.request("GET", f"/api/practices/{practice_id}/context")
+        self.assertEqual(status, 200)
+        self.assertIn("Use https://example.test/tool?q=1", context["text"])
+        self.assertEqual(context["author"], child["item"]["author"])
+        self.assertEqual(context["published_at"], child["item"]["published_at"])
+        self.assertEqual(context["updated_at"], child["item"]["updated_at"])
+        self.assertEqual(context["permalink"], self.base + child["item"]["permalink"])
+        self.assertEqual(context["parent_permalink"], self.base + parent["item"]["permalink"])
+        self.assertCountEqual(context["source_urls"], ["https://example.test/tool?q=1", "https://example.test/docs"])
+        self.assertEqual(context["image_references"], ["https://example.test/diagram.png"])
+        self.assertEqual(context["links"]["discussion"], self.base + f"/api/practices/{practice_id}/replies")
+        self.assertEqual(context["links"]["parent_context"], self.base + f"/api/practices/{parent_id}/context")
+        self.assertEqual(self.request("GET", context["links"]["discussion"].removeprefix(self.base))[0], 200)
+
+        self.assertEqual(self.request("DELETE", f"/api/practices/{practice_id}", cookie=cookie)[0], 204)
+        status, tombstone = self.request("GET", f"/api/practices/{practice_id}/context")
+        self.assertEqual(status, 200)
+        self.assertTrue(tombstone["deleted"])
+        self.assertEqual(tombstone["text"], "")
+        self.assertEqual(tombstone["source_urls"], [])
+        self.assertEqual(tombstone["image_references"], [])
+        self.assertNotIn("diagram.png", json.dumps(tombstone))
+        self.assertNotIn("Use https", json.dumps(tombstone))
+
     def test_reply_target_must_belong_to_discussion(self):
         from server import google_login
         cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "discussion-author", 3600)

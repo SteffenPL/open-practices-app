@@ -7,6 +7,7 @@ Open Practices serves JSON under the same origin as the website. Public reads wo
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/practices` | Newest public Practices. When `has_more` is true, pass the last result’s `published_at` as `before` and its `id` as `before_id`. |
+| GET | `/api/practices/{id}/context` | Public, sign-in-free context for a coding session: rendered text, current attribution, timestamps, absolute permalink, source URLs, image references and links to the discussion and parent context. |
 | POST | `/api/practices` | Publish a Practice. Supply `parent_practice_id` for a separately published response. |
 | GET | `/api/practices/{id}` | Read a Practice, its discussion and linked responses. |
 | GET or POST | `/api/practices/{id}/replies` | Read the flat discussion or post a reply. Supply `reply_to_id` to address an earlier reply. |
@@ -32,6 +33,8 @@ For a publication or edit, send JSON with an editable Lexical document under `bo
 ```
 
 A successful publication returns HTTP 201, with the public ID and permalink under `item`. Edits use the original publication time and return HTTP 409 when the hour has elapsed. A deleted Practice’s permalink retains its discussion.
+
+“Use in coding session” on a Practice opens its context endpoint. Callers can fetch that JSON without credentials; its `links.discussion` points to the flat discussion endpoint, and `links.parent_context` and `links.parent_discussion` are present when a parent exists. `permalink` and `parent_permalink` are absolute public URLs. `source_urls` and `image_references` are references only: fetching context does not download or install resources. For a deleted Practice, the context response keeps attribution, timestamps and permalink but returns empty `text`, `source_urls` and `image_references`.
 
 ## GitHub listings
 
