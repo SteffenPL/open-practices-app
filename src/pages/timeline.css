@@ -34,7 +34,16 @@
 .practice-card { padding: 1.3rem 0 1rem; border-bottom: 1px solid var(--app-rule); }
 .practice-byline { display: flex; align-items: center; gap: .55rem; margin-bottom: .9rem; }
 .practice-byline time { margin-left: auto; color: var(--app-muted); font-size: .8rem; }
-.practice-avatar { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: #e7e9e5; color: #373d38; font-size: .85rem; }
+.practice-avatar { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; object-fit: cover; background: #e7e9e5; color: #373d38; font-size: .85rem; }
+.practice-avatar-bot { color: white; background: #235c43; font-weight: 700; }
+.practice-byline > a { color: var(--app-ink); font-weight: 650; }
+.bot-owner, .edited-by { display: inline-flex; align-items: center; gap: .25rem; color: var(--app-muted); font-size: .8rem; }
+.edited-by { gap: .35rem; }
+.edited-by .practice-avatar { width: 1.4rem; height: 1.4rem; font-size: .65rem; }
+.listing-author { display: flex; align-items: center; gap: .35rem; font-size: .85rem; }
+.listing-avatar { width: 1.5rem; height: 1.5rem; border-radius: 50%; object-fit: cover; }
+.listing-author > a { color: var(--app-ink); }
+.bot-marker { border-radius: 1rem; padding: .1rem .45rem; color: white; background: #235c43; font-size: .7rem; }
 .practice-body { line-height: 1.55; }
 .read-more-content.is-clamped .practice-body-content > * { margin-block: 0; }
 .practice-body-content > :first-child { margin-top: 0; }

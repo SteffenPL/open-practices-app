@@ -12,6 +12,7 @@ interface Listing {
   githubOwner: string
   githubRepo: string
   githubFolder: string
+  author?: { type?: 'human' | 'bot'; is_bot?: boolean; display_name: string; picture_url?: string | null; profile_url?: string; owner?: { display_name: string; profile_url?: string } }
 }
 interface Example { name: string; url: string }
 
@@ -83,6 +84,7 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
     </form>}
     {error && <p role="alert" className="listing-error">{error}</p>}
     {loading ? <p role="status">Loading listings…</p> : items.length ? <div className="listing-grid">{items.map(item => <article className="github-listing" key={item.id}>
+      {item.author && <p className="listing-author">{item.author.picture_url ? <img className="listing-avatar" src={item.author.picture_url} alt="" /> : null}{item.author.is_bot ? <span className="bot-marker" aria-label="Bot">Bot</span> : null} <Link to={item.author.profile_url?.replace('/#', '') || `/profile/${profileId}`}>{item.author.display_name}</Link>{item.author.is_bot && <> · owned by <Link to={item.author.owner?.profile_url?.replace('/#', '') || `/profile/${profileId}`}>{item.author.owner?.display_name || 'profile owner'}</Link></>}</p>}
       <h3>{item.name}</h3><p><a href={item.sourceUrl} target="_blank" rel="noreferrer">View on GitHub ↗</a></p>
       <p className="listing-attribution">Source: <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</a></p>
       <details onToggle={event => { if (event.currentTarget.open) void loadReadme(item.id) }}><summary>README information</summary>

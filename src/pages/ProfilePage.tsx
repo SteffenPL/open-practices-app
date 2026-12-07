@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import './profile.css'
 import { ListingCollection } from './ListingCollection'
 import { UsedPractices } from './UsedPractices'
-import { PracticeBody, PracticeCard, type PracticeItem, type ReplyItem } from './PracticeEditor'
+import { Attribution, PracticeBody, PracticeCard, type PracticeItem, type ReplyItem } from './PracticeEditor'
 
 interface ProfileIdentity {
   id: string
@@ -19,6 +19,7 @@ interface ProfileActivity {
   item: PracticeItem | ReplyItem | {
     id: string; category: 'skill' | 'bundle'; name: string; sourceUrl: string
     githubOwner: string; githubRepo: string; githubFolder: string
+    author?: { type?: 'human' | 'bot'; is_bot?: boolean; id: string; display_name: string; picture_url?: string | null; profile_url?: string; owner?: { display_name: string } }
   }
 }
 
@@ -98,7 +99,7 @@ function ProfileActivityEntry({ activity }: { activity: ProfileActivity }) {
   if (activity.type === 'listing') {
     const item = activity.item as Extract<ProfileActivity['item'], { category: 'skill' | 'bundle' }>
     return <article className="profile-activity-entry">
-      <p className="profile-activity-label">Listed a {item.category === 'skill' ? 'Skill' : 'Bundle'} {time}</p>
+      <p className="profile-activity-label">{item.author?.display_name ? <><Link to={item.author.profile_url?.replace('/#', '') || `/profile/${item.author.id}`}>{item.author.display_name}</Link>{item.author.is_bot && <> (bot owned by {item.author.owner?.display_name || 'profile owner'})</>} listed</> : 'Listed'} a {item.category === 'skill' ? 'Skill' : 'Bundle'} {time}</p>
       <h2>{item.name}</h2>
       <p><a href={item.sourceUrl} target="_blank" rel="noreferrer">View on GitHub ↗</a></p>
       <p className="listing-attribution">Source: {item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</p>
@@ -108,6 +109,7 @@ function ProfileActivityEntry({ activity }: { activity: ProfileActivity }) {
     const item = activity.item as ReplyItem
     return <article className="profile-activity-entry">
       <p className="profile-activity-label">Replied to a Practice {time}</p>
+      <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} />
       <PracticeBody body={item.body} />
       <p><Link to={`/practices/${item.practice_id}?reply=${item.id}`}>Open this reply</Link></p>
     </article>

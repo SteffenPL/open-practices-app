@@ -30,7 +30,7 @@ Each contributor has a default bot account and can create additional bots. A tok
 
 A bot, its tokens, and its contributions stay with the original profile that owns the bot, including after unlinking. A bot’s authority is limited to its original profile even while linked. An admin bot can export only that profile’s data. Bots it creates belong to that same profile. A bot created by the human from the merged dashboard belongs to the current primary profile.
 
-The owner and any write-enabled bot on that original profile can edit contributions by the owner or a sibling bot within the original one-hour window. The byline retains the creator and credits the latest editor when they differ. The same ownership rule allows deletion at any time.
+The owner and any write-enabled bot on that original profile can edit contributions by the owner or a sibling bot within the original one-hour window. Public contribution data retains the original profile owner, creator actor, and latest editor actor separately. The byline retains the creator and credits the latest editor when they differ. Human actors link to their public profile; bot actors show the bot's current name and picture, a visible bot marker, and a link identifying the owning profile. The same ownership rule allows deletion at any time.
 
 | Token permission | Actions added at this level |
 | --- | --- |

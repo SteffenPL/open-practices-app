@@ -142,7 +142,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         parent = get_practice(conn, parent_id) if isinstance(parent_id, str) and PRACTICE_ID.fullmatch(parent_id) else None
                         if parent is None or parent["deleted"]:
                             raise ValueError("Parent Practice not found.")
-                    item = create_practice(conn, profile, data.get("body"), parent_id)
+                    item = create_practice(conn, profile, data.get("body"), parent_id, actor)
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     conn.rollback()
                     handler.send_json(400, {"error": str(exc)})
@@ -182,7 +182,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         data = _body(handler)
                         if set(data) != {"body"}:
                             raise ValueError("Only the body can be changed.")
-                        status, item = update_contribution(conn, kind, item_id, profile["id"], data["body"])
+                        status, item = update_contribution(conn, kind, item_id, profile["id"], data["body"], actor)
                         if status == 200:
                             handler.send_json(200, {"item": item})
                         elif status == 409:
@@ -190,7 +190,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         else:
                             handler.send_json(status, {"error": "Contribution not found or not owned by this profile."})
                     else:
-                        status = delete_contribution(conn, kind, item_id, profile["id"])
+                        status = delete_contribution(conn, kind, item_id, profile["id"], actor)
                         if status == 204:
                             handler.send_response(204); handler.end_headers()
                         else:
@@ -236,7 +236,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                             target = next((item for item in list_replies(conn, practice_id) if item["id"] == reply_to), None)
                             if target is None:
                                 raise ValueError("Reply target not found in this discussion.")
-                        item = create_reply(conn, profile, practice_id, data.get("body"), reply_to)
+                        item = create_reply(conn, profile, practice_id, data.get("body"), reply_to, actor)
                     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                         conn.rollback()
                         handler.send_json(400, {"error": str(exc)})
