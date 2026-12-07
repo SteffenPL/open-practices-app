@@ -28,11 +28,13 @@ class PracticesApiTests(unittest.TestCase):
         self.temp.cleanup()
         os.environ.pop("OPEN_PRACTICES_DB", None)
 
-    def request(self, method, path, data=None, cookie=None):
+    def request(self, method, path, data=None, cookie=None, bearer=None):
         raw = None if data is None else json.dumps(data).encode()
         headers = {"Origin": self.base}
         if cookie:
             headers["Cookie"] = cookie
+        if bearer:
+            headers["Authorization"] = "Bearer " + bearer
         if raw is not None:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(self.base + path, data=raw, headers=headers, method=method)
@@ -96,6 +98,16 @@ class PracticesApiTests(unittest.TestCase):
         status, result = self.request("POST", f"/api/practices/{original['item']['id']}/replies", {"body": body, "reply_to_id": "00000000-0000-0000-0000-000000000000"}, cookie)
         self.assertEqual(status, 400)
         self.assertIn("Reply target", result["error"])
+
+    def test_read_write_bot_can_reply_but_read_only_bot_cannot(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "bot-replier", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "A."}]}]}}
+        _, original = self.request("POST", "/api/practices", {"body": body}, cookie)
+        _, readonly = self.request("POST", "/api/tokens", {"tier": "read-only"}, cookie)
+        self.assertEqual(self.request("POST", f"/api/practices/{original['item']['id']}/replies", {"body": body}, bearer=readonly["token"])[0], 403)
+        _, readwrite = self.request("POST", "/api/tokens", {"tier": "read-write"}, cookie)
+        self.assertEqual(self.request("POST", f"/api/practices/{original['item']['id']}/replies", {"body": body}, bearer=readwrite["token"])[0], 201)
 
 
 if __name__ == "__main__":
