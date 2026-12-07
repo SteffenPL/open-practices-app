@@ -1,0 +1,44 @@
+import { expect, test } from '@playwright/test'
+
+test('author, edit, and remove an artifact from the profile collection', async ({ page }) => {
+  let items: Array<Record<string, unknown>> = []
+  await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer' } }))
+  await page.route('**/api/profile/writer', route => route.fulfill({ json: { id: 'writer', displayName: 'Writer', githubHandle: null, pictureUrl: null } }))
+  await page.route('**/api/profile/writer/artifacts', route => route.fulfill({ json: { items, examples: { skill: [{ name: 'Example skills', url: 'https://github.com/example/skills' }], bundle: [{ name: 'Example bundle', url: 'https://github.com/example/bundle' }] } } }))
+  await page.route('**/api/artifacts**', async route => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON()
+      const item = { id: 'artifact-id', slug: 'review-a-patch', title: body.title, name: body.title, category: body.category, description: body.description, instructions: body.instructions, sourceUrl: body.sourceUrl || '' }
+      items = [item]
+      await route.fulfill({ status: 201, json: { item } })
+    } else if (request.method() === 'PATCH') {
+      const body = request.postDataJSON()
+      items = [{ ...items[0], title: body.title, name: body.title }]
+      await route.fulfill({ json: { item: { id: 'artifact-id', slug: 'review-a-patch', title: body.title, category: 'skill' } } })
+    } else if (request.method() === 'DELETE') {
+      items = []
+      await route.fulfill({ json: { deleted: true } })
+    } else await route.fulfill({ json: { item: {} } })
+  })
+  await page.goto('/#/profile/writer')
+  await page.getByRole('tab', { name: 'Skills' }).click()
+  await page.getByRole('button', { name: 'New Skill' }).click()
+  await page.getByLabel('Title').fill('Review a patch')
+  await expect(page.getByText('Link GitHub (optional)')).toBeVisible()
+  await expect(page.getByLabel('Public repository or folder URL')).toBeHidden()
+  await page.getByLabel('When should an agent use this skill?').fill('When reviewing code changes')
+  const editor = page.getByRole('textbox', { name: 'Instructions for the agent' })
+  await editor.fill('Review the diff and report actionable findings.')
+  await page.screenshot({ path: '/tmp/op-artifacts/44-composer-form.png', fullPage: true })
+  await page.getByRole('button', { name: 'Publish artifact' }).click()
+  await expect(page.getByText('Review a patch')).toBeVisible()
+  await page.screenshot({ path: '/tmp/op-artifacts/44-composer.png', fullPage: true })
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('Title').fill('Review a pull request')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Review a pull request')).toBeVisible()
+  page.on('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Remove listing' }).click()
+  await expect(page.getByText('No Skills yet. Add a title and instructions agents can reuse.')).toBeVisible()
+})

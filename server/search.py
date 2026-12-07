@@ -51,4 +51,9 @@ def search_destination(conn: sqlite3.Connection, value: object) -> dict:
                 **_listing(row),
                 "profileName": row["profile_name"] or "Open Practices contributor",
             })
+    legacy_ids = {item["id"] for item in listings}
+    rows = conn.execute("SELECT a.*,p.display_name AS profile_name,b.name AS bot_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id WHERE a.deleted_at IS NULL AND a.source_url IS NOT NULL ORDER BY a.created_at DESC,a.id").fetchall()
+    for row in rows:
+        if row["id"] in legacy_ids or destination(row["source_url"]) != requested: continue
+        listings.append({"id":row["id"],"profileId":row["profile_id"],"category":row["category"],"name":row["title"],"title":row["title"],"slug":row["slug"],"description":row["description"],"sourceUrl":row["source_url"],"githubOwner":row["github_owner"],"githubRepo":row["github_repo"],"githubFolder":row["github_folder"],"profileName":row["profile_name"] or "Open Practices contributor","author":{"id":row["profile_id"],"type":row["actor_type"],"is_bot":row["actor_type"]=="bot","display_name":row["bot_name"] if row["actor_type"]=="bot" else row["profile_name"] or "Open Practices contributor"}})
     return {"practices": practices, "replies": replies, "listings": listings}

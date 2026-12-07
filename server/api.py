@@ -177,6 +177,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         from server.reactions import handle_routes as handle_reaction_routes
         if handle_reaction_routes(handler, conn, path, query):
             return True
+        from server.artifacts import handle_routes as handle_artifact_routes
+        if handle_artifact_routes(handler, conn, path, query):
+            return True
         from server.listings import handle_routes as handle_listing_routes
         if handle_listing_routes(handler, conn, path, query):
             return True

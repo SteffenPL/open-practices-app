@@ -29,6 +29,13 @@ def build_export(conn, profile_ids: list[str], *, include_identity_preferences: 
     listings = _rows(conn,
         f"SELECT id, profile_id, category, name, source_url, github_owner, github_repo, github_folder, github_ref, created_at, actor_type, actor_bot_id FROM github_listings WHERE profile_id IN ({marks}) ORDER BY created_at, id",
         profile_ids)
+    artifact_rows = _rows(conn,
+        f"SELECT id, profile_id, category, title, slug, description, instructions, source_url, github_owner, github_repo, github_folder, github_ref, created_at, actor_type, actor_bot_id, editor_actor_type, editor_bot_id, editor_profile_id, deleted_at FROM artifacts WHERE profile_id IN ({marks}) ORDER BY created_at, id",
+        profile_ids)
+    legacy_ids = {item["id"] for item in listings}
+    artifacts = [item for item in artifact_rows if item["id"] not in legacy_ids]
+    for item in artifacts:
+        item["name"] = item["title"]
     reactions = _rows(conn,
         f"SELECT profile_id, target_type, target_id, reaction, created_at FROM practice_reactions WHERE profile_id IN ({marks}) ORDER BY created_at, target_type, target_id, reaction",
         profile_ids)
@@ -44,8 +51,8 @@ def build_export(conn, profile_ids: list[str], *, include_identity_preferences: 
             f"SELECT profile_id, display_name, picture_url, custom_display_name, custom_picture FROM profile_identity_preferences WHERE profile_id IN ({marks}) ORDER BY profile_id",
             profile_ids)
     return {"version": 1, "profiles": profiles, "identityPreferences": identity_preferences, "practices": practices, "replies": replies,
-            "skills": [item for item in listings if item["category"] == "skill"],
-            "bundles": [item for item in listings if item["category"] == "bundle"],
+            "skills": [item for item in listings + artifacts if item["category"] == "skill"],
+            "bundles": [item for item in listings + artifacts if item["category"] == "bundle"], "artifacts": artifact_rows,
             "likes": [item for item in reactions if item["reaction"] == "like"],
             "usedPractices": [item for item in reactions if item["reaction"] == "use"],
             "bots": bots, "tokens": tokens}

@@ -54,3 +54,11 @@
 .listing-empty { padding: 1rem 0; }
 .listing-empty h3 { margin-bottom: .3rem; }
 .listing-error { color: var(--app-error); }
+
+.artifact-authoring { display: grid; gap: .8rem; max-width: 52rem; padding: 0; border: 0; }
+.artifact-authoring h3 { margin: 0; }
+.artifact-authoring > label { display: grid; gap: .35rem; font-weight: 600; }
+.artifact-authoring input { min-height: 2.5rem; width: 100%; padding: .5rem; border: 1px solid var(--app-rule); border-radius: 3px; background: var(--app-surface); color: var(--app-ink); }
+.artifact-github { margin-top: .75rem; }
+.artifact-github summary { cursor: pointer; width: fit-content; color: var(--app-link, var(--app-ink)); text-decoration: underline; }
+.artifact-github label { display: grid; gap: .35rem; max-width: 42rem; margin-top: .75rem; font-weight: 600; }
