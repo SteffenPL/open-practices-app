@@ -8,6 +8,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -33,11 +34,17 @@ def main() -> int:
     env["HOST"] = "127.0.0.1"
     env["PORT"] = str(api_port)
     env["VITE_API_PORT"] = str(api_port)
+    with tempfile.TemporaryDirectory(prefix="open-practices-examples-") as temporary_data:
+        env["OPEN_PRACTICES_DB"] = str(Path(temporary_data) / "examples.sqlite")
+        return run_servers(env, api_port, sys.executable, npm)
+
+
+def run_servers(env: dict[str, str], api_port: int, python: str, npm: str) -> int:
     def handle_sigterm(*_):
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, handle_sigterm)
-    api = subprocess.Popen([sys.executable, "-m", "server.server"], cwd=ROOT, env=env, start_new_session=True)
+    api = subprocess.Popen([python, "-m", "server.server"], cwd=ROOT, env=env, start_new_session=True)
     vite = None
     try:
         for _ in range(50):

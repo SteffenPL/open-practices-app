@@ -1,6 +1,6 @@
 # Operating Open Practices
 
-The production origin is `https://open-practices.exe.xyz`. The exe.dev HTTPS proxy forwards to nginx on port 3108. A systemd service runs Python on loopback port 3109. Releases live under `/opt/open-practices/releases/<commit>` and `current` selects the active release. The application stores its data in a dedicated SQLite database. The service manager creates its private state directory before startup.
+The production origin is `https://open-practices.exe.xyz`. The exe.dev HTTPS proxy forwards to nginx on port 3108. Nginx passes the public host and HTTPS scheme to the application and accepts request bodies up to 1,050,000 bytes for rich Practice content. A systemd service runs Python on loopback port 3109. Releases live under `/opt/open-practices/releases/<commit>` and `current` selects the active release. The application stores its data in a dedicated SQLite database. The service manager creates its private state directory before startup.
 
 ## Deploy a revision
 

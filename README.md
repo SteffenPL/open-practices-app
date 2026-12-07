@@ -19,7 +19,15 @@ npm ci
 npm run dev:examples
 ```
 
-This starts Vite and a local API with disposable empty state. No import, database, or OAuth credentials are needed. Open the Vite URL printed in the terminal. The feed starts empty while keeping the site shell, navigation, and sign-in entry point available.
+This starts Vite and a local API with disposable empty state. The launcher sets `OPEN_PRACTICES_DB` to a database in a temporary directory that exists only while the command runs; the directory is removed when the servers stop. No import, persistent database, or OAuth credentials are needed. Open the Vite URL printed in the terminal. The feed starts empty while keeping the site shell, navigation, and sign-in entry point available.
+
+To run the API directly with persistent local data, set `OPEN_PRACTICES_DB` to a durable SQLite path outside the repository and start the server:
+
+```sh
+OPEN_PRACTICES_DB="$HOME/open-practices-local.sqlite" python3 -m server.server
+```
+
+The direct server uses that database across restarts. Keep the example launcher for disposable data.
 
 Run the production build and local checks with:
 
