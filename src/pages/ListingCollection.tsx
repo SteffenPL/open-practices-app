@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 
-type Category = 'skill' | 'bundle'
+export type ListingCategory = 'skill' | 'bundle'
 interface Listing {
   id: string
   profileId: string
-  category: Category
+  category: ListingCategory
   name: string
   sourceUrl: string
   githubOwner: string
@@ -15,11 +15,11 @@ interface Listing {
 }
 interface Example { name: string; url: string }
 
-export function ListingCollection({ profileId }: { profileId: string }) {
+export function ListingCollection({ profileId, initialCategory = 'skill', showCategoryTabs = true }: { profileId: string; initialCategory?: ListingCategory; showCategoryTabs?: boolean }) {
   const { session } = usePublicSession()
-  const [category, setCategory] = useState<Category>('skill')
+  const [category, setCategory] = useState<ListingCategory>(initialCategory)
   const [items, setItems] = useState<Listing[]>([])
-  const [examples, setExamples] = useState<Record<Category, Example[]>>({ skill: [], bundle: [] })
+  const [examples, setExamples] = useState<Record<ListingCategory, Example[]>>({ skill: [], bundle: [] })
   const [loading, setLoading] = useState(true)
   const [sourceUrl, setSourceUrl] = useState('')
   const [name, setName] = useState('')
@@ -36,7 +36,7 @@ export function ListingCollection({ profileId }: { profileId: string }) {
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not load listings.')
       setItems(Array.isArray(payload.items) ? payload.items as Listing[] : [])
-      if (payload.examples) setExamples(payload.examples as Record<Category, Example[]>)
+      if (payload.examples) setExamples(payload.examples as Record<ListingCategory, Example[]>)
       setError('')
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load listings.') }
     finally { setLoading(false) }
@@ -71,10 +71,10 @@ export function ListingCollection({ profileId }: { profileId: string }) {
   }
 
   return <section className="listing-collection" aria-label="GitHub Skills and Bundles">
-    <header><h2>GitHub Skills and Bundles</h2><p>Public GitHub repositories and folders contributors recommend.</p></header>
-    <div className="listing-tabs" role="tablist" aria-label="Listing category">
+    <header><h2>{category === 'skill' ? 'Skills' : 'Bundles'}</h2><p>Public GitHub repositories and folders contributors recommend.</p></header>
+    {showCategoryTabs && <div className="listing-tabs" role="tablist" aria-label="Listing category">
       {(['skill', 'bundle'] as const).map(value => <button key={value} type="button" role="tab" aria-selected={category === value} onClick={() => setCategory(value)}>{value === 'skill' ? 'Skills' : 'Bundles'}</button>)}
-    </div>
+    </div>}
     {isOwner && <form className="listing-form" onSubmit={add}>
       <h3>List a {category === 'skill' ? 'Skill' : 'Bundle'}</h3>
       <label>Public GitHub repository or folder URL<input type="url" required value={sourceUrl} onChange={event => setSourceUrl(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" /></label>
