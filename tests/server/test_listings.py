@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from server.db import initialize_schema
-from server.listings import add_listing, delete_listing, get_listing_readme, handle_routes, list_profile_listings, parse_github_source
+from server.listings import add_listing, delete_listing, get_listing_readme, handle_routes, list_profile_listings, parse_github_source, read_public_documentation, verify_public_source, SourceVerificationError
 
 
 class RouteHandler:
@@ -58,12 +58,12 @@ class ListingsTests(unittest.TestCase):
 
     def test_public_empty_category_returns_examples_without_fetching_readmes(self):
         handler = RouteHandler("GET")
-        with patch("server.listings.urlopen") as urlopen:
+        with patch("server.listings.build_opener") as opener:
             self.assertTrue(handle_routes(handler, self.conn, "/api/profile/profile-1/listings", {"category": ["skill"]}))
         self.assertEqual(handler.response[0], 200)
         self.assertEqual(handler.response[1]["items"], [])
         self.assertEqual(len(handler.response[1]["examples"]["skill"]), 2)
-        urlopen.assert_not_called()
+        opener.assert_not_called()
 
     @patch("server.google_login.session_owner", return_value="subject-1")
     def test_add_route_uses_current_profile_and_requires_same_origin(self, _session_owner):
@@ -77,19 +77,36 @@ class ListingsTests(unittest.TestCase):
         self.assertTrue(handle_routes(cross_site, self.conn, "/api/listings", {}))
         self.assertEqual(cross_site.response[0], 403)
 
-    @patch("server.listings.urlopen")
-    def test_readme_is_requested_from_trusted_api_with_folder_and_ref(self, urlopen):
+    @patch("server.listings.build_opener")
+    def test_readme_is_requested_from_trusted_api_with_folder_and_ref(self, build_opener):
         item = add_listing(self.conn, "profile-1", "bundle", "https://github.com/owner/repo/tree/release/skills")
         body = base64.b64encode(b"# Skill readme").decode()
         class Response:
             def __enter__(self): return self
             def __exit__(self, *args): pass
-            def geturl(self): return "https://api.github.com/repos/owner/repo/readme/skills?ref=release"
+            def geturl(self): return "https://api.github.com/repos/owner/repo/contents/skills/README.md?ref=release"
             def read(self, size): return json.dumps({"encoding": "base64", "content": body}).encode()
-        urlopen.return_value = Response()
+        opener = build_opener.return_value
+        opener.open.return_value = Response()
         self.assertEqual(get_listing_readme(self.conn, item["id"]), "# Skill readme")
-        request = urlopen.call_args.args[0]
-        self.assertEqual(request.full_url, "https://api.github.com/repos/owner/repo/readme/skills?ref=release")
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.github.com/repos/owner/repo/contents/skills/README.md?ref=release")
+
+    @patch("server.listings._github_json", return_value=[])
+    def test_public_source_verification_checks_exact_folder_and_ref(self, github):
+        verify_public_source(parse_github_source("https://github.com/owner/repo/tree/release/skills/tools"))
+        github.assert_called_once_with("/repos/owner/repo/contents/skills/tools?ref=release")
+
+    @patch("server.listings._github_json")
+    def test_human_documentation_uses_required_filename_precedence(self, github):
+        import base64
+        github.side_effect = [SourceVerificationError("missing or not publicly accessible"),
+                              {"encoding": "base64", "content": base64.b64encode(b"# Human guide").decode()}]
+        self.assertEqual(read_public_documentation("owner", "repo", "folder", "release"), ("README.md", "# Human guide"))
+        self.assertEqual([call.args[0] for call in github.call_args_list], [
+            "/repos/owner/repo/contents/folder/open-practices.md?ref=release",
+            "/repos/owner/repo/contents/folder/README.md?ref=release",
+        ])
 
 
 if __name__ == "__main__":

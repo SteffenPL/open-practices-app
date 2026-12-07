@@ -7,7 +7,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 
-from server.listings import parse_github_source
+from server.listings import parse_github_source, verify_public_source
 
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
 
@@ -20,7 +20,7 @@ def _allocate(conn, profile, category, title, exclude=None):
         slug = f"{base}-{n}"; n += 1
     return slug
 
-def _validate(data, category=None):
+def _validate(data, category=None, *, verify_source=True):
     category = category or data.get("category")
     title, description, instructions = data.get("title"), data.get("description", ""), data.get("instructions", "")
     source = data.get("sourceUrl")
@@ -30,6 +30,8 @@ def _validate(data, category=None):
     if not isinstance(instructions, str): raise ValueError("Instructions must be rich text.")
     title, description, instructions = title.strip(), description.strip(), instructions.strip()
     parsed = parse_github_source(source) if isinstance(source, str) and source.strip() else None
+    if parsed and verify_source:
+        verify_public_source(parsed)
     try:
         document = json.loads(instructions) if instructions else None
     except (ValueError, RecursionError) as error:
@@ -118,7 +120,10 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
     if handler.command=="DELETE":
         conn.execute("UPDATE artifacts SET deleted_at=?,instructions='',description='' WHERE id=?",(datetime.now(timezone.utc).isoformat(),aid)); conn.commit(); handler.send_json(200,{"deleted":True}); return True
     try:
-        category,title,description,instructions,parsed=_validate(_body(handler, MAX_CONTRIBUTION_REQUEST_BYTES),row["category"])
+        payload = _body(handler, MAX_CONTRIBUTION_REQUEST_BYTES)
+        candidate_source = payload.get("sourceUrl")
+        candidate_source = candidate_source.strip() if isinstance(candidate_source, str) else ""
+        category,title,description,instructions,parsed=_validate(payload,row["category"],verify_source=candidate_source != (row["source_url"] or ""))
         fields=parsed[:4] if parsed else (None,None,"",""); slug=_allocate(conn,profile_id,category,title,aid)
         conn.execute("UPDATE artifacts SET title=?,slug=?,description=?,instructions=?,source_url=?,github_owner=?,github_repo=?,github_folder=?,github_ref=?,editor_actor_type=?,editor_bot_id=?,editor_profile_id=? WHERE id=?",(title,slug,description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,aid))
         conn.commit(); handler.send_json(200,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"}})

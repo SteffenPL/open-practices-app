@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('author, edit, and remove an artifact from the profile collection', async ({ page }) => {
   let items: Array<Record<string, unknown>> = []
+  let failFirstSourceSave = true
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer' } }))
   await page.route('**/api/profile/writer', route => route.fulfill({ json: { id: 'writer', displayName: 'Writer', githubHandle: null, pictureUrl: null } }))
   await page.route('**/api/profile/writer/artifacts', route => route.fulfill({ json: { items, examples: { skill: [{ name: 'Example skills', url: 'https://github.com/example/skills' }], bundle: [{ name: 'Example bundle', url: 'https://github.com/example/bundle' }] } } }))
@@ -9,6 +10,11 @@ test('author, edit, and remove an artifact from the profile collection', async (
     const request = route.request()
     if (request.method() === 'POST') {
       const body = request.postDataJSON()
+      if (body.sourceUrl && failFirstSourceSave) {
+        failFirstSourceSave = false
+        await route.fulfill({ status: 400, json: { error: 'GitHub could not verify this source right now. Retry in a moment.' } })
+        return
+      }
       const item = { id: 'artifact-id', slug: 'review-a-patch', title: body.title, name: body.title, category: body.category, description: body.description, instructions: body.instructions, sourceUrl: body.sourceUrl || '' }
       items = [item]
       await route.fulfill({ status: 201, json: { item } })
@@ -28,9 +34,16 @@ test('author, edit, and remove an artifact from the profile collection', async (
   await expect(page.getByText('Link GitHub (optional)')).toBeVisible()
   await expect(page.getByLabel('Public repository or folder URL')).toBeHidden()
   await page.getByLabel('When should an agent use this skill?').fill('When reviewing code changes')
+  await page.getByText('Link GitHub (optional)').click()
+  await page.getByLabel('Public repository or folder URL').fill('https://github.com/example/skills/tree/main/review')
+  await expect(page.getByText('Agents use GitHub first for the current version. Put human documentation in open-practices.md or README.md.')).toBeVisible()
   const editor = page.getByRole('textbox', { name: 'Instructions for the agent' })
   await editor.fill('Review the diff and report actionable findings.')
   await page.screenshot({ path: '/tmp/op-artifacts/44-composer-form.png', fullPage: true })
+  await page.getByRole('button', { name: 'Publish artifact' }).click()
+  await expect(page.getByRole('alert')).toContainText('Retry')
+  await expect(editor).toContainText('Review the diff and report actionable findings.')
+  await expect(page.getByLabel('Public repository or folder URL')).toHaveValue('https://github.com/example/skills/tree/main/review')
   await page.getByRole('button', { name: 'Publish artifact' }).click()
   await expect(page.getByText('Review a patch')).toBeVisible()
   await page.screenshot({ path: '/tmp/op-artifacts/44-composer.png', fullPage: true })

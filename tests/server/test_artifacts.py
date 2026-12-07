@@ -28,8 +28,9 @@ class ArtifactApiTests(unittest.TestCase):
 
     def tearDown(self): self.conn.close()
 
+    @patch("server.artifacts.verify_public_source")
     @patch("server.google_login.session_owner", return_value="subject-1")
-    def test_create_edit_delete_and_reuse_short_address_keeps_permanent_identity(self, _session):
+    def test_create_edit_delete_and_reuse_short_address_keeps_permanent_identity(self, _verify, _session):
         rich = {"root": {"type": "root", "version": 1, "children": [{"type": "paragraph", "version": 1, "children": [{"type": "text", "version": 1, "text": "Review the change carefully."}]}]}}
         data = {"category": "skill", "title": "Review a patch", "description": "Use for patch reviews", "instructions": json.dumps(rich)}
         first = Handler("POST", data)
@@ -58,14 +59,24 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(replacement_item["title"],"Review pull requests")
         self.assertEqual(replacement_item["editor"]["display_name"],"Author")
 
+    @patch("server.artifacts.verify_public_source")
     @patch("server.google_login.session_owner", return_value="subject-1")
-    def test_github_only_artifact_accepts_empty_editor_root(self, _session):
+    def test_github_only_artifact_accepts_empty_editor_root(self, _verify, _session):
         empty={"root":{"type":"root","version":1,"children":[]}}
         handler=Handler("POST",{"category":"skill","title":"Remote skill","sourceUrl":"https://github.com/owner/repo","instructions":json.dumps(empty)})
         handle_routes(handler,self.conn,"/api/artifacts")
         self.assertEqual(handler.response[0],201)
         saved=self.conn.execute("SELECT instructions FROM artifacts WHERE id=?",(handler.response[1]["item"]["id"],)).fetchone()[0]
         self.assertEqual(saved,"")
+
+    @patch("server.artifacts.verify_public_source", side_effect=ValueError("GitHub could not verify this source right now. Retry in a moment."))
+    @patch("server.google_login.session_owner", return_value="subject-1")
+    def test_source_verification_failure_returns_retryable_error_without_creating_artifact(self, _verify, _session):
+        handler=Handler("POST",{"category":"skill","title":"Remote skill","sourceUrl":"https://github.com/owner/repo"})
+        handle_routes(handler,self.conn,"/api/artifacts")
+        self.assertEqual(handler.response[0],400)
+        self.assertIn("Retry",handler.response[1]["error"])
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM artifacts").fetchone()[0],0)
 
     @patch("server.google_login.session_owner", return_value="subject-1")
     def test_accepts_existing_large_image_attachment_limit(self, _session):
@@ -86,8 +97,9 @@ class ArtifactApiTests(unittest.TestCase):
         handle_routes(no_description, self.conn, "/api/artifacts")
         self.assertEqual(no_description.response[0], 400)
 
+    @patch("server.artifacts.verify_public_source")
     @patch("server.bots.resolve_token")
-    def test_write_bot_can_create_in_original_scope_and_read_only_cannot_edit(self, resolve):
+    def test_write_bot_can_create_in_original_scope_and_read_only_cannot_edit(self, resolve, _verify):
         self.conn.execute("INSERT INTO bots(id,owner_profile_id,name,created_at) VALUES ('bot-1','profile-1','Writer bot','now')")
         self.conn.commit()
         resolve.return_value = {"tier":"read-write","profile_id":"profile-1","bot_id":"bot-1"}
@@ -136,6 +148,25 @@ class ArtifactHtmlTests(unittest.TestCase):
         self.assertNotIn("javascript:", rendered)
 
 class PublicArtifactRouteTests(unittest.TestCase):
+    @patch("server.public_artifacts.read_public_documentation", return_value=("README.md", "# Human guide\n\nUse <care>fully."))
+    def test_public_reader_uses_safe_upstream_human_documentation(self, _read_docs):
+        import io
+        from server.public_artifacts import handle_route
+        conn=sqlite3.connect(":memory:"); conn.row_factory=sqlite3.Row; initialize_schema(conn)
+        profile="11111111-1111-4111-8111-111111111111"; artifact="33333333-3333-4333-8333-333333333333"
+        conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES(?,?,?)",(profile,"public","Author"))
+        conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo) VALUES(?,?,?,?,?,?,?,?)",(artifact,profile,"skill","Remote","remote","https://github.com/owner/repo","owner","repo")); conn.commit()
+        class Response:
+            command="GET"
+            def __init__(self): self.wfile=io.BytesIO()
+            def send_response(self,status): self.status=status
+            def send_header(self,*args): pass
+            def end_headers(self): pass
+        response=Response(); handle_route(response,conn,f"/artifacts/{artifact}"); body=response.wfile.getvalue()
+        self.assertIn(b"Human guide",body); self.assertIn(b"&lt;care&gt;fully.",body)
+        self.assertNotIn(b"Fallback instructions",body)
+        conn.close()
+
     def test_permalink_renders_local_rich_text_and_removed_notice(self):
         import io
         from server.public_artifacts import handle_route
