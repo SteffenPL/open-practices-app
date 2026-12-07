@@ -126,12 +126,13 @@ def handle_google(handler, path):
             conn = get_db()
             try:
                 profile = ensure_profile(conn, owner)
-                from server.groups import primary_id
+                from server.groups import primary_id, member_ids
                 from server.profiles import get_profile
                 profile = get_profile(conn, primary_id(conn, profile["id"]))
                 conn.commit()
                 response.update({
                     "profileId": profile["id"],
+                    "ownedProfileIds": member_ids(conn, profile["id"]),
                     "displayName": profile["display_name"],
                     "avatarUrl": profile["picture_url"],
                 })

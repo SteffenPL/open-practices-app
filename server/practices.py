@@ -259,14 +259,22 @@ def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None
     return [_practice_dto(row) for row in rows[:limit]], len(rows) > limit
 
 
+def _writable_profiles(conn, profile_id, actor):
+    from server.groups import member_ids
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    return [profile_id] if actor else member_ids(conn, profile_id)
+
+
 def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner_id: str, body: dict, actor=None) -> tuple[int, dict | None]:
     """Atomically update an owner contribution before its original one-hour deadline."""
     if kind not in ("practice", "reply"):
         raise ValueError("Unknown contribution type.")
     table, fetch, key = ("practices", get_practice, "id") if kind == "practice" else ("practice_replies", get_reply, "id")
     owner_column = "author_profile_id"
+    owners = _writable_profiles(conn, owner_id, actor)
     row = conn.execute(f"SELECT {owner_column}, published_at, deleted_at FROM {table} WHERE {key}=?", (item_id,)).fetchone()
-    if row is None or row[owner_column] != owner_id:
+    if row is None or row[owner_column] not in owners:
         return 404, None
     if row["deleted_at"] is not None:
         return 404, None
@@ -277,7 +285,7 @@ def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
         f"UPDATE {table} SET body=?, updated_at=?, editor_actor_type=?, editor_bot_id=?, editor_profile_id=? WHERE {key}=? AND {owner_column}=? AND deleted_at IS NULL AND julianday(published_at)>julianday(?)",
         (serialized, updated, "bot" if actor and actor.get("actor_type") == "bot" else "human",
          actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None,
-         None if actor and actor.get("actor_type") == "bot" else owner_id, item_id, owner_id, cutoff),
+         owner_id, item_id, row["author_profile_id"], cutoff),
     )
     if cursor.rowcount != 1:
         return 409, None
@@ -289,8 +297,9 @@ def delete_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
     if kind not in ("practice", "reply"):
         raise ValueError("Unknown contribution type.")
     table = "practices" if kind == "practice" else "practice_replies"
+    owners = _writable_profiles(conn, owner_id, actor)
     row = conn.execute(f"SELECT author_profile_id, deleted_at FROM {table} WHERE id=?", (item_id,)).fetchone()
-    if row is None or row["author_profile_id"] != owner_id:
+    if row is None or row["author_profile_id"] not in owners:
         return 404
     if row["deleted_at"] is not None:
         return 204
@@ -298,6 +307,6 @@ def delete_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
     conn.execute(f"UPDATE {table} SET body='{{}}', deleted_at=?, updated_at=?, editor_actor_type=?, editor_bot_id=?, editor_profile_id=? WHERE id=? AND author_profile_id=? AND deleted_at IS NULL",
                  (stamp, stamp, "bot" if actor and actor.get("actor_type") == "bot" else "human",
                   actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None,
-                  None if actor and actor.get("actor_type") == "bot" else owner_id, item_id, owner_id))
+                  owner_id, item_id, row["author_profile_id"]))
     conn.commit()
     return 204

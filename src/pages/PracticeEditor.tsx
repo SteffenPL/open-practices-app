@@ -134,7 +134,7 @@ export function PracticeCard({ item: original, onDeleted }: { item: PracticeItem
   const [item, setItem] = useState(original)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
-  const owner = session?.signedIn && session.profileId === item.author.id
+  const owner = session?.signedIn && (session.profileId === item.author.id || session.ownedProfileIds?.includes(item.author.id))
   async function remove() {
     if (!window.confirm('Delete this Practice? Its public text and images will be removed.')) return
     const response = await fetch(`/api/practices/${item.id}`, { method: 'DELETE', credentials: 'same-origin' })
