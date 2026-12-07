@@ -3,8 +3,10 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import type { LinkGalleryItem } from './link-gallery-data'
 
 import { cachedPreviewMetadata, getPreviewMetadata, type Metadata } from './previewMetadata'
+import { useAppDataSource } from '../data/app-data-source'
 
 function LinkCard({ item, onRemove }: { item: LinkGalleryItem; onRemove?: (url: string) => void }) {
+  const dataSource = useAppDataSource()
   const card = useRef<HTMLElement>(null)
   const parsed = new URL(item.url)
   const directImage = /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i.test(parsed.pathname)
@@ -17,7 +19,7 @@ function LinkCard({ item, onRemove }: { item: LinkGalleryItem; onRemove?: (url: 
     let timer: number
     function load() {
       timer = window.setTimeout(() => {
-        void getPreviewMetadata(item.url).then(data => { if (active) setMetadata(data) })
+        void getPreviewMetadata(item.url, dataSource.request).then(data => { if (active) setMetadata(data) })
       }, 350)
     }
     const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
@@ -29,7 +31,7 @@ function LinkCard({ item, onRemove }: { item: LinkGalleryItem; onRemove?: (url: 
     if (observer) observer.observe(card.current)
     else load()
     return () => { active = false; clearTimeout(timer); observer?.disconnect() }
-  }, [item.url, directImage, parsed.protocol])
+  }, [item.url, directImage, parsed.protocol, dataSource])
 
   const image = directImage ? item.url : metadata.image
   return <article ref={card} className="link-gallery-card">

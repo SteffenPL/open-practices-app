@@ -1,12 +1,16 @@
 import './timeline.css'
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useAppDataSource, useFeedPreviewScenario } from '../data/app-data-source'
 import { PracticeCard, PracticeEditor, type ArtifactSubject, type PracticeItem, type ReplyItem } from './PracticeEditor'
 import { PracticeDiscussion } from './PracticePage'
-import { useSearchParams } from 'react-router-dom'
+import type { FeedPreviewScenario } from './feed-preview-fixtures'
 
 type FeedDiscussion = { id: string; item: PracticeItem | null; replies: ReplyItem[]; loading: boolean; error?: string }
 
 export function TimelineFeed() {
+  const dataSource = useAppDataSource()
+  const scenario = useFeedPreviewScenario(dataSource)
   const [searchParams] = useSearchParams()
   const sourceUrl = searchParams.get('source') || undefined
   const aboutId = searchParams.get('about') || undefined
@@ -36,7 +40,7 @@ export function TimelineFeed() {
     discussionRequest.current = controller
     updateDiscussion({ id, item: null, replies: [], loading: true })
     try {
-      const response = await fetch(`/api/practices/${encodeURIComponent(id)}`, { headers: { Accept: 'application/json' }, signal: controller.signal })
+      const response = await dataSource.request(`/api/practices/${encodeURIComponent(id)}`, { headers: { Accept: 'application/json' }, signal: controller.signal })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not load replies.')
       if (!controller.signal.aborted && discussionRef.current?.id === id) updateDiscussion({ id, item: payload.item as PracticeItem, replies: (payload.replies ?? []) as ReplyItem[], loading: false })
@@ -48,7 +52,7 @@ export function TimelineFeed() {
     if (last) setLoadingMore(true)
     const suffix = last ? '?' + new URLSearchParams({ before: last.published_at, before_id: last.id }) : ''
     try {
-      const response = await fetch('/api/practices' + suffix, { headers: { Accept: 'application/json' } })
+      const response = await dataSource.request('/api/practices' + suffix, { headers: { Accept: 'application/json' } })
       if (!response.ok) throw new Error('Could not load Practices.')
       const payload = await response.json()
       const page: PracticeItem[] = Array.isArray(payload.items) ? payload.items : []
@@ -61,13 +65,13 @@ export function TimelineFeed() {
       setError('Practices could not be loaded. Try again in a moment.')
     } finally { setLoading(false); setLoadingMore(false) }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => { setLoading(true); void load(); updateDiscussion(null) }, [dataSource, scenario])
   useEffect(() => {
     let active = true
     setSubjectArtifact(null)
     setSubjectError('')
     if (!aboutId) return () => { active = false }
-    void fetch(`/api/artifacts/${encodeURIComponent(aboutId)}`, { headers: { Accept: 'application/json' } })
+    void dataSource.request(`/api/artifacts/${encodeURIComponent(aboutId)}`, { headers: { Accept: 'application/json' } })
       .then(async response => {
         const payload = await response.json()
         if (!response.ok || !payload.item) throw new Error(payload.error || 'Could not load this artifact.')
@@ -76,8 +80,9 @@ export function TimelineFeed() {
       })
       .catch(cause => { if (active) setSubjectError(cause instanceof Error ? cause.message : 'Could not load this artifact.') })
     return () => { active = false }
-  }, [aboutId])
-  function addPublished(item: PracticeItem) {
+  }, [aboutId, dataSource])
+  function addPublished(item: PracticeItem | ReplyItem) {
+    if ('practice_id' in item) return
     const nextItems = [item, ...itemsRef.current]
     itemsRef.current = nextItems
     setItems(nextItems)
@@ -86,7 +91,7 @@ export function TimelineFeed() {
   return <main className="timeline-page">
     <div className={`timeline-shell${discussion ? ' has-discussion' : ''}`}>
       <div className="timeline-main">
-      <header className="feed-heading"><h1>Feed</h1></header>
+      <header className="feed-heading"><h1>Feed</h1>{dataSource.mode === 'preview' && <label className="preview-scenario-picker">Example state<select aria-label="Feed example state" value={scenario} onChange={event => dataSource.setScenario(event.target.value as FeedPreviewScenario)}><option value="typical">Typical feed</option><option value="long">Long content</option><option value="empty">Empty feed</option><option value="linked-parent">Practice responding to a Skill</option></select></label>}</header>
       {aboutId && !subjectArtifact ? <p role={subjectError ? 'alert' : 'status'}>{subjectError || 'Loading artifact…'}</p> : <PracticeEditor key={subjectArtifact?.id || sourceUrl || 'blank'} onPublished={addPublished} subjectArtifact={subjectArtifact} sourceUrl={sourceUrl} />}
       <section className="timeline-feed" aria-label="Practices">
         {loading && <p className="timeline-empty" role="status">Loading practices…</p>}

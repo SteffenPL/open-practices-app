@@ -3,9 +3,11 @@ import { $isLinkNode } from '@lexical/link'
 import { $getRoot, $isTextNode } from 'lexical'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { ARTIFACT_CITATION_TITLE, artifactCitationId, fetchArtifactCitationLabels, isGeneratedArtifactLabel } from './artifactCitationLabels'
+import { useAppDataSource } from '../data/app-data-source'
 
 /** Refresh only generated short-address labels while leaving authored link text intact. */
 export function ArtifactCitationPlugin() {
+  const dataSource = useAppDataSource()
   const [editor] = useLexicalComposerContext()
   useEffect(() => {
     let active = true
@@ -25,7 +27,7 @@ export function ArtifactCitationPlugin() {
       const signature = [...citations].sort(([a], [b]) => a.localeCompare(b)).map(([id, label]) => `${id}:${label}`).join('|')
       if (!signature || signature === lastSignature) return
       lastSignature = signature
-      void fetchArtifactCitationLabels([...citations.keys()]).then(labels => {
+      void fetchArtifactCitationLabels([...citations.keys()], dataSource.request).then(labels => {
         if (!active) return
         editor.update(() => {
           for (const text of $getRoot().getAllTextNodes()) {
@@ -46,6 +48,6 @@ export function ArtifactCitationPlugin() {
         })
       }).catch(() => {})
     })
-  }, [editor])
+  }, [editor, dataSource])
   return null
 }

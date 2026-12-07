@@ -18,6 +18,8 @@
   background: var(--app-paper);
 }
 .feed-heading h1 { margin: 0; font-size: 1.5rem; }
+.preview-scenario-picker { display: flex; align-items: center; gap: .5rem; color: var(--app-muted); font-size: .82rem; }
+.preview-scenario-picker select { min-height: 2rem; max-width: 15rem; padding: .3rem .5rem; border: 1px solid var(--app-rule); border-radius: 3px; color: var(--app-ink); background: var(--app-paper); font: inherit; }
 .timeline-feed { min-width: 0; }
 .timeline-empty { padding: 2rem 0; color: var(--app-muted); }
 .timeline-error, .composer-error { color: #9c3027; padding: .8rem 0; }

@@ -1,6 +1,0 @@
-.theme-preview-page .feed-heading { justify-content: space-between; gap: 1rem; }
-.theme-preview-page .feed-heading > span { color: var(--app-muted); font-size: .85rem; }
-.theme-preview-section-title { margin: 1rem 0 0; font-size: 1.1rem; }
-.theme-preview-discussion { position: static; max-height: none; overflow: visible; }
-.theme-preview-discussion .practice-composer { padding-bottom: 1rem; }
-@media (max-width: 760px) { .theme-preview-page .practice-detail-layout { grid-template-columns: minmax(0, 1fr); } }
