@@ -18,6 +18,11 @@
 .practice-composer { padding: 1.1rem 0 1.4rem; border-bottom: 1px solid var(--app-rule); }
 .practice-composer h2 { margin: 0 0 .75rem; font-size: 1.05rem; }
 .practice-editor-wrap { position: relative; min-height: 6.2rem; border: 1px solid var(--app-rule); border-radius: .5rem; background: #fff; }
+.rich-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .45rem .55rem; border-bottom: 1px solid var(--app-rule); background: #f8f9f7; }
+.rich-toolbar label { display: flex; align-items: center; gap: .35rem; font-size: .8rem; }
+.rich-toolbar button, .rich-toolbar select, .image-url-form input, .image-url-form button { border: 1px solid var(--app-rule); border-radius: .35rem; padding: .3rem .45rem; background: #fff; color: var(--app-ink); font: inherit; font-size: .8rem; }
+.image-url-form { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.image-url-form [role="alert"] { color: #9c3027; }
 .practice-editor, .practice-body { outline: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .practice-editor { min-height: 6.2rem; padding: .8rem .9rem; }
 .practice-editor-placeholder { position: absolute; top: .8rem; left: .9rem; color: var(--app-muted); pointer-events: none; }
@@ -31,6 +36,22 @@
 .practice-byline time { margin-left: auto; color: var(--app-muted); font-size: .8rem; }
 .practice-avatar { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: #e7e9e5; color: #373d38; font-size: .85rem; }
 .practice-body { line-height: 1.55; }
+.practice-body-content > :first-child { margin-top: 0; }
+.practice-body-content > :last-child { margin-bottom: 0; }
+.practice-body h1, .practice-body h2, .practice-body h3 { line-height: 1.25; margin: 0 0 .7rem; }
+.practice-body h1 { font-size: 1.45rem; }
+.practice-body h2 { font-size: 1.25rem; }
+.practice-body h3 { font-size: 1.1rem; }
+.rich-inline-link, .practice-body a { color: #235c43; text-decoration: underline; text-underline-offset: .12em; }
+.rich-image { display: block; max-width: 100%; max-height: 32rem; object-fit: contain; margin: .6rem 0; border-radius: .35rem; }
+.read-more-shell { position: relative; }
+.read-more-toggle { margin-top: .35rem; padding: 0; border: 0; background: transparent; color: #235c43; font: inherit; font-weight: 600; cursor: pointer; }
+.link-preview { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .75rem; margin: 0 0 .7rem; border: 1px solid var(--app-rule); border-radius: .5rem; background: #f8f9f7; }
+.link-preview a { display: grid; min-width: 0; gap: .2rem; color: var(--app-ink); text-decoration: none; overflow-wrap: anywhere; }
+.link-preview a span { color: var(--app-muted); font-size: .82rem; }
+.link-preview button, .standalone-link button { flex: none; border: 0; background: transparent; color: #235c43; text-decoration: underline; font: inherit; font-size: .82rem; cursor: pointer; }
+.standalone-link { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; overflow-wrap: anywhere; }
+.practice-body-fallback { color: var(--app-muted); }
 .practice-card footer { padding-top: .35rem; font-size: .85rem; }
 .practice-card footer a { color: var(--app-muted); text-decoration: none; }
 .practice-response-action { padding: .75rem 0; }

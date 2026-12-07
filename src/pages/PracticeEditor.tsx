@@ -5,13 +5,12 @@ import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { LinkNode } from '@lexical/link'
 import { $getRoot, type EditorState, type LexicalEditor } from 'lexical'
 import { Link } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
+import { ReadMore, RichDocument, RichToolbarPlugin, richNodes, richTheme } from '../rich/RichContent'
 
-const theme = { paragraph: 'practice-editor-paragraph' }
-const config = { namespace: 'OpenPractices', theme, nodes: [LinkNode], onError(error: Error) { throw error } }
+const config = { namespace: 'OpenPractices', theme: richTheme, nodes: richNodes, onError(error: Error) { console.error('Could not render Practice content', error) } }
 
 function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState) => void; onEditor: (editor: LexicalEditor) => void }) {
   const [editor] = useLexicalComposerContext()
@@ -19,7 +18,7 @@ function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, sourceUrl }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; sourceUrl?: string }) {
+export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId, sourceUrl, initialBody, editUrl }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string }) {
   const { session } = usePublicSession()
   const [state, setState] = useState<EditorState | null>(null)
   const [busy, setBusy] = useState(false)
@@ -30,7 +29,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     try { const url = new URL(sourceUrl || ''); return url.protocol === 'https:' && url.hostname === 'github.com' ? url.href : undefined }
     catch { return undefined }
   })()
-  const initialConfig = safeSource ? {
+  const initialConfig = initialBody ? { ...config, editorState: JSON.stringify(initialBody) } : safeSource ? {
     ...config,
     editorState: JSON.stringify({ root: { children: [{ children: [{ children: [{ detail: 0, format: 0, mode: 'normal', style: '', text: safeSource, type: 'text', version: 1 }], direction: null, format: '', indent: 0, type: 'link', version: 1, url: safeSource, rel: null, target: null, title: null }], direction: null, format: '', indent: 0, type: 'paragraph', version: 1 }], direction: null, format: '', indent: 0, type: 'root', version: 1 } }),
   } : config
@@ -38,12 +37,12 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     if (!session?.signedIn || !state) return
     const body = state.toJSON()
     const text = state.read(() => $getRoot().getTextContent())
-    if (!text.trim()) { setError('Write a sentence before publishing.'); return }
+    if (!text.trim() && !JSON.stringify(body).includes('"type":"image"')) { setError('Add text or an image before publishing.'); return }
     setBusy(true); setError('')
     try {
-      const response = await fetch(replying ? `/api/practices/${discussionId}/replies` : '/api/practices', {
-        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null }),
+      const response = await fetch(editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
+        method: editUrl ? 'PATCH' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(editUrl ? { body } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null }),
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not publish this Practice.')
@@ -58,14 +57,15 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
     <h2>{replying ? (replyToId ? 'Reply to this reply' : 'Join the discussion') : 'Share a practice'}</h2>
     {!session?.signedIn && <p className="composer-signin">Sign in to {replying ? 'reply' : 'share what works for you'}. <a href="/auth/google/start">Sign in</a></p>}
     {session?.signedIn && <>
-      <LexicalComposer key={safeSource || 'blank'} initialConfig={initialConfig}>
+      <LexicalComposer key={editUrl || safeSource || (initialBody ? 'initial-body' : 'blank')} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">
+          <RichToolbarPlugin />
           <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label="Practice text" />} placeholder={<div className="practice-editor-placeholder">A sentence is enough to get started…</div>} ErrorBoundary={({ children }) => <>{children}</>} />
           <HistoryPlugin />
           <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} />
         </div>
       </LexicalComposer>
-      <div className="composer-actions"><span>{replying ? 'Replies appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy}>{busy ? 'Publishing…' : replying ? 'Publish reply' : 'Publish practice'}</button></div>
+      <div className="composer-actions"><span>{replying ? 'Replies appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : editUrl ? 'Save changes' : replying ? 'Publish reply' : 'Publish practice'}</button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
     </>}
   </section>
@@ -94,10 +94,7 @@ export interface ReplyItem {
 }
 
 export function PracticeBody({ body }: { body: Record<string, unknown> }) {
-  const initialConfig = { ...config, editorState: JSON.stringify(body), editable: false }
-  return <LexicalComposer initialConfig={initialConfig}>
-    <RichTextPlugin contentEditable={<ContentEditable className="practice-body" />} placeholder={null} ErrorBoundary={({ children }) => <>{children}</>} />
-  </LexicalComposer>
+  return <ReadMore><RichDocument body={body} /></ReadMore>
 }
 
 export function PracticeCard({ item }: { item: PracticeItem }) {
