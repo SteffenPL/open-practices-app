@@ -21,9 +21,14 @@ def _is_deleted(conn: sqlite3.Connection, target_type: str, target_id: str) -> b
     return row is None or row["deleted_at"] is not None
 
 
-def decorate_practices(conn: sqlite3.Connection, items: list[dict], viewer_id: str | None = None) -> list[dict]:
-    from server.groups import member_ids, primary_id
-    viewer_members = set(member_ids(conn, viewer_id)) if viewer_id else set()
+def _viewer_members(conn: sqlite3.Connection, viewer_id: str | None, grouped: bool) -> set[str]:
+    from server.groups import member_ids
+    return set(member_ids(conn, viewer_id) if grouped else [viewer_id]) if viewer_id else set()
+
+
+def decorate_practices(conn: sqlite3.Connection, items: list[dict], viewer_id: str | None = None, *, viewer_grouped: bool = True) -> list[dict]:
+    from server.groups import primary_id
+    viewer_members = _viewer_members(conn, viewer_id, viewer_grouped)
     for item in items:
         if _is_deleted(conn, "practice", item["id"]):
             item["like_count"] = 0; item["liked_by_me"] = False
@@ -44,9 +49,9 @@ def decorate_practices(conn: sqlite3.Connection, items: list[dict], viewer_id: s
     return items
 
 
-def decorate_replies(conn: sqlite3.Connection, items: list[dict], viewer_id: str | None = None) -> list[dict]:
-    from server.groups import member_ids, primary_id
-    viewer_members = set(member_ids(conn, viewer_id)) if viewer_id else set()
+def decorate_replies(conn: sqlite3.Connection, items: list[dict], viewer_id: str | None = None, *, viewer_grouped: bool = True) -> list[dict]:
+    from server.groups import primary_id
+    viewer_members = _viewer_members(conn, viewer_id, viewer_grouped)
     for item in items:
         if _is_deleted(conn, "reply", item["id"]):
             item["like_count"] = 0; item["liked_by_me"] = False
@@ -86,7 +91,7 @@ def set_reaction(conn: sqlite3.Connection, profile_id: str, target_type: str, ta
     return {"active": row is not None, "count": count, "created_at": row["created_at"] if row else None}
 
 
-def list_used(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None = None) -> list[dict]:
+def list_used(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None = None, *, viewer_grouped: bool = True) -> list[dict]:
     from server.practices import get_practice
     from server.groups import member_ids
     members = member_ids(conn, profile_id)
@@ -104,7 +109,7 @@ def list_used(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None =
             item["used_at"] = row["created_at"]
             result.append(item)
     timestamps = {item["id"]: item["used_at"] for item in result}
-    decorate_practices(conn, result, viewer_id)
+    decorate_practices(conn, result, viewer_id, viewer_grouped=viewer_grouped)
     for item in result:
         item["used_at"] = timestamps[item["id"]]
     return result
@@ -130,12 +135,13 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         if actor is False:
             handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."}); return True
         viewer_id = actor["profile_id"] if actor else None
+        viewer_grouped = actor is None
         if actor is None:
             subject = google_login.session_owner(handler)
             if subject:
                 from server.groups import primary_id
                 viewer_id = primary_id(conn, ensure_profile(conn, subject)["id"])
-        handler.send_json(200, {"items": list_used(conn, profile_id, viewer_id)})
+        handler.send_json(200, {"items": list_used(conn, profile_id, viewer_id, viewer_grouped=viewer_grouped)})
         return True
     kind, target_id, reaction = reaction_route.groups()
     target_type = "practice" if kind == "practices" else "reply"

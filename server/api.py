@@ -78,21 +78,26 @@ def _profile_for_actor(actor, conn):
     return get_profile(conn, actor["profile_id"])
 
 
-def _viewer_profile_id(handler, conn):
-    """Resolve the stable original profile for an optional human or bot viewer."""
+def _viewer_scope(handler, conn):
+    """Resolve the viewer identity and whether linked human members count as them."""
     actor = _bearer_actor(handler, conn)
     if actor:
-        return actor["profile_id"]
+        return actor["profile_id"], False
     if actor is False:
-        return None
+        return None, False
     subject = google_login.session_owner(handler)
     if subject is None:
-        return None
+        return None, False
     from server.profiles import ensure_profile
     profile = ensure_profile(conn, subject)
     from server.groups import primary_id
     conn.commit()
-    return primary_id(conn, profile["id"])
+    return primary_id(conn, profile["id"]), True
+
+
+def _viewer_profile_id(handler, conn):
+    """Compatibility helper for callers that only need the viewer profile ID."""
+    return _viewer_scope(handler, conn)[0]
 
 
 def _profile_dto(profile):
@@ -157,7 +162,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     handler.send_json(400, {"error": "Invalid feed pagination."})
                     return True
                 from server.reactions import decorate_practices
-                decorate_practices(conn, items, _viewer_profile_id(handler, conn))
+                viewer_id, viewer_grouped = _viewer_scope(handler, conn)
+                decorate_practices(conn, items, viewer_id, viewer_grouped=viewer_grouped)
                 handler.send_json(200, {"items": items, "has_more": more})
                 return True
             if handler.command == "POST":
@@ -192,7 +198,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     handler.send_json(400, {"error": str(exc)})
                     return True
                 from server.reactions import decorate_practices
-                decorate_practices(conn, [item], profile["id"])
+                decorate_practices(conn, [item], profile["id"], viewer_grouped=actor is None)
                 conn.commit()
                 handler.send_json(201, {"item": item})
                 return True
@@ -296,7 +302,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         handler.send_json(404, {"error": "Practice not found."})
                     else:
                         from server.reactions import decorate_replies
-                        handler.send_json(200, {"items": decorate_replies(conn, list_replies(conn, practice_id), _viewer_profile_id(handler, conn))})
+                        viewer_id, viewer_grouped = _viewer_scope(handler, conn)
+                        handler.send_json(200, {"items": decorate_replies(conn, list_replies(conn, practice_id), viewer_id, viewer_grouped=viewer_grouped)})
                     return True
                 if handler.command == "POST":
                     try:
@@ -334,7 +341,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         handler.send_json(400, {"error": str(exc)})
                         return True
                     from server.reactions import decorate_replies
-                    decorate_replies(conn, [item], profile["id"])
+                    decorate_replies(conn, [item], profile["id"], viewer_grouped=actor is None)
                     conn.commit()
                     handler.send_json(201, {"item": item})
                     return True
@@ -349,9 +356,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 handler.send_json(404, {"error": "Practice not found."})
             else:
                 from server.reactions import decorate_practices, decorate_replies
-                viewer_id = _viewer_profile_id(handler, conn)
-                decorate_practices(conn, [item], viewer_id)
-                handler.send_json(200, {"item": item, "replies": decorate_replies(conn, list_replies(conn, practice_id), viewer_id), "child_practices": decorate_practices(conn, list_children(conn, practice_id), viewer_id)})
+                viewer_id, viewer_grouped = _viewer_scope(handler, conn)
+                decorate_practices(conn, [item], viewer_id, viewer_grouped=viewer_grouped)
+                handler.send_json(200, {"item": item, "replies": decorate_replies(conn, list_replies(conn, practice_id), viewer_id, viewer_grouped=viewer_grouped), "child_practices": decorate_practices(conn, list_children(conn, practice_id), viewer_id, viewer_grouped=viewer_grouped)})
             return True
 
         if path == "/api/profile":
@@ -414,10 +421,12 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             if collection == "practices":
                 items = list_profile_practices(conn, profile_id)
                 from server.reactions import decorate_practices
-                decorate_practices(conn, items, _viewer_profile_id(handler, conn))
+                viewer_id, viewer_grouped = _viewer_scope(handler, conn)
+                decorate_practices(conn, items, viewer_id, viewer_grouped=viewer_grouped)
                 handler.send_json(200, {"items": items})
             else:
-                handler.send_json(200, {"items": list_profile_activity(conn, profile_id, _viewer_profile_id(handler, conn))})
+                viewer_id, viewer_grouped = _viewer_scope(handler, conn)
+                handler.send_json(200, {"items": list_profile_activity(conn, profile_id, viewer_id, viewer_grouped=viewer_grouped)})
             return True
 
         if path.startswith("/api/profile/"):

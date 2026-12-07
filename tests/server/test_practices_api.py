@@ -179,6 +179,49 @@ class PracticesApiTests(unittest.TestCase):
         self.assertEqual(self.request("PATCH", f"/api/practices/{original['item']['id']}", {"body": changed}, bearer=readwrite["token"])[0], 200)
         self.assertEqual(self.request("DELETE", f"/api/practices/{original['item']['id']}", bearer=readwrite["token"])[0], 204)
 
+    def test_bearer_viewer_reactions_stay_on_original_profile_across_grouped_reads(self):
+        from server import google_login
+        from server.db import get_db
+        from server.groups import link_profiles
+        owner_cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "scope-owner", 3600)
+        linked_cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "scope-linked", 3600)
+        author_cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "scope-author", 3600)
+        _, token = self.request("POST", "/api/tokens", {"tier": "read-only"}, owner_cookie)
+        content = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Viewer scope."}]}]}}
+        _, created = self.request("POST", "/api/practices", {"body": content}, author_cookie)
+        practice_id = created["item"]["id"]
+        _, reply = self.request("POST", f"/api/practices/{practice_id}/replies", {"body": content}, author_cookie)
+        reply_id = reply["item"]["id"]
+        self.assertEqual(self.request("POST", f"/api/practices/{practice_id}/like", cookie=linked_cookie)[0], 200)
+        self.assertEqual(self.request("POST", f"/api/practices/{practice_id}/use", cookie=linked_cookie)[0], 200)
+        self.assertEqual(self.request("POST", f"/api/replies/{reply_id}/like", cookie=linked_cookie)[0], 200)
+
+        conn = get_db()
+        owner_id = conn.execute("SELECT id FROM profiles WHERE google_subject='scope-owner'").fetchone()[0]
+        linked_id = conn.execute("SELECT id FROM profiles WHERE google_subject='scope-linked'").fetchone()[0]
+        link_profiles(conn, owner_id, linked_id)
+        conn.commit(); conn.close()
+
+        def assert_scope(bearer, expected, cookie=None):
+            checks = []
+            checks.append(self.request("GET", "/api/practices", bearer=bearer, cookie=cookie)[1]["items"])
+            checks.append([self.request("GET", f"/api/practices/{practice_id}", bearer=bearer, cookie=cookie)[1]["item"]])
+            checks.append(self.request("GET", f"/api/practices/{practice_id}/replies", bearer=bearer, cookie=cookie)[1]["items"])
+            checks.append(self.request("GET", f"/api/profile/{owner_id}/used", bearer=bearer, cookie=cookie)[1]["items"])
+            checks.append(self.request("GET", f"/api/profile/{owner_id}/practices", bearer=bearer, cookie=cookie)[1]["items"])
+            activity = self.request("GET", f"/api/profile/{owner_id}/activity", bearer=bearer, cookie=cookie)[1]["items"]
+            checks.append([event["item"] for event in activity if event["type"] == "practice"])
+            checks.append([event["item"] for event in activity if event["type"] == "use"])
+            practice_items = [item for collection in checks for item in collection if item["id"] == practice_id]
+            self.assertTrue(practice_items)
+            self.assertTrue(all(item["liked_by_me"] is expected for item in practice_items))
+            self.assertTrue(all(item["used_by_me"] is expected for item in practice_items))
+            reply_items = checks[2]
+            self.assertEqual(reply_items[0]["liked_by_me"], expected)
+
+        assert_scope(token["token"], False)
+        assert_scope(None, True, owner_cookie)
+
     def test_bot_attribution_is_live_and_human_owner_is_credited_as_editor(self):
         from server import google_login
         from server.db import get_db

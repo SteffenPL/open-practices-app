@@ -220,7 +220,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
         from server.profiles import get_profile
         profile = get_profile(conn, actor["profile_id"])
     else:
-        profile = _profile_for(handler, conn)
+        profile = _profile_for(handler, conn, write=write_route)
     if profile is None:
         handler.send_json(401, {"error": "Sign in to manage bots and tokens."})
         return True

@@ -160,11 +160,11 @@ def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[di
     return [_practice_dto(row) for row in rows]
 
 
-def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None = None) -> list[dict]:
+def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None = None, *, viewer_grouped: bool = True) -> list[dict]:
     """Build chronological public activity from every original profile in a group."""
     from server.reactions import decorate_practices
     published = list_profile_practices(conn, profile_id)
-    decorate_practices(conn, published, viewer_id)
+    decorate_practices(conn, published, viewer_id, viewer_grouped=viewer_grouped)
     result = [{"type": "practice", "at": item["published_at"], "item": item} for item in published]
 
     from server.listings import list_profile_listings
@@ -172,7 +172,7 @@ def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: 
         result.append({"type": "listing", "at": listing["createdAt"], "item": listing})
 
     from server.reactions import list_used
-    for item in list_used(conn, profile_id, viewer_id):
+    for item in list_used(conn, profile_id, viewer_id, viewer_grouped=viewer_grouped):
         result.append({"type": "use", "at": item["used_at"], "item": item})
 
     result.sort(key=lambda activity: (activity["at"].replace(" ", "T"), activity["item"]["id"]), reverse=True)
