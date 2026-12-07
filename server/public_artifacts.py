@@ -8,7 +8,7 @@ import sqlite3
 from urllib.parse import parse_qs, quote
 
 from server.groups import member_ids
-from server.content import destination
+from server.content import destination, read_content
 from server.listings import read_public_documentation
 
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -25,6 +25,43 @@ def _source_link(row: sqlite3.Row) -> str:
         return ""
     label = "/".join(part for part in (row["github_owner"], row["github_repo"], row["github_folder"]) if part)
     return f'<p>Source: <a href="{_escape(row["source_url"])}">{_escape(label)}</a></p>'
+
+
+def _referring_practices(conn: sqlite3.Connection, artifact: sqlite3.Row | dict) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
+    rows = conn.execute(
+        """SELECT p.id, p.author_profile_id, p.published_at, p.author_actor_type, p.body,
+                  a.display_name, b.name AS bot_name
+           FROM practices p JOIN profiles a ON a.id=p.author_profile_id
+           LEFT JOIN bots b ON b.id=p.author_bot_id
+           WHERE p.subject_artifact_id=? AND p.deleted_at IS NULL
+           ORDER BY CASE WHEN p.author_profile_id=? THEN 0 ELSE 1 END, p.published_at DESC, p.id DESC""",
+        (artifact["id"], artifact["profile_id"]),
+    ).fetchall()
+    return ([row for row in rows if row["author_profile_id"] == artifact["profile_id"]],
+            [row for row in rows if row["author_profile_id"] != artifact["profile_id"]])
+
+
+def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | dict) -> str:
+    owner_rows, other_rows = _referring_practices(conn, artifact)
+    if not owner_rows and not other_rows:
+        return ""
+    groups = []
+    for heading, rows in (("Original owner's Practices", owner_rows), ("Other authors", other_rows)):
+        if rows:
+            entries = ""
+            for row in rows:
+                author = row["bot_name"] if row["author_actor_type"] == "bot" and row["bot_name"] else row["display_name"] or "Open Practices contributor"
+                try:
+                    text = read_content(json.loads(row["body"]))["text"]
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    text = ""
+                excerpt = " ".join(text.split())
+                if len(excerpt) > 180:
+                    excerpt = excerpt[:177].rstrip() + "…"
+                summary = f"<p>{_escape(excerpt)}</p>" if excerpt else ""
+                entries += f'<li><a href="/#/practices/{_escape(row["id"])}">{_escape(author)}</a> · <time>{_escape(row["published_at"])}</time>{summary}</li>'
+            groups.append(f"<h3>{heading}</h3><ul>{entries}</ul>")
+    return "<section><h2>Practices about this</h2>" + "".join(groups) + "</section>"
 
 
 def _page(title: str, body: str) -> str:
@@ -107,7 +144,7 @@ def _markdown_html(markdown: str) -> str:
     return "".join(blocks)
 
 
-def _detail(handler, row: sqlite3.Row) -> None:
+def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
     link = f"/artifacts/{quote(row['id'], safe='')}"
     short = row.get("share_path") if isinstance(row, dict) else None
     address = f'<p>Current address: <a href="{_escape(short)}">{_escape(short)}</a></p>' if short else ""
@@ -132,6 +169,8 @@ def _detail(handler, row: sqlite3.Row) -> None:
     edited = f'<p>Edited by {_escape(editor)}</p>' if editor else ""
     body = (f'<p>By {_escape(author)}</p>{edited}'
             f'{description}{source}{fallback}{human_docs}{address}'
+            f'<p><a href="/#/?about={quote(row["id"], safe="")}">Write a Practice about this</a></p>'
+            f'{_referring_practices_html(conn, row)}'
             f'<p><a href="{link}">{link}</a> <button type="button" data-copy-link="{link}">Copy link</button></p>')
     _send_html(handler, 200, _page(title, body))
 
@@ -265,7 +304,7 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
     if resolved["type"] == "missing":
         _send_html(handler, 404, _page(resolved["title"], "<p>This artifact or collection is unavailable.</p>"))
     elif resolved["type"] == "detail":
-        _detail(handler, resolved["artifact"])
+        _detail(handler, conn, resolved["artifact"])
     elif resolved["type"] == "removed":
         row = resolved["artifact"]
         _send_html(handler, 200, _page(row["title"], "<p>This artifact has been removed by its owner.</p>"))
