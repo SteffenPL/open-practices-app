@@ -1,0 +1,66 @@
+import { expect, test } from '@playwright/test'
+
+const artifact = {
+  id: '33333333-3333-4333-8333-333333333333',
+  title: 'Review a patch',
+  category: 'skill',
+  label: '@steffen/skills/review-a-patch',
+  permalink: '/artifacts/33333333-3333-4333-8333-333333333333',
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: '01892bdd-e208-4621-95ed-455459573954', displayName: 'Test writer' } }))
+  await page.route('**/api/practices', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/artifact-citations/search?*', route => route.fulfill({ json: { items: [artifact] } }))
+  await page.route('**/api/artifact-citations?*', route => {
+    const url = new URL(route.request().url())
+    return route.fulfill({ json: url.searchParams.has('url') ? { item: artifact } : { items: [artifact] } })
+  })
+  await page.goto('/')
+})
+
+test('suggests a Skill path and inserts its immutable citation with the current label', async ({ page }) => {
+  const editor = page.getByRole('textbox', { name: 'Practice text' })
+  await editor.fill('@steffen/skills/rev')
+  await expect(page.getByRole('option', { name: /Review a patch/ })).toBeVisible()
+  await editor.press('ArrowDown')
+  await editor.press('Enter')
+  await expect(editor.locator('a')).toHaveAttribute('href', artifact.permalink)
+  await expect(editor.locator('a')).toHaveText(artifact.label)
+})
+
+test('pasting a recognized short address inserts its permalink destination', async ({ page }) => {
+  const editor = page.getByRole('textbox', { name: 'Practice text' })
+  await editor.fill('Read ')
+  await editor.press('End')
+  await editor.evaluate((field, url) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', url)
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, 'https://open-practices.example/u/steffen/skills/review-a-patch')
+  await expect(editor.locator('a')).toHaveAttribute('href', artifact.permalink)
+  await expect(editor.locator('a')).toHaveText(artifact.label)
+})
+
+test('published and reopened Practices refresh generated labels while preserving custom labels', async ({ page }) => {
+  const practiceId = '44444444-4444-4444-8444-444444444444'
+  const body = { root: { type: 'root', children: [{ type: 'paragraph', children: [
+    { type: 'link', url: artifact.permalink, title: 'open-practices:artifact-citation', children: [{ type: 'text', text: '@steffen/skills/old-title' }] },
+    { type: 'text', text: ' and ' },
+    { type: 'link', url: artifact.permalink, children: [{ type: 'text', text: 'my own label' }] },
+  ] }] } }
+  await page.route(`**/api/practices/${practiceId}`, route => route.fulfill({ json: {
+    item: { id: practiceId, body, published_at: '2026-12-01T00:00:00Z', permalink: `/#/practices/${practiceId}`, author: { id: '01892bdd-e208-4621-95ed-455459573954', display_name: 'Test writer' } },
+    replies: [], child_practices: [],
+  } }))
+  await page.goto(`/#/practices/${practiceId}`)
+  const publishedLinks = page.locator('.practice-card .practice-body a')
+  await expect(publishedLinks.nth(0)).toHaveAttribute('href', artifact.permalink)
+  await expect(publishedLinks.nth(0)).toHaveText(artifact.label)
+  await expect(publishedLinks.nth(1)).toHaveText('my own label')
+  await page.getByRole('button', { name: 'Edit' }).click()
+  const editorLinks = page.getByRole('textbox', { name: 'Practice text' }).locator('a')
+  await expect(editorLinks).toHaveCount(2)
+  await expect(editorLinks.filter({ hasText: artifact.label })).toHaveCount(1)
+  await expect(editorLinks.filter({ hasText: 'my own label' })).toHaveCount(1)
+})

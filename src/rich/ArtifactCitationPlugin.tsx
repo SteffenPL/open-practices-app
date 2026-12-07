@@ -1,0 +1,45 @@
+import { useEffect } from 'react'
+import { $isLinkNode } from '@lexical/link'
+import { $getRoot } from 'lexical'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { ARTIFACT_CITATION_TITLE, artifactCitationId, fetchArtifactCitationLabels, isGeneratedArtifactLabel } from './artifactCitationLabels'
+
+/** Refresh only generated short-address labels while leaving authored link text intact. */
+export function ArtifactCitationPlugin() {
+  const [editor] = useLexicalComposerContext()
+  useEffect(() => {
+    let active = true
+    let lastSignature = ''
+    return editor.registerUpdateListener(({ editorState }) => {
+      const citations = editorState.read(() => {
+        const found = new Map<string, string>()
+        for (const text of $getRoot().getAllTextNodes()) {
+          const parent = text.getParent()
+          if (!$isLinkNode(parent)) continue
+          const id = artifactCitationId(parent.getURL())
+          const label = parent.getTextContent()
+          if (id && parent.getTitle() === ARTIFACT_CITATION_TITLE && isGeneratedArtifactLabel(label)) found.set(id, label)
+        }
+        return found
+      })
+      const signature = [...citations].sort(([a], [b]) => a.localeCompare(b)).map(([id, label]) => `${id}:${label}`).join('|')
+      if (!signature || signature === lastSignature) return
+      lastSignature = signature
+      void fetchArtifactCitationLabels([...citations.keys()]).then(labels => {
+        if (!active) return
+        editor.update(() => {
+          for (const text of $getRoot().getAllTextNodes()) {
+            const parent = text.getParent()
+            if (!$isLinkNode(parent) || parent.getTitle() !== ARTIFACT_CITATION_TITLE) continue
+            const id = artifactCitationId(parent.getURL())
+            const current = id ? labels.get(id) : undefined
+            const original = id ? citations.get(id) : undefined
+            if (!current || !original || parent.getTextContent() !== original || current === original) continue
+            text.setTextContent(current)
+          }
+        })
+      }).catch(() => {})
+    })
+  }, [editor])
+  return null
+}

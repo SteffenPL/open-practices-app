@@ -113,6 +113,35 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in exported["skills"]],[artifact_id])
         self.assertEqual(exported["artifacts"][0]["title"],"Review")
 
+    def test_citation_search_and_short_url_resolution_use_current_addresses(self):
+        from server.artifact_citations import handle_route
+        artifact_id = "33333333-3333-4333-8333-333333333333"
+        profile_id = "11111111-1111-4111-8111-111111111111"
+        self.conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES(?,?,?)", (profile_id, "citation-owner", "Citation owner"))
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,created_at) VALUES(?,?,?,?,?,?)", (artifact_id, profile_id, "skill", "Review a patch", "review-a-patch", "2026-01-01"))
+        self.conn.commit()
+        class CitationHandler:
+            command = "GET"
+            headers = {"Host": "example.test", "X-Forwarded-Proto": "https"}
+            def __init__(self): self.response = None
+            def send_json(self, status, body): self.response = (status, body)
+        search = CitationHandler()
+        self.assertTrue(handle_route(search, self.conn, "/api/artifact-citations", {"search": [profile_id + "/skills/rev"]}))
+        self.assertEqual(search.response[0], 200)
+        item = search.response[1]["items"][0]
+        self.assertEqual(item["id"], artifact_id)
+        self.assertEqual(item["permalink"], "/artifacts/" + artifact_id)
+        self.assertEqual(item["label"], "@" + profile_id + "/skills/review-a-patch")
+        pasted = CitationHandler()
+        self.assertTrue(handle_route(pasted, self.conn, "/api/artifact-citations", {"url": ["https://example.test/u/" + profile_id + "/skills/review-a-patch"]}))
+        self.assertEqual(pasted.response[1]["item"]["id"], artifact_id)
+        external = CitationHandler()
+        self.assertTrue(handle_route(external, self.conn, "/api/artifact-citations", {"url": ["https://elsewhere.test/artifacts/" + artifact_id]}))
+        self.assertIsNone(external.response[1]["item"])
+        wrong_port = CitationHandler()
+        self.assertTrue(handle_route(wrong_port, self.conn, "/api/artifact-citations", {"url": ["https://example.test:444/artifacts/" + artifact_id]}))
+        self.assertIsNone(wrong_port.response[1]["item"])
+
     @patch("server.google_login.session_owner", return_value="subject-2")
     def test_unrelated_profile_cannot_edit_or_delete(self, _session):
         self.conn.execute("INSERT INTO profiles(id,google_subject) VALUES ('profile-2','subject-2')")

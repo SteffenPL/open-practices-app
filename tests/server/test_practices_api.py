@@ -64,6 +64,31 @@ class PracticesApiTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/practices")[1]["items"][0]["id"], item["id"])
         self.assertEqual(self.request("GET", "/api/practices/" + item["id"])[1]["item"]["id"], item["id"])
 
+    def test_artifact_permalink_publishes_and_agent_context_returns_its_current_label(self):
+        from server import google_login
+        from server.db import get_db
+        profile = "11111111-1111-4111-8111-111111111111"
+        artifact = "22222222-2222-4222-8222-222222222222"
+        conn = get_db()
+        conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES(?,?,?)", (profile, "citation-author", "Ada"))
+        conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug) VALUES(?,?,?,?,?)", (artifact, profile, "skill", "Review a patch", "review-a-patch"))
+        conn.commit()
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "citation-author", 3600)
+        body = {"root": {"type": "root", "children": [{"type": "paragraph", "children": [{"type": "link", "title": "open-practices:artifact-citation", "url": "/artifacts/" + artifact, "children": [{"type": "text", "text": "@" + profile + "/skills/old-title"}]}]}]}}
+        status, result = self.request("POST", "/api/practices", {"body": body}, cookie)
+        self.assertEqual(status, 201, result)
+        practice_id = result["item"]["id"]
+        status, context = self.request("GET", "/api/practices/" + practice_id + "/context")
+        self.assertEqual(status, 200)
+        self.assertIn("@" + profile + "/skills/review-a-patch", context["text"])
+        self.assertEqual(context["artifact_citations"], [{
+            "id": artifact,
+            "title": "Review a patch",
+            "category": "skill",
+            "label": "@" + profile + "/skills/review-a-patch",
+            "permalink": "/artifacts/" + artifact,
+        }])
+
     def test_write_requires_session_same_origin_and_nonempty_body(self):
         self.assertEqual(self.request("POST", "/api/practices", {"body": {} })[0], 401)
         from server import google_login
