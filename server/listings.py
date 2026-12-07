@@ -262,6 +262,7 @@ def delete_listing(conn: sqlite3.Connection, profile_id: str, listing_id: str, *
 
 def get_listing_readme(conn: sqlite3.Connection, listing_id: str) -> str | None:
     row = conn.execute("""SELECT l.id, a.id AS artifact_id, a.deleted_at AS artifact_deleted_at,
+                          a.source_url AS artifact_source_url,
                           COALESCE(a.github_owner,l.github_owner) AS github_owner,
                           COALESCE(a.github_repo,l.github_repo) AS github_repo,
                           COALESCE(a.github_folder,l.github_folder) AS github_folder,
@@ -270,6 +271,8 @@ def get_listing_readme(conn: sqlite3.Connection, listing_id: str) -> str | None:
     if row is None:
         return None
     if row["artifact_id"] and row["artifact_deleted_at"]:
+        return None
+    if row["artifact_id"] and not row["artifact_source_url"]:
         return None
     return _readme(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
 

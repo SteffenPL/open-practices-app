@@ -130,6 +130,11 @@ class ListingsTests(unittest.TestCase):
         with patch("server.listings._readme",return_value="current docs") as readme:
             self.assertEqual(get_listing_readme(self.conn,legacy["id"]),"current docs")
         readme.assert_called_once_with("owner","new","docs","feature/review")
+        self.conn.execute("UPDATE artifacts SET source_url=NULL,github_owner=NULL,github_repo=NULL,github_folder='',github_ref='' WHERE id=?",(legacy["id"],)); self.conn.commit()
+        with patch("server.listings._readme") as readme:
+            self.assertIsNone(get_listing_readme(self.conn,legacy["id"]))
+        readme.assert_not_called()
+        self.conn.execute("UPDATE artifacts SET source_url='https://github.com/owner/new/tree/feature/review/docs',github_owner='owner',github_repo='new',github_folder='docs',github_ref='feature/review' WHERE id=?",(legacy["id"],)); self.conn.commit()
         self.conn.execute("UPDATE artifacts SET deleted_at='now' WHERE id=?",(legacy["id"],)); self.conn.commit()
         with patch("server.listings._readme") as readme:
             self.assertIsNone(get_listing_readme(self.conn,legacy["id"]))
