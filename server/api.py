@@ -1,0 +1,162 @@
+"""Small extensible dispatcher for public and authenticated JSON APIs."""
+from __future__ import annotations
+
+import json
+import re
+from urllib.parse import parse_qs
+
+from server import google_login
+from server.db import get_db
+from server.practices import create_practice, get_practice, list_practices
+
+MAX_REQUEST_BYTES = 1_050_000
+PRACTICE_ID = re.compile(r"^[0-9a-fA-F-]{36}$")
+
+
+def _same_origin(handler) -> bool:
+    origin = handler.headers.get("Origin")
+    host = handler.headers.get("Host", "")
+    proto = handler.headers.get("X-Forwarded-Proto", "http").split(",", 1)[0].strip()
+    if origin:
+        return origin == f"{proto}://{host}" or (
+            origin == "null" and handler.headers.get("Sec-Fetch-Site") == "same-origin"
+        )
+    return handler.headers.get("Sec-Fetch-Site") in ("same-origin", "none")
+
+
+def _body(handler):
+    raw_length = handler.headers.get("Content-Length", "0")
+    try:
+        length = int(raw_length)
+    except ValueError:
+        raise ValueError("Invalid Content-Length.")
+    if length < 0 or length > MAX_REQUEST_BYTES:
+        raise ValueError("Request body is too large.")
+    raw = handler.rfile.read(length)
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Expected a JSON object.")
+    return data
+
+
+def _profile_for(handler, conn):
+    subject = google_login.session_owner(handler)
+    if subject is None:
+        return None
+    from server.profiles import ensure_profile
+    profile = ensure_profile(conn, subject)
+    conn.commit()
+    return profile
+
+
+def _profile_dto(profile):
+    return {
+        "id": profile["id"],
+        "displayName": profile["display_name"],
+        "pictureUrl": profile["picture_url"],
+        "githubHandle": profile["github_handle"],
+    }
+
+
+def handle_api(handler, path: str, query_string: str = "") -> bool:
+    """Handle /api paths. Returns false only for paths outside this API."""
+    if path != "/api" and not path.startswith("/api/"):
+        return False
+    query = parse_qs(query_string)
+    conn = get_db()
+    try:
+        if path == "/api/practices":
+            if handler.command in ("GET", "HEAD"):
+                try:
+                    items, more = list_practices(conn, int(query.get("limit", [20])[0]), query.get("before", [None])[0])
+                except (ValueError, TypeError):
+                    handler.send_json(400, {"error": "Invalid feed pagination."})
+                    return True
+                handler.send_json(200, {"items": items, "has_more": more})
+                return True
+            if handler.command == "POST":
+                if not _same_origin(handler):
+                    handler.send_json(403, {"error": "Requests must come from this site."})
+                    return True
+                profile = _profile_for(handler, conn)
+                if profile is None:
+                    handler.send_json(401, {"error": "Sign in to publish a Practice."})
+                    return True
+                try:
+                    item = create_practice(conn, profile, _body(handler).get("body"))
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                    conn.rollback()
+                    handler.send_json(400, {"error": str(exc)})
+                    return True
+                handler.send_json(201, {"item": item})
+                return True
+            _method_not_allowed(handler, "GET, HEAD, POST")
+            return True
+
+        if path.startswith("/api/practices/"):
+            if handler.command not in ("GET", "HEAD"):
+                _method_not_allowed(handler, "GET, HEAD")
+                return True
+            practice_id = path[len("/api/practices/"):]
+            item = get_practice(conn, practice_id) if PRACTICE_ID.fullmatch(practice_id) else None
+            if item is None:
+                handler.send_json(404, {"error": "Practice not found."})
+            else:
+                handler.send_json(200, {"item": item})
+            return True
+
+        if path == "/api/profile":
+            if handler.command in ("GET", "HEAD"):
+                profile = _profile_for(handler, conn)
+                if profile is None:
+                    handler.send_json(401, {"error": "Sign in to view your profile."})
+                else:
+                    handler.send_json(200, _profile_dto(profile))
+                return True
+            if handler.command == "PATCH":
+                if not _same_origin(handler):
+                    handler.send_json(403, {"error": "Requests must come from this site."})
+                    return True
+                profile = _profile_for(handler, conn)
+                if profile is None:
+                    handler.send_json(401, {"error": "Sign in to update your profile."})
+                    return True
+                try:
+                    from server.profiles import update_profile
+                    updated = update_profile(conn, profile["id"], _body(handler))
+                    if updated is None:
+                        handler.send_json(404, {"error": "Profile not found."})
+                    else:
+                        conn.commit()
+                        handler.send_json(200, _profile_dto(updated))
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                    conn.rollback()
+                    handler.send_json(400, {"error": str(exc)})
+                return True
+            _method_not_allowed(handler, "GET, HEAD, PATCH")
+            return True
+
+        if path.startswith("/api/profile/"):
+            if handler.command not in ("GET", "HEAD"):
+                _method_not_allowed(handler, "GET, HEAD")
+                return True
+            from server.profiles import get_profile
+            profile = get_profile(conn, path[len("/api/profile/"):])
+            if profile:
+                handler.send_json(200, _profile_dto(profile))
+            else:
+                handler.send_json(404, {"error": "Profile not found."})
+            return True
+
+        handler.send_json(404, {"error": "Not found."})
+        return True
+    finally:
+        conn.close()
+
+
+def _method_not_allowed(handler, allowed):
+    handler.send_response(405)
+    handler.send_header("Allow", allowed)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.end_headers()
+    handler.wfile.write(b'{"error":"Method not allowed."}')

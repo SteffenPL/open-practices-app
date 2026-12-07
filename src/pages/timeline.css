@@ -14,6 +14,25 @@
 .feed-heading h1 { margin: 0; font-size: 1.5rem; }
 .timeline-feed { min-width: 0; }
 .timeline-empty { padding: 2rem 0; color: var(--app-muted); }
+.timeline-error, .composer-error { color: #9c3027; padding: .8rem 0; }
+.practice-composer { padding: 1.1rem 0 1.4rem; border-bottom: 1px solid var(--app-rule); }
+.practice-composer h2 { margin: 0 0 .75rem; font-size: 1.05rem; }
+.practice-editor-wrap { position: relative; min-height: 6.2rem; border: 1px solid var(--app-rule); border-radius: .5rem; background: #fff; }
+.practice-editor, .practice-body { outline: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.practice-editor { min-height: 6.2rem; padding: .8rem .9rem; }
+.practice-editor-placeholder { position: absolute; top: .8rem; left: .9rem; color: var(--app-muted); pointer-events: none; }
+.practice-editor-paragraph, .practice-body p { margin: 0 0 .7rem; }
+.composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: .7rem; color: var(--app-muted); font-size: .85rem; }
+.composer-actions button { border: 0; border-radius: 2rem; padding: .65rem 1rem; color: white; background: var(--app-ink); font: inherit; cursor: pointer; }
+.composer-actions button:disabled { opacity: .55; cursor: wait; }
+.composer-signin { margin: .5rem 0 0; color: var(--app-muted); }
+.practice-card { padding: 1.3rem 0 1rem; border-bottom: 1px solid var(--app-rule); }
+.practice-byline { display: flex; align-items: center; gap: .55rem; margin-bottom: .9rem; }
+.practice-byline time { margin-left: auto; color: var(--app-muted); font-size: .8rem; }
+.practice-avatar { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: #e7e9e5; color: #373d38; font-size: .85rem; }
+.practice-body { line-height: 1.55; }
+.practice-card footer { padding-top: .35rem; font-size: .85rem; }
+.practice-card footer a { color: var(--app-muted); text-decoration: none; }
 @media (max-width: 760px) {
   .timeline-page { padding: 0 .85rem 2rem; }
   .timeline-shell { max-width: none; }

@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from server.google_login import handle_google, sign_out
+from server.api import handle_api
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST_DIR = Path(os.environ.get("APP_DIST_DIR", ROOT / "dist")).resolve()
@@ -34,14 +35,23 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def do_POST(self):
-        if urlsplit(self.path).path == "/auth/logout":
+        parsed = urlsplit(self.path)
+        if parsed.path == "/auth/logout":
             sign_out(self)
+        elif handle_api(self, unquote(parsed.path), parsed.query):
+            return
         else:
             self.send_json(404, {"error": "Not found."})
 
-    def do_PUT(self): self.reject_write()
-    def do_PATCH(self): self.reject_write()
-    def do_DELETE(self): self.reject_write()
+    def do_PUT(self): self._route_api_write()
+    def do_PATCH(self): self._route_api_write()
+    def do_DELETE(self): self._route_api_write()
+
+    def _route_api_write(self):
+        parsed = urlsplit(self.path)
+        if handle_api(self, unquote(parsed.path), parsed.query):
+            return
+        self.reject_write()
     def do_OPTIONS(self):
         self.send_response(405)
         self.send_header("Allow", "GET, HEAD")
@@ -57,11 +67,11 @@ class Handler(BaseHTTPRequestHandler):
         self._route()
 
     def _route(self, head=False):
-        path = unquote(urlsplit(self.path).path)
+        parsed = urlsplit(self.path)
+        path = unquote(parsed.path)
         if not head and handle_google(self, path):
             return
-        if path == "/api/practices":
-            self.send_json(200, {"items": [], "has_more": False})
+        if handle_api(self, path, parsed.query):
             return
         if path.startswith(("/api/", "/auth/", "/rest/", "/storage/", "/functions/", "/rpc/")):
             self.send_json(404, {"error": "Not found."})

@@ -1,0 +1,85 @@
+import { useRef, useState } from 'react'
+import { LexicalComposer } from '@lexical/react/LexicalComposer'
+import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
+import { ContentEditable } from '@lexical/react/LexicalContentEditable'
+import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
+import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { $getRoot, type EditorState, type LexicalEditor } from 'lexical'
+import { Link } from 'react-router-dom'
+import { usePublicSession } from '../auth/usePublicSession'
+
+const theme = { paragraph: 'practice-editor-paragraph' }
+const config = { namespace: 'OpenPractices', theme, onError(error: Error) { throw error } }
+
+function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState) => void; onEditor: (editor: LexicalEditor) => void }) {
+  const [editor] = useLexicalComposerContext()
+  onEditor(editor)
+  return <OnChangePlugin onChange={(state) => onChange(state)} />
+}
+
+export function PracticeEditor({ onPublished }: { onPublished: (item: PracticeItem) => void }) {
+  const { session } = usePublicSession()
+  const [state, setState] = useState<EditorState | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const editorRef = useRef<LexicalEditor | null>(null)
+  async function publish() {
+    if (!session?.signedIn || !state) return
+    const body = state.toJSON()
+    const text = state.read(() => $getRoot().getTextContent())
+    if (!text.trim()) { setError('Write a sentence before publishing.'); return }
+    setBusy(true); setError('')
+    try {
+      const response = await fetch('/api/practices', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ body }),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error || 'Could not publish this Practice.')
+      onPublished(payload.item as PracticeItem)
+      setState(null)
+      editorRef.current?.update(() => $getRoot().clear())
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not publish this Practice.')
+    } finally { setBusy(false) }
+  }
+  return <section className="practice-composer" aria-label="Write a Practice">
+    <h2>Share a practice</h2>
+    {!session?.signedIn && <p className="composer-signin">Sign in to share what works for you. <a href="/auth/google/start">Sign in</a></p>}
+    {session?.signedIn && <>
+      <LexicalComposer initialConfig={config}>
+        <div className="practice-editor-wrap">
+          <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label="Practice text" />} placeholder={<div className="practice-editor-placeholder">A sentence is enough to get started…</div>} ErrorBoundary={({ children }) => <>{children}</>} />
+          <HistoryPlugin />
+          <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} />
+        </div>
+      </LexicalComposer>
+      <div className="composer-actions"><span>Keep it simple. Tools and links are optional.</span><button type="button" onClick={publish} disabled={busy}>{busy ? 'Publishing…' : 'Publish practice'}</button></div>
+      {error && <p className="composer-error" role="alert">{error}</p>}
+    </>}
+  </section>
+}
+
+export interface PracticeItem {
+  id: string
+  body: Record<string, unknown>
+  published_at: string
+  permalink: string
+  author: { id: string; display_name: string; picture_url?: string | null }
+}
+
+export function PracticeBody({ body }: { body: Record<string, unknown> }) {
+  const initialConfig = { ...config, editorState: JSON.stringify(body), editable: false }
+  return <LexicalComposer initialConfig={initialConfig}>
+    <RichTextPlugin contentEditable={<ContentEditable className="practice-body" />} placeholder={null} ErrorBoundary={({ children }) => <>{children}</>} />
+  </LexicalComposer>
+}
+
+export function PracticeCard({ item }: { item: PracticeItem }) {
+  return <article className="practice-card">
+    <header className="practice-byline"><span className="practice-avatar" aria-hidden="true">{item.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{item.author.display_name}</strong><time dateTime={item.published_at}>{new Date(item.published_at).toLocaleString()}</time></header>
+    <PracticeBody body={item.body} />
+    <footer><Link to={`/practices/${item.id}`} aria-label="Open Practice">Open discussion</Link></footer>
+  </article>
+}
