@@ -158,7 +158,7 @@ class PublicArtifactRouteTests(unittest.TestCase):
         conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo) VALUES(?,?,?,?,?,?,?,?)",(artifact,profile,"skill","Remote","remote","https://github.com/owner/repo","owner","repo")); conn.commit()
         class Response:
             command="GET"
-            def __init__(self): self.wfile=io.BytesIO()
+            def __init__(self): self.wfile=io.BytesIO(); self.headers={}
             def send_response(self,status): self.status=status
             def send_header(self,*args): pass
             def end_headers(self): pass
