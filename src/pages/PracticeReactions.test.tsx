@@ -10,7 +10,7 @@ const item: PracticeItem = {
   id: '12345678-1234-1234-1234-123456789abc',
   body: { root: { type: 'root', version: 1, children: [{ type: 'paragraph', children: [{ type: 'text', text: 'A useful practice.' }] }] } },
   published_at: '2026-12-07T10:00:00Z', permalink: '/#/practices/12345678-1234-1234-1234-123456789abc',
-  author: { id: 'profile-1', display_name: 'Ada' }, like_count: 2, liked_by_me: false, use_count: 3, used_by_me: true,
+  author: { id: 'profile-1', display_name: 'Ada' }, like_count: 2, liked_by_me: false, use_count: 3, used_by_me: true, reply_count: 2,
 }
 
 describe('Practice reactions', () => {
@@ -18,6 +18,9 @@ describe('Practice reactions', () => {
     render(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter><PracticeCard item={item} /></MemoryRouter></PublicSessionContext.Provider>)
     expect(screen.getByRole('button', { name: 'Like · 2' }).getAttribute('aria-pressed')).toBe('false')
     expect(screen.getByRole('button', { name: 'I use it · 3' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Like · 2' }).querySelector('[aria-hidden="true"]')?.textContent).toBe('♥')
+    expect(screen.getByRole('button', { name: 'I use it · 3' }).querySelector('[aria-hidden="true"]')?.textContent).toBe('＋')
+    expect(screen.getByRole('link', { name: '2 replies' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Sign in to react' })).toBeTruthy()
   })
 

@@ -234,6 +234,7 @@ def _practice_dto(row) -> dict:
         "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
         "published_at": row["published_at"],
         "updated_at": row["updated_at"],
+        "reply_count": row["reply_count"] if "reply_count" in row.keys() else 0,
         "permalink": "/#/practices/" + row["id"],
         "parent_practice_id": row["parent_practice_id"],
         "parent_permalink": "/#/practices/" + row["parent_practice_id"] if row["parent_practice_id"] else None,
@@ -246,7 +247,8 @@ def _practice_dto(row) -> dict:
 
 def get_practice(conn: sqlite3.Connection, practice_id: str) -> dict | None:
     row = conn.execute(
-        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, {_attribution_select('p', 'a')}
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at,
+                  (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count, {_attribution_select('p', 'a')}
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} WHERE p.id=?""",
         (practice_id,),
     ).fetchone()
@@ -291,7 +293,8 @@ def list_replies(conn: sqlite3.Connection, practice_id: str) -> list[dict]:
 
 
 def list_children(conn: sqlite3.Connection, practice_id: str) -> list[dict]:
-    rows = conn.execute(f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, {_attribution_select('p', 'a')}
+    rows = conn.execute(f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at,
+                         (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count, {_attribution_select('p', 'a')}
                          FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} WHERE p.parent_practice_id=? AND p.deleted_at IS NULL
                          ORDER BY p.published_at DESC, p.id DESC""", (practice_id,)).fetchall()
     return [_practice_dto(row) for row in rows]
@@ -303,7 +306,8 @@ def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None
     if before and before_id:
         where, params = "WHERE p.deleted_at IS NULL AND (p.published_at, p.id) < (?, ?)", [before, before_id]
     rows = conn.execute(
-        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, {_attribution_select('p', 'a')}
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at,
+            (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count, {_attribution_select('p', 'a')}
             FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} {where}
             ORDER BY p.published_at DESC, p.id DESC LIMIT ?""",
         (*params, limit + 1),

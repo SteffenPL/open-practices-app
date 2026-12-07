@@ -64,6 +64,10 @@ class PracticesApiTests(unittest.TestCase):
         self.assertIn("/", item["permalink"])
         self.assertEqual(self.request("GET", "/api/practices")[1]["items"][0]["id"], item["id"])
         self.assertEqual(self.request("GET", "/api/practices/" + item["id"])[1]["item"]["id"], item["id"])
+        reply = self.request("POST", f"/api/practices/{item['id']}/replies", {"body": body}, cookie)
+        self.assertEqual(reply[0], 201, reply[1])
+        feed_item = self.request("GET", "/api/practices")[1]["items"][0]
+        self.assertEqual(feed_item["reply_count"], 1)
 
     def test_artifact_permalink_publishes_and_agent_context_returns_its_current_label(self):
         from server import google_login

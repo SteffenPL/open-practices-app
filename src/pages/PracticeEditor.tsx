@@ -151,6 +151,7 @@ export interface PracticeItem {
   use_count?: number
   used_by_me?: boolean
   used_at?: string | null
+  reply_count?: number
 }
 
 export interface ArtifactSubject {
@@ -203,11 +204,12 @@ export function PracticeBody({ body }: { body: Record<string, unknown> | null })
   return <RichDocument body={body} />
 }
 
-export function PracticeCard({ item: original, onDeleted }: { item: PracticeItem; onDeleted?: (id: string) => void }) {
+export function PracticeCard({ item: original, onDeleted, showReplies = true, onOpenReplies, repliesOpen = false }: { item: PracticeItem; onDeleted?: (id: string) => void; showReplies?: boolean; onOpenReplies?: (id: string) => void; repliesOpen?: boolean }) {
   const { session } = usePublicSession()
   const [item, setItem] = useState(original)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
+  useEffect(() => setItem(original), [original])
   const owner = session?.signedIn && (session.profileId === item.author.id || session.ownedProfileIds?.includes(item.author.id))
   async function remove() {
     if (!window.confirm('Delete this Practice? Its public text and images will be removed.')) return
@@ -221,7 +223,15 @@ export function PracticeCard({ item: original, onDeleted }: { item: PracticeItem
     <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} />
     {item.subject && <p className="practice-subject">About: <a href={item.subject.permalink}>{item.subject.title}{item.subject.removed ? ' (removed)' : ''}</a></p>}
     {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && item.body ? <PracticeEditor initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false) }} /> : <PracticeBody body={item.body} />}
-    <footer><Link to={`/practices/${item.id}`} aria-label="Open Practice">Open discussion</Link>{owner && !item.deleted && <><button type="button" onClick={() => setEditing(value => !value)}>{editing ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={() => void remove()}>Delete</button></>}{!item.deleted && <ReactionActions target="practices" id={item.id} likeCount={item.like_count ?? 0} liked={item.liked_by_me ?? false} useCount={item.use_count} used={item.used_by_me} />}</footer>
+    <footer className="practice-actions">
+      <div className="practice-actions-primary">
+        {!item.deleted && <ReactionActions target="practices" id={item.id} likeCount={item.like_count ?? 0} liked={item.liked_by_me ?? false} useCount={item.use_count} used={item.used_by_me} />}
+        {owner && !item.deleted && <><button type="button" onClick={() => setEditing(value => !value)}>{editing ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={() => void remove()}>Delete</button></>}
+      </div>
+      {showReplies && (onOpenReplies
+        ? <button type="button" className="practice-replies-link" aria-label={`${item.reply_count ?? 0} ${item.reply_count === 1 ? 'reply' : 'replies'}`} aria-expanded={repliesOpen} onClick={() => onOpenReplies(item.id)}>{item.reply_count ?? 0} {item.reply_count === 1 ? 'reply' : 'replies'}</button>
+        : <Link className="practice-replies-link" to={`/practices/${item.id}`} aria-label={`${item.reply_count ?? 0} ${item.reply_count === 1 ? 'reply' : 'replies'}`}>{item.reply_count ?? 0} {item.reply_count === 1 ? 'reply' : 'replies'}</Link>)}
+    </footer>
     {error && <p role="alert" className="composer-error">{error}</p>}
   </article>
 }
@@ -253,8 +263,8 @@ export function ReactionActions({ target, id, likeCount, liked, useCount, used }
     } finally { setBusy(false) }
   }
   return <span className="reaction-actions">
-    <button type="button" aria-pressed={likeState.active} disabled={!session?.signedIn || busy} onClick={() => void toggle('like')}>Like · {likeState.count}</button>
-    {target === 'practices' && <button type="button" aria-pressed={useReactionState.active} disabled={!session?.signedIn || busy} onClick={() => void toggle('use')}>I use it · {useReactionState.count}</button>}
+    <button type="button" className="heart-action" aria-label={`Like · ${likeState.count}`} title="Like" aria-pressed={likeState.active} disabled={!session?.signedIn || busy} onClick={() => void toggle('like')}><span aria-hidden="true">♥</span><span aria-hidden="true">{likeState.count}</span></button>
+    {target === 'practices' && <button type="button" className="use-action" aria-label={`I use it · ${useReactionState.count}`} title="I use it" aria-pressed={useReactionState.active} disabled={!session?.signedIn || busy} onClick={() => void toggle('use')}><span aria-hidden="true">＋</span><span aria-hidden="true">{useReactionState.count}</span></button>}
     {!session?.signedIn && <a href="/auth/google/start">Sign in to react</a>}
     {error && <span role="alert" className="reaction-error">{error}</span>}
   </span>
