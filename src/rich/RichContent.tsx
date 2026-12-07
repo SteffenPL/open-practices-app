@@ -88,7 +88,10 @@ export function ReadMore({ children }: { children: ReactNode }) {
     const check = () => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const rects: DOMRect[] = []
+        const rects: Array<{ top: number; bottom: number }> = []
+        const addRect = (rect: DOMRect) => {
+          if (rect.height > 0) rects.push({ top: rect.top, bottom: rect.bottom })
+        }
         const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
         let textNode: Node | null
         while ((textNode = walker.nextNode())) {
@@ -100,17 +103,45 @@ export function ReadMore({ children }: { children: ReactNode }) {
             return
           }
           range.selectNodeContents(textNode)
-          rects.push(...Array.from(range.getClientRects()))
+          Array.from(range.getClientRects()).forEach(addRect)
         }
-        const tops = [...new Set(rects.filter(rect => rect.height > 0).map(rect => Math.round(rect.top * 2) / 2))].sort((a, b) => a - b)
-        const seventhTop = tops[6]
-        if (seventhTop === undefined) {
+        node.querySelectorAll('br').forEach(lineBreak => addRect(lineBreak.getBoundingClientRect()))
+        node.querySelectorAll('p').forEach(paragraph => {
+          if (paragraph.textContent?.trim() || paragraph.querySelector('img,br')) return
+          const rect = paragraph.getBoundingClientRect()
+          if (rect.height <= 0) return
+          const lineHeight = Number.parseFloat(getComputedStyle(paragraph).lineHeight)
+          const count = Number.isFinite(lineHeight) && lineHeight > 0 ? Math.max(1, Math.round(rect.height / lineHeight)) : 1
+          for (let i = 0; i < count; i++) rects.push({ top: rect.top + (i * rect.height / count), bottom: rect.top + ((i + 1) * rect.height / count) })
+        })
+        const lines: Array<{ top: number; bottom: number }> = []
+        for (const rect of rects.sort((a, b) => a.top - b.top)) {
+          const overlapping = lines.filter(line => {
+            const overlap = Math.min(rect.bottom, line.bottom) - Math.max(rect.top, line.top)
+            const smallerHeight = Math.min(rect.bottom - rect.top, line.bottom - line.top)
+            return overlap > 0 && overlap / smallerHeight >= 0.35
+          })
+          if (overlapping.length === 0) {
+            lines.push({ ...rect })
+            continue
+          }
+          const first = overlapping[0]
+          first.top = Math.min(first.top, rect.top)
+          first.bottom = Math.max(first.bottom, rect.bottom)
+          for (const extra of overlapping.slice(1)) {
+            first.top = Math.min(first.top, extra.top)
+            first.bottom = Math.max(first.bottom, extra.bottom)
+            lines.splice(lines.indexOf(extra), 1)
+          }
+        }
+        const seventhLine = lines.sort((a, b) => a.top - b.top)[6]
+        if (!seventhLine) {
           setOverflow(false)
           setClampHeight(null)
           return
         }
         setOverflow(true)
-        setClampHeight(Math.max(0, seventhTop - node.getBoundingClientRect().top))
+        setClampHeight(Math.max(0, seventhLine.top - node.getBoundingClientRect().top))
       })
     }
     check()
@@ -152,10 +183,10 @@ function PreviewCard({ url, title: givenTitle = '', collapsedInitially = false }
       .catch(() => {})
     return () => controller.abort()
   }, [givenTitle, parsed.hostname, url])
-  const title = givenTitle || fetchedTitle || parsed.hostname.replace(/^www\./, '')
-  return collapsed
-    ? <p className="standalone-link"><a href={url} target="_blank" rel="noopener noreferrer">{url}</a> <button type="button" onClick={() => setCollapsed(false)}>Show preview</button></p>
-    : <aside className="link-preview"><a href={url} target="_blank" rel="noopener noreferrer"><strong>{title}</strong><span>{parsed.pathname === '/' ? url : `${parsed.hostname}${parsed.pathname}`}</span></a><button type="button" onClick={() => setCollapsed(true)} aria-label="Collapse link preview">Show as link</button></aside>
+  const title = givenTitle || fetchedTitle
+  const hasPreview = Boolean(title)
+  if (!hasPreview || collapsed) return <p className="standalone-link"><a href={url} target="_blank" rel="noopener noreferrer">{url}</a>{hasPreview && <> <button type="button" onClick={() => setCollapsed(false)}>Show preview</button></>}</p>
+  return <aside className="link-preview"><a href={url} target="_blank" rel="noopener noreferrer"><strong>{title}</strong><span>{parsed.pathname === '/' ? url : `${parsed.hostname}${parsed.pathname}`}</span></a><button type="button" onClick={() => setCollapsed(true)} aria-label="Collapse link preview">Show as link</button></aside>
 }
 
 function renderNode(value: unknown, key: string): ReactNode {
@@ -166,7 +197,7 @@ function renderNode(value: unknown, key: string): ReactNode {
     case 'root': return <div className="practice-body-content" key={key}>{children}</div>
     case 'paragraph': {
       const url = urlFromPlainParagraph(node)
-      return url ? <PreviewCard key={key} url={url} /> : <p key={key}>{children}</p>
+      return url ? <PreviewCard key={key} url={url} /> : <p key={key}>{children.length ? children : <br />}</p>
     }
     case 'heading': return node.tag === 'h1' ? <h1 key={key}>{children}</h1> : node.tag === 'h2' ? <h2 key={key}>{children}</h2> : <h3 key={key}>{children}</h3>
     case 'text': {
