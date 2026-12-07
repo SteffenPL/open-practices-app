@@ -35,6 +35,9 @@ __pycache__/
 *.sqlite
 *.sqlite-*
 
+# Supabase CLI local project state
+/supabase/.temp/
+
 # Playwright artifacts
 /test-results/
 /playwright-report/
