@@ -34,7 +34,8 @@ Run the production build and local checks with:
 ```sh
 npm test
 npm run build -- --base=/
-python3 -m unittest server.test_google_login
+npm run lint
+python3 -m unittest discover -t . -s server -p 'test_*.py'
 python3 -m unittest discover -s tests/server -p 'test_*.py'
 ```
 

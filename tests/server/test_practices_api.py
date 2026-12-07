@@ -6,6 +6,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -40,7 +41,8 @@ class PracticesApiTests(unittest.TestCase):
         req = urllib.request.Request(self.base + path, data=raw, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req) as response:
-                return response.status, json.loads(response.read())
+                raw_response = response.read()
+                return response.status, json.loads(raw_response) if raw_response else None
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read())
 
@@ -126,6 +128,129 @@ class PracticesApiTests(unittest.TestCase):
         self.assertEqual(self.request("POST", f"/api/practices/{original['item']['id']}/replies", {"body": body}, bearer=readonly["token"])[0], 403)
         _, readwrite = self.request("POST", "/api/tokens", {"tier": "read-write"}, cookie)
         self.assertEqual(self.request("POST", f"/api/practices/{original['item']['id']}/replies", {"body": body}, bearer=readwrite["token"])[0], 201)
+        changed = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Edited by sibling bot."}]}]}}
+        self.assertEqual(self.request("PATCH", f"/api/practices/{original['item']['id']}", {"body": changed}, bearer=readwrite["token"])[0], 200)
+        self.assertEqual(self.request("DELETE", f"/api/practices/{original['item']['id']}", bearer=readwrite["token"])[0], 204)
+
+    def test_patch_is_owner_only_and_original_one_hour_window_survives_edits(self):
+        from server import google_login
+        from server.db import get_db
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "edit-owner", 3600)
+        other_cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "other-owner", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Original."}]}]}}
+        changed = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Corrected."}]}]}}
+        _, result = self.request("POST", "/api/practices", {"body": body}, cookie)
+        practice_id = result["item"]["id"]
+        self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}", {"body": changed}, other_cookie)[0], 404)
+        status, edited = self.request("PATCH", f"/api/practices/{practice_id}", {"body": changed}, cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(edited["item"]["published_at"], result["item"]["published_at"])
+        self.assertEqual(edited["item"]["body"]["root"]["children"][0]["children"][0]["text"], "Corrected.")
+        _, reply = self.request("POST", f"/api/practices/{practice_id}/replies", {"body": body}, cookie)
+        self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}/replies/{reply['item']['id']}", {"body": changed}, cookie)[0], 200)
+        conn = get_db()
+        conn.execute("UPDATE practices SET published_at='2000-01-01T00:00:00.000Z' WHERE id=?", (practice_id,))
+        conn.commit(); conn.close()
+        self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}", {"body": changed}, cookie)[0], 409)
+        self.assertEqual(self.request("PATCH", f"/api/practices/{reply['item']['practice_id']}/replies/{reply['item']['id']}", {"body": {}}, other_cookie)[0], 404)
+
+    def test_patch_is_allowed_just_before_cutoff_and_rejected_at_cutoff(self):
+        from server import google_login, practices
+        from server.db import get_db
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "cutoff-owner", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "A."}]}]}}
+        _, result = self.request("POST", "/api/practices", {"body": body}, cookie)
+        practice_id = result["item"]["id"]
+        conn = get_db()
+        conn.execute("UPDATE practices SET published_at='2026-12-07T12:00:00.000Z' WHERE id=?", (practice_id,))
+        conn.commit(); conn.close()
+        real_datetime = practices.datetime
+
+        class FrozenDateTime(datetime):
+            current = datetime(2026, 12, 7, 12, 59, 59, tzinfo=timezone.utc)
+            @classmethod
+            def now(cls, tz=None):
+                return cls.current.astimezone(tz) if tz else cls.current
+
+        try:
+            practices.datetime = FrozenDateTime
+            self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}", {"body": body}, cookie)[0], 200)
+            FrozenDateTime.current = datetime(2026, 12, 7, 13, 0, 0, tzinfo=timezone.utc)
+            self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}", {"body": body}, cookie)[0], 409)
+        finally:
+            practices.datetime = real_datetime
+
+    def test_delete_tombstones_practice_and_reply_without_losing_discussion_anchors(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "delete-owner", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Secret text and image"}]}]}}
+        _, root = self.request("POST", "/api/practices", {"body": body}, cookie)
+        pid = root["item"]["id"]
+        _, first = self.request("POST", f"/api/practices/{pid}/replies", {"body": body}, cookie)
+        _, second = self.request("POST", f"/api/practices/{pid}/replies", {"body": body, "reply_to_id": first["item"]["id"]}, cookie)
+        self.assertEqual(self.request("DELETE", f"/api/practices/{pid}/replies/{first['item']['id']}", cookie=cookie)[0], 204)
+        self.assertEqual(self.request("DELETE", f"/api/practices/{pid}", cookie=cookie)[0], 204)
+        status, detail = self.request("GET", f"/api/practices/{pid}")
+        self.assertEqual(status, 200)
+        self.assertTrue(detail["item"]["deleted"])
+        self.assertNotIn("Secret", json.dumps(detail["item"]))
+        self.assertEqual([r["id"] for r in detail["replies"]], [first["item"]["id"], second["item"]["id"]])
+        self.assertTrue(detail["replies"][0]["deleted"])
+        self.assertEqual(detail["replies"][1]["reply_to_id"], first["item"]["id"])
+        self.assertNotIn(pid, [item["id"] for item in self.request("GET", "/api/practices")[1]["items"]])
+
+    def test_likes_and_use_are_independent_reversible_and_publicly_listed(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "reaction-reader", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Useful practice."}]}]}}
+        _, original = self.request("POST", "/api/practices", {"body": body}, cookie)
+        item = original["item"]
+        practice_id = item["id"]
+        profile_id = item["author"]["id"]
+
+        # INSERT OR IGNORE makes repeated set requests idempotent.
+        self.assertEqual(self.request("POST", f"/api/practices/{practice_id}/like", cookie=cookie)[1]["count"], 1)
+        self.assertEqual(self.request("POST", f"/api/practices/{practice_id}/like", cookie=cookie)[1]["count"], 1)
+        _, token = self.request("POST", "/api/tokens", {"tier": "read-write"}, cookie)
+        used = self.request("POST", f"/api/practices/{practice_id}/use", bearer=token["token"])
+        self.assertEqual(used[0], 200)
+        self.assertTrue(used[1]["active"])
+        self.assertIsNotNone(used[1]["created_at"])
+
+        detail = self.request("GET", f"/api/practices/{practice_id}", cookie=cookie)[1]
+        self.assertEqual(detail["item"]["like_count"], 1)
+        self.assertTrue(detail["item"]["liked_by_me"])
+        self.assertEqual(detail["item"]["use_count"], 1)
+        self.assertTrue(detail["item"]["used_by_me"])
+        used_collection = self.request("GET", f"/api/profile/{profile_id}/used")[1]["items"]
+        self.assertEqual([record["id"] for record in used_collection], [practice_id])
+        self.assertEqual(used_collection[0]["used_at"], used[1]["created_at"])
+
+        _, reply = self.request("POST", f"/api/practices/{practice_id}/replies", {"body": body}, cookie)
+        reply_id = reply["item"]["id"]
+        self.assertEqual(self.request("POST", f"/api/replies/{reply_id}/like", cookie=cookie)[1]["count"], 1)
+        replies = self.request("GET", f"/api/practices/{practice_id}/replies", cookie=cookie)[1]["items"]
+        self.assertEqual(replies[0]["like_count"], 1)
+        self.assertTrue(replies[0]["liked_by_me"])
+
+        self.assertEqual(self.request("DELETE", f"/api/practices/{practice_id}/like", cookie=cookie)[1]["count"], 0)
+        self.assertEqual(self.request("DELETE", f"/api/practices/{practice_id}/use", bearer=token["token"])[1]["count"], 0)
+        home_item = next(x for x in self.request("GET", "/api/practices", cookie=cookie)[1]["items"] if x["id"] == practice_id)
+        self.assertEqual(home_item["like_count"], 0)
+        self.assertFalse(home_item["liked_by_me"])
+        self.assertEqual(home_item["use_count"], 0)
+        self.assertFalse(home_item["used_by_me"])
+        self.assertEqual(self.request("GET", f"/api/profile/{profile_id}/used")[1]["items"], [])
+
+    def test_use_is_practice_only_and_reactions_require_writer_access(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "reaction-owner", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "A."}]}]}}
+        _, original = self.request("POST", "/api/practices", {"body": body}, cookie)
+        _, reply = self.request("POST", f"/api/practices/{original['item']['id']}/replies", {"body": body}, cookie)
+        self.assertEqual(self.request("POST", f"/api/replies/{reply['item']['id']}/use", cookie=cookie)[0], 404)
+        _, readonly = self.request("POST", "/api/tokens", {"tier": "read-only"}, cookie)
+        self.assertEqual(self.request("POST", f"/api/practices/{original['item']['id']}/like", bearer=readonly["token"])[0], 403)
 
 
 if __name__ == "__main__":

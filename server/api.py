@@ -7,7 +7,8 @@ from urllib.parse import parse_qs
 
 from server import google_login
 from server.db import get_db
-from server.practices import create_practice, create_reply, get_practice, list_children, list_practices, list_replies
+from server.practices import (create_practice, create_reply, delete_contribution, get_practice,
+                              list_children, list_practices, list_replies, update_contribution)
 
 MAX_REQUEST_BYTES = 1_050_000
 PRACTICE_ID = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -51,9 +52,11 @@ def _profile_for(handler, conn):
 
 def _bearer_actor(handler, conn):
     """Return a verified bot actor, or None when the request has no bearer token."""
-    authorization = handler.headers.get("Authorization", "")
-    if not authorization.startswith("Bearer "):
+    authorization = handler.headers.get("Authorization")
+    if authorization is None:
         return None
+    if not authorization.lower().startswith("bearer "):
+        return False
     from server.bots import resolve_token
     actor = resolve_token(conn, authorization[7:].strip())
     return actor if actor else False
@@ -62,6 +65,20 @@ def _bearer_actor(handler, conn):
 def _profile_for_actor(actor, conn):
     from server.profiles import get_profile
     return get_profile(conn, actor["profile_id"])
+
+
+def _viewer_profile_id(handler, conn):
+    """Resolve the stable original profile for an optional human or bot viewer."""
+    actor = _bearer_actor(handler, conn)
+    if actor:
+        return actor["profile_id"]
+    subject = google_login.session_owner(handler)
+    if subject is None:
+        return None
+    from server.profiles import ensure_profile
+    profile = ensure_profile(conn, subject)
+    conn.commit()
+    return profile["id"]
 
 
 def _profile_dto(profile):
@@ -83,16 +100,21 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         from server.bots import handle_routes as handle_bot_routes
         if handle_bot_routes(handler, conn, path, query):
             return True
+        from server.reactions import handle_routes as handle_reaction_routes
+        if handle_reaction_routes(handler, conn, path, query):
+            return True
         from server.listings import handle_routes as handle_listing_routes
         if handle_listing_routes(handler, conn, path, query):
             return True
         if path == "/api/practices":
             if handler.command in ("GET", "HEAD"):
                 try:
-                    items, more = list_practices(conn, int(query.get("limit", [20])[0]), query.get("before", [None])[0])
+                    items, more = list_practices(conn, int(query.get("limit", [20])[0]), query.get("before", [None])[0], query.get("before_id", [None])[0])
                 except (ValueError, TypeError):
                     handler.send_json(400, {"error": "Invalid feed pagination."})
                     return True
+                from server.reactions import decorate_practices
+                decorate_practices(conn, items, _viewer_profile_id(handler, conn))
                 handler.send_json(200, {"items": items, "has_more": more})
                 return True
             if handler.command == "POST":
@@ -120,6 +142,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     conn.rollback()
                     handler.send_json(400, {"error": str(exc)})
                     return True
+                from server.reactions import decorate_practices
+                decorate_practices(conn, [item], profile["id"])
                 handler.send_json(201, {"item": item})
                 return True
             _method_not_allowed(handler, "GET, HEAD, POST")
@@ -127,14 +151,56 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
 
         if path.startswith("/api/practices/"):
             suffix = path[len("/api/practices/"):]
+            contribution_match = re.fullmatch(r"([0-9a-fA-F-]{36})(?:/replies/([0-9a-fA-F-]{36}))?", suffix)
+            if contribution_match and (handler.command in ("PATCH", "DELETE")):
+                practice_id, reply_id = contribution_match.groups()
+                kind, item_id = ("reply", reply_id) if reply_id else ("practice", practice_id)
+                actor = _bearer_actor(handler, conn)
+                if actor is False:
+                    handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
+                    return True
+                if actor and actor["tier"] == "read-only":
+                    handler.send_json(403, {"error": "This access token is read-only."})
+                    return True
+                if not actor and not _same_origin(handler):
+                    handler.send_json(403, {"error": "Requests must come from this site."})
+                    return True
+                profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn)
+                if profile is None:
+                    handler.send_json(401, {"error": "Sign in to edit or delete contributions."})
+                    return True
+                try:
+                    if handler.command == "PATCH":
+                        data = _body(handler)
+                        if set(data) != {"body"}:
+                            raise ValueError("Only the body can be changed.")
+                        status, item = update_contribution(conn, kind, item_id, profile["id"], data["body"])
+                        if status == 200:
+                            handler.send_json(200, {"item": item})
+                        elif status == 409:
+                            handler.send_json(409, {"error": "The one-hour edit window has closed."})
+                        else:
+                            handler.send_json(status, {"error": "Contribution not found or not owned by this profile."})
+                    else:
+                        status = delete_contribution(conn, kind, item_id, profile["id"])
+                        if status == 204:
+                            handler.send_response(204); handler.end_headers()
+                        else:
+                            handler.send_json(404, {"error": "Contribution not found or not owned by this profile."})
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                    conn.rollback()
+                    handler.send_json(400, {"error": str(exc)})
+                return True
             reply_match = re.fullmatch(r"([0-9a-fA-F-]{36})/replies", suffix)
             if reply_match:
                 practice_id = reply_match.group(1)
                 if handler.command == "GET":
-                    if get_practice(conn, practice_id) is None:
+                    parent = get_practice(conn, practice_id)
+                    if parent is None or parent["deleted"]:
                         handler.send_json(404, {"error": "Practice not found."})
                     else:
-                        handler.send_json(200, {"items": list_replies(conn, practice_id)})
+                        from server.reactions import decorate_replies
+                        handler.send_json(200, {"items": decorate_replies(conn, list_replies(conn, practice_id), _viewer_profile_id(handler, conn))})
                     return True
                 if handler.command == "POST":
                     actor = _bearer_actor(handler, conn)
@@ -166,6 +232,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         conn.rollback()
                         handler.send_json(400, {"error": str(exc)})
                         return True
+                    from server.reactions import decorate_replies
+                    decorate_replies(conn, [item], profile["id"])
                     handler.send_json(201, {"item": item})
                     return True
                 _method_not_allowed(handler, "GET, POST")
@@ -178,7 +246,10 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             if item is None:
                 handler.send_json(404, {"error": "Practice not found."})
             else:
-                handler.send_json(200, {"item": item, "replies": list_replies(conn, practice_id), "child_practices": list_children(conn, practice_id)})
+                from server.reactions import decorate_practices, decorate_replies
+                viewer_id = _viewer_profile_id(handler, conn)
+                decorate_practices(conn, [item], viewer_id)
+                handler.send_json(200, {"item": item, "replies": decorate_replies(conn, list_replies(conn, practice_id), viewer_id), "child_practices": decorate_practices(conn, list_children(conn, practice_id), viewer_id)})
             return True
 
         if path == "/api/profile":

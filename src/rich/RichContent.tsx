@@ -122,8 +122,8 @@ export function ReadMore({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  useEffect(() => { const node = ref.current; if (!node) return; const check = () => setOverflow(node.scrollHeight > node.clientHeight + 1); check(); const observer = new ResizeObserver(check); observer.observe(node); node.addEventListener('load', check, true); return () => { observer.disconnect(); node.removeEventListener('load', check, true) } }, [children, expanded])
-  return <div className="read-more-shell"><div className="read-more-content" ref={ref} style={!expanded ? { maxHeight: '9.3em', overflow: 'hidden' } : undefined}>{children}</div>{overflow && <button className="read-more-toggle" type="button" onClick={() => setExpanded(value => !value)}>{expanded ? 'Read less' : 'Read more'}</button>}</div>
+  useEffect(() => { const node = ref.current; if (!node) return; const check = () => setOverflow(node.scrollHeight > node.clientHeight + 1 || expanded); check(); if (typeof ResizeObserver === 'undefined') return; const observer = new ResizeObserver(check); observer.observe(node); node.addEventListener('load', check, true); return () => { observer.disconnect(); node.removeEventListener('load', check, true) } }, [children, expanded])
+  return <div className="read-more-shell"><div className={`read-more-content${expanded ? ' is-expanded' : ' is-clamped'}`} ref={ref} style={!expanded ? { maxHeight: '9.3em', overflow: 'hidden' } : undefined}>{children}</div>{overflow && <button className="read-more-toggle" type="button" onClick={() => setExpanded(value => !value)}>{expanded ? 'Read less' : 'Read more'}</button>}</div>
 }
 
 function urlFromPlainParagraph(node: Record<string, unknown>): string | null {

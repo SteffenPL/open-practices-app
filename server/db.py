@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from threading import Lock
 from pathlib import Path
+
+_schema_lock = Lock()
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,8 +21,9 @@ def get_db() -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
-    initialize_schema(conn)
+    with _schema_lock:
+        conn.execute("PRAGMA journal_mode = WAL")
+        initialize_schema(conn)
     return conn
 
 
@@ -41,7 +45,8 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             body TEXT NOT NULL,
             published_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
-            parent_practice_id TEXT REFERENCES practices(id)
+            parent_practice_id TEXT REFERENCES practices(id),
+            deleted_at TEXT
         );
         CREATE TABLE IF NOT EXISTS practice_replies (
             id TEXT PRIMARY KEY,
@@ -50,7 +55,8 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             body TEXT NOT NULL,
             published_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
-            reply_to_id TEXT REFERENCES practice_replies(id) ON DELETE SET NULL
+            reply_to_id TEXT REFERENCES practice_replies(id) ON DELETE SET NULL,
+            deleted_at TEXT
         );
         CREATE INDEX IF NOT EXISTS practice_replies_order
             ON practice_replies(practice_id, published_at, id);
@@ -70,12 +76,29 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         );
         CREATE INDEX IF NOT EXISTS github_listings_profile_category
             ON github_listings(profile_id, category, created_at DESC);
+        CREATE TABLE IF NOT EXISTS practice_reactions (
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            target_type TEXT NOT NULL CHECK (target_type IN ('practice', 'reply')),
+            target_id TEXT NOT NULL,
+            reaction TEXT NOT NULL CHECK (reaction IN ('like', 'use')),
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (profile_id, target_type, target_id, reaction)
+        );
+        CREATE INDEX IF NOT EXISTS practice_reactions_target
+            ON practice_reactions(target_type, target_id, reaction, created_at);
+        CREATE INDEX IF NOT EXISTS practice_reactions_profile_use
+            ON practice_reactions(profile_id, reaction, created_at DESC);
         """
     )
     # Existing installs get the relationship column without rebuilding the table.
     columns = {row[1] for row in conn.execute("PRAGMA table_info(practices)")}
     if "parent_practice_id" not in columns:
         conn.execute("ALTER TABLE practices ADD COLUMN parent_practice_id TEXT REFERENCES practices(id)")
+    if "deleted_at" not in columns:
+        conn.execute("ALTER TABLE practices ADD COLUMN deleted_at TEXT")
+    reply_columns = {row[1] for row in conn.execute("PRAGMA table_info(practice_replies)")}
+    if "deleted_at" not in reply_columns:
+        conn.execute("ALTER TABLE practice_replies ADD COLUMN deleted_at TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS practices_parent ON practices(parent_practice_id, published_at, id)")
     listing_columns = {row[1] for row in conn.execute("PRAGMA table_info(github_listings)")}
     if "github_ref" not in listing_columns:

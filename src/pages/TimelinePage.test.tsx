@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { TimelineFeed } from './TimelineFeed'
 import { PublicSessionContext } from '../auth/public-session-context'
@@ -28,5 +28,22 @@ describe('Practice feed', () => {
     expect(await screen.findByText('No practices shared yet.')).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Practices' })).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledWith('/api/practices', { headers: { Accept: 'application/json' } })
+  })
+
+  it('shows owner controls and removes a deleted Practice from the feed', async () => {
+    const id = '12345678-1234-1234-1234-123456789abc'
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [{
+        id, body: { root: { type: 'root', version: 1, children: [{ type: 'paragraph', children: [{ type: 'text', text: 'My practice.' }] }] } },
+        published_at: '2026-12-07T10:00:00Z', permalink: `/#/practices/${id}`, author: { id: 'profile-1', display_name: 'Ada' },
+      }], has_more: false }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<PublicSessionContext.Provider value={{ session: { signedIn: true, loginAvailable: true, profileId: 'profile-1' }, loading: false, refresh: async () => {} }}><MemoryRouter><TimelineFeed /></MemoryRouter></PublicSessionContext.Provider>)
+    expect(await screen.findByText('My practice.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText('No practices shared yet.')).toBeTruthy()
+    expect(fetchMock).toHaveBeenLastCalledWith(`/api/practices/${id}`, { method: 'DELETE', credentials: 'same-origin' })
   })
 })

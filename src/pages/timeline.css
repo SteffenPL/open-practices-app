@@ -36,6 +36,7 @@
 .practice-byline time { margin-left: auto; color: var(--app-muted); font-size: .8rem; }
 .practice-avatar { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: #e7e9e5; color: #373d38; font-size: .85rem; }
 .practice-body { line-height: 1.55; }
+.read-more-content.is-clamped .practice-body-content > * { margin-block: 0; }
 .practice-body-content > :first-child { margin-top: 0; }
 .practice-body-content > :last-child { margin-bottom: 0; }
 .practice-body h1, .practice-body h2, .practice-body h3 { line-height: 1.25; margin: 0 0 .7rem; }
@@ -52,7 +53,7 @@
 .link-preview button, .standalone-link button { flex: none; border: 0; background: transparent; color: #235c43; text-decoration: underline; font: inherit; font-size: .82rem; cursor: pointer; }
 .standalone-link { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; overflow-wrap: anywhere; }
 .practice-body-fallback { color: var(--app-muted); }
-.practice-card footer { padding-top: .35rem; font-size: .85rem; }
+.practice-card footer { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding-top: .35rem; font-size: .85rem; }
 .practice-card footer a { color: var(--app-muted); text-decoration: none; }
 .practice-response-action { padding: .75rem 0; }
 .practice-response-action button, .discussion-reply footer button { border: 1px solid var(--app-rule); border-radius: 2rem; padding: .45rem .8rem; color: var(--app-ink); background: transparent; font: inherit; cursor: pointer; }
@@ -61,6 +62,11 @@
 .discussion-reply-target { border-color: var(--app-ink); }
 .discussion-reply footer { display: flex; align-items: center; justify-content: space-between; padding-top: .8rem; font-size: .85rem; }
 .discussion-reply footer a, .reply-target, .practice-parent { color: var(--app-muted); }
+.reaction-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.reaction-actions button { border: 1px solid var(--app-rule); border-radius: 2rem; padding: .35rem .65rem; color: var(--app-ink); background: transparent; font: inherit; cursor: pointer; }
+.reaction-actions button[aria-pressed="true"] { border-color: var(--app-ink); background: var(--app-ink); color: white; }
+.reaction-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.reaction-actions a, .reaction-error { font-size: .78rem; }
 @media (max-width: 760px) {
   .timeline-page { padding: 0 .85rem 2rem; }
   .timeline-shell { max-width: none; }
