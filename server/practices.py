@@ -47,7 +47,12 @@ def _safe_url(value: object, image: bool = False) -> bool:
 def _safe_link(value: object, mention: bool = False) -> bool:
     if _safe_url(value):
         return True
-    return bool(mention and isinstance(value, str) and re.fullmatch(r"/#/profile/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}", value))
+    if not mention or not isinstance(value, str):
+        return False
+    return bool(
+        re.fullmatch(r"/#/profile/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}", value)
+        or re.fullmatch(r"/artifacts/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}", value)
+    )
 
 
 def _sanitize_node(node: object, depth: int = 0) -> tuple[dict, str, bool]:

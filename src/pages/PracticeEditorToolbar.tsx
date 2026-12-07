@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
 import { $createLinkNode, TOGGLE_LINK_COMMAND } from '@lexical/link'
@@ -13,11 +13,15 @@ import {
   $createParagraphNode,
   $createTextNode,
   $getRoot,
+  $getNodeByKey,
   $getSelection,
   $isRangeSelection,
+  $isTextNode,
   $setSelection,
   COMMAND_PRIORITY_LOW,
+  COMMAND_PRIORITY_HIGH,
   FORMAT_TEXT_COMMAND,
+  KEY_DOWN_COMMAND,
   PASTE_COMMAND,
   type RangeSelection,
 } from 'lexical'
@@ -26,9 +30,12 @@ import {
   Link2, List, ListOrdered, Minus, Plus, Quote, Smile, Strikethrough, Type, Underline,
 } from 'lucide-react'
 import { safeImage, safeLink, $createImageNode } from '../rich/nodes'
+import { ARTIFACT_CITATION_TITLE } from '../rich/artifactCitationLabels'
 
 type Popover = 'link' | 'emoji' | 'mention' | null
 type Profile = { id: string; display_name: string }
+type ArtifactCitation = { id: string; title: string; category: 'skill' | 'bundle'; label: string; permalink: string }
+type CitationTrigger = { key: string; start: number; end: number }
 
 export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
   const [editor] = useLexicalComposerContext()
@@ -39,6 +46,10 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
   const [linkValue, setLinkValue] = useState('')
   const [query, setQuery] = useState('')
   const [profiles, setProfiles] = useState<Profile[]>([])
+  const [artifactQuery, setArtifactQuery] = useState('')
+  const [artifactOptions, setArtifactOptions] = useState<ArtifactCitation[]>([])
+  const [activeArtifactOption, setActiveArtifactOption] = useState(0)
+  const artifactTrigger = useRef<CitationTrigger | null>(null)
   const [formats, setFormats] = useState<Set<string>>(new Set())
   const [blockType, setBlockType] = useState('paragraph')
   const [listType, setListType] = useState('')
@@ -54,6 +65,83 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
       setListType(top && $isListNode(top) ? top.getListType() : '')
     }))
   }, [editor])
+
+  useEffect(() => editor.registerUpdateListener(({ editorState }) => editorState.read(() => {
+    const selection = $getSelection()
+    if (!$isRangeSelection(selection) || !selection.isCollapsed() || selection.anchor.type !== 'text') {
+      artifactTrigger.current = null
+      setArtifactQuery('')
+      return
+    }
+    const node = selection.anchor.getNode()
+    if (!$isTextNode(node)) return
+    const before = node.getTextContent().slice(0, selection.anchor.offset)
+    const match = /(?:^|\s)(@[A-Za-z0-9_-]+\/(?:skills|bundles)\/[A-Za-z0-9-]*)$/i.exec(before)
+    if (!match) {
+      artifactTrigger.current = null
+      setArtifactQuery('')
+      return
+    }
+    const query = match[1].slice(1)
+    artifactTrigger.current = { key: node.getKey(), start: selection.anchor.offset - query.length - 1, end: selection.anchor.offset }
+    setArtifactQuery(query)
+    setActiveArtifactOption(0)
+  })), [editor])
+
+  useEffect(() => {
+    if (!artifactQuery) { setArtifactOptions([]); return }
+    let active = true
+    const timer = window.setTimeout(() => {
+      fetch(`/api/artifact-citations?search=${encodeURIComponent(artifactQuery)}`, { headers: { Accept: 'application/json' } })
+        .then(response => response.ok ? response.json() : { items: [] })
+        .then(payload => { if (active) setArtifactOptions(Array.isArray(payload.items) ? payload.items : []) })
+        .catch(() => { if (active) setArtifactOptions([]) })
+    }, 100)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [artifactQuery])
+
+  const insertArtifactCitation = useCallback((item: ArtifactCitation) => {
+    const trigger = artifactTrigger.current
+    if (!trigger) return
+    editor.update(() => {
+      const node = $getNodeByKey(trigger.key)
+      if (!$isTextNode(node)) return
+      const selection = $createRangeSelection()
+      selection.anchor.set(trigger.key, trigger.start, 'text')
+      selection.focus.set(trigger.key, trigger.end, 'text')
+      $setSelection(selection)
+      const link = $createLinkNode(item.permalink, { title: ARTIFACT_CITATION_TITLE })
+      link.append($createTextNode(item.label))
+      const trailingSpace = $createTextNode(' ')
+      selection.insertNodes([link, trailingSpace])
+      trailingSpace.selectEnd()
+    })
+    artifactTrigger.current = null
+    setArtifactQuery('')
+    setArtifactOptions([])
+    editor.focus()
+  }, [editor])
+
+  useEffect(() => editor.registerCommand(KEY_DOWN_COMMAND, event => {
+    if (!artifactQuery || !artifactOptions.length) return false
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const direction = event.key === 'ArrowDown' ? 1 : -1
+      setActiveArtifactOption(index => (index + direction + artifactOptions.length) % artifactOptions.length)
+      return true
+    }
+    if (event.key === 'Enter' || event.key === 'Tab') {
+      event.preventDefault()
+      insertArtifactCitation(artifactOptions[activeArtifactOption] ?? artifactOptions[0])
+      return true
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setArtifactOptions([])
+      return true
+    }
+    return false
+  }, COMMAND_PRIORITY_HIGH), [editor, artifactQuery, artifactOptions, activeArtifactOption, insertArtifactCitation])
 
   useEffect(() => {
     if (popover !== 'mention') return
@@ -170,6 +258,31 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
     editor.focus()
   }
 
+  function pasteCitation(event: ClipboardEvent) {
+    const value = event.clipboardData?.getData('text/plain')?.trim() || ''
+    if (!value || !/(?:\/u\/[^\s/]+\/(?:skills|bundles)\/[^\s/]+|\/artifacts\/[0-9a-f-]{36})$/i.test(value)) return false
+    event.preventDefault()
+    rememberSelection()
+    void fetch(`/api/artifact-citations?url=${encodeURIComponent(value)}`, { headers: { Accept: 'application/json' } })
+      .then(response => response.ok ? response.json() : { item: null })
+      .then(payload => {
+        const item = payload.item as ArtifactCitation | null
+        editor.update(() => {
+          const selection = restoreSelection()
+          if (item && $isRangeSelection(selection)) {
+            const link = $createLinkNode(item.permalink, { title: ARTIFACT_CITATION_TITLE })
+            link.append($createTextNode(item.label))
+            const trailingSpace = $createTextNode(' ')
+            selection.insertNodes([link, trailingSpace])
+            trailingSpace.selectEnd()
+          } else if ($isRangeSelection(selection)) selection.insertText(value)
+        })
+        editor.focus()
+      })
+      .catch(() => editor.update(() => { const selection = restoreSelection(); if ($isRangeSelection(selection)) selection.insertText(value) }))
+    return true
+  }
+
   function submitLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const url = safeLink(linkValue)
@@ -221,6 +334,7 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
   return <>
     <LinkPlugin />
     <ListPlugin />
+    <ArtifactCitationPastePlugin onPaste={pasteCitation} />
     <ImagePastePlugin insertImage={insertImage} rememberSelection={rememberSelection} />
     {toolbarVisible && <div className="practice-format-toolbar" role="toolbar" aria-label="Text formatting">
       <FormatButton label="Bold" pressed={formats.has('bold')} icon={<Bold />} onMouseDown={keepEditorFocus} onClick={() => formatText('bold')} />
@@ -271,6 +385,7 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
         <input autoFocus aria-label="Search profiles" placeholder="Search profiles…" value={query} onChange={event => setQuery(event.target.value)} />
         <div role="listbox" aria-label="Profiles">{profiles.map(profile => <button key={profile.id} type="button" role="option" onMouseDown={keepEditorFocus} onClick={() => insertMention(profile)}>{profile.display_name}</button>)}{!profiles.length && <span>No profiles found</span>}</div>
       </div>}
+      {artifactOptions.length > 0 && <div className="practice-artifact-picker" role="listbox" aria-label="Skills and Bundles">{artifactOptions.map((item, index) => <button key={item.id} type="button" role="option" aria-selected={index === activeArtifactOption} onMouseDown={keepEditorFocus} onClick={() => insertArtifactCitation(item)}><strong>{item.title}</strong><span>{item.label}</span></button>)}</div>}
     </div>
   </>
 }
@@ -300,5 +415,24 @@ function ImagePastePlugin({ insertImage, rememberSelection }: { insertImage: (fi
     void insertImage(file)
     return true
   }, COMMAND_PRIORITY_LOW), [editor, insertImage, rememberSelection])
+  return null
+}
+
+function ArtifactCitationPastePlugin({ onPaste }: { onPaste: (event: ClipboardEvent) => boolean }) {
+  const [editor] = useLexicalComposerContext()
+  useEffect(() => {
+    let removePasteListener = () => {}
+    const removeRootListener = editor.registerRootListener(root => {
+      removePasteListener()
+      if (!root) return
+      const handlePaste = (event: ClipboardEvent) => {
+        if (!onPaste(event)) return
+        event.stopImmediatePropagation()
+      }
+      root.addEventListener('paste', handlePaste, true)
+      removePasteListener = () => root.removeEventListener('paste', handlePaste, true)
+    })
+    return () => { removePasteListener(); removeRootListener() }
+  }, [editor, onPaste])
   return null
 }
