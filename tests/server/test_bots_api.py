@@ -80,6 +80,90 @@ class BotsApiTests(unittest.TestCase):
         self.assertEqual(self.request("DELETE", "/api/tokens/" + token2["id"], cookie=self.cookie)[0], 200)
         self.assertEqual(self.request("GET", "/api/profile", bearer=token2["token"])[0], 401)
 
+    def test_admin_token_manages_only_its_original_profile_with_bounded_delegation(self):
+        _, first_bot = self.request("GET", "/api/bots", cookie=self.cookie)
+        default_bot = first_bot["items"][0]
+        _, second_bot = self.request("POST", "/api/bots", {"name": "Sibling"}, cookie=self.cookie)
+        _, root = self.request("POST", "/api/tokens", {
+            "name": "root admin", "tier": "read-write-admin", "botId": default_bot["id"],
+            "expiresAt": (datetime.now(timezone.utc) + timedelta(days=20)).date().isoformat(),
+        }, cookie=self.cookie)
+        _, independent = self.request("POST", "/api/tokens", {"name": "independent", "tier": "read-only"}, cookie=self.cookie)
+
+        self.assertEqual(self.request("PATCH", "/api/profile", {"displayName": "Bot edit"}, bearer=root["token"])[0], 200)
+        self.assertEqual(self.request("PATCH", "/api/bots/" + second_bot["id"], {"name": "Admin edit"}, bearer=root["token"])[0], 200)
+        self.assertEqual(self.request("GET", "/api/tokens", bearer=root["token"])[0], 200)
+
+        _, child = self.request("POST", "/api/tokens", {
+            "name": "delegated admin", "tier": "read-write-admin", "expiresAt":
+                (datetime.now(timezone.utc) + timedelta(days=40)).date().isoformat(),
+        }, bearer=root["token"])
+        self.assertEqual(child["botId"], default_bot["id"])
+        self.assertLessEqual(datetime.fromisoformat(child["expiresAt"].replace("Z", "+00:00")),
+                             datetime.fromisoformat(root["expiresAt"].replace("Z", "+00:00")))
+        _, grandchild = self.request("POST", "/api/tokens", {
+            "name": "delegated reader", "tier": "read-only",
+            "expiresAt": (datetime.now(timezone.utc) + timedelta(days=50)).date().isoformat(),
+        }, bearer=child["token"])
+        self.assertLessEqual(datetime.fromisoformat(grandchild["expiresAt"].replace("Z", "+00:00")),
+                             datetime.fromisoformat(child["expiresAt"].replace("Z", "+00:00")))
+
+        # An invalid bearer never falls back to the accompanying human cookie.
+        self.assertEqual(self.request("GET", "/api/bots", cookie=self.cookie, bearer="invalid")[0], 401)
+        self.assertEqual(self.request("PATCH", "/api/profile", {"displayName": "Should not save"},
+                                       cookie=self.cookie, bearer="invalid")[0], 401)
+
+        self.assertEqual(self.request("DELETE", "/api/tokens/" + root["id"], bearer=root["token"])[0], 200)
+        self.assertEqual(self.request("GET", "/api/profile", bearer=child["token"])[0], 401)
+        self.assertEqual(self.request("GET", "/api/profile", bearer=grandchild["token"])[0], 401)
+        self.assertEqual(self.request("GET", "/api/profile", bearer=independent["token"])[0], 200)
+
+    def test_tiers_are_cumulative_and_write_token_can_edit_only_its_bot_identity(self):
+        _, bots = self.request("GET", "/api/bots", cookie=self.cookie)
+        bot = bots["items"][0]
+        _, sibling = self.request("POST", "/api/bots", {"name": "Sibling"}, cookie=self.cookie)
+        _, read_write = self.request("POST", "/api/tokens", {"tier": "read-write", "botId": bot["id"]}, cookie=self.cookie)
+
+        self.assertEqual(self.request("GET", "/api/profile", bearer=read_write["token"])[0], 200)
+        self.assertEqual(self.request("PATCH", "/api/bots/" + bot["id"], {"name": "Own bot"}, bearer=read_write["token"])[0], 200)
+        self.assertEqual(self.request("PATCH", "/api/bots/" + sibling["id"], {"name": "Sibling edit"}, bearer=read_write["token"])[0], 403)
+        self.assertEqual(self.request("PATCH", "/api/profile", {"displayName": "No"}, bearer=read_write["token"])[0], 403)
+        self.assertEqual(self.request("GET", "/api/tokens", bearer=read_write["token"])[0], 403)
+
+    def test_human_settings_span_linked_profiles_but_admin_tokens_stay_original(self):
+        try:
+            import server.groups
+        except ImportError:
+            self.skipTest("Linked profile support is not integrated yet.")
+        from server import google_login
+        self.request("GET", "/api/bots", cookie=self.cookie)
+        other_cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "second-bot-owner", 3600)
+        self.request("GET", "/api/bots", cookie=other_cookie)
+        _, other_bot = self.request("GET", "/api/bots", cookie=other_cookie)
+        _, other_token = self.request("POST", "/api/tokens", {"tier": "read-write-admin"}, cookie=other_cookie)
+
+        from server.db import get_db
+        conn = get_db()
+        primary_id = conn.execute("SELECT id FROM profiles WHERE google_subject=?", ("bot-owner",)).fetchone()[0]
+        other_id = conn.execute("SELECT id FROM profiles WHERE google_subject=?", ("second-bot-owner",)).fetchone()[0]
+        conn.execute("INSERT INTO profile_group_members(profile_id, primary_profile_id) VALUES (?, ?)", (primary_id, primary_id))
+        conn.execute("INSERT INTO profile_group_members(profile_id, primary_profile_id) VALUES (?, ?)", (other_id, primary_id))
+        conn.commit(); conn.close()
+
+        _, bots = self.request("GET", "/api/bots", cookie=self.cookie)
+        self.assertIn(other_bot["items"][0]["id"], [bot["id"] for bot in bots["items"]])
+        _, tokens = self.request("GET", "/api/tokens", cookie=self.cookie)
+        self.assertIn(other_token["id"], [token["id"] for token in tokens["items"]])
+
+        _, delegated = self.request("POST", "/api/tokens", {
+            "tier": "read-write", "botId": other_bot["items"][0]["id"],
+        }, cookie=self.cookie)
+        self.assertEqual(delegated["ownerProfileId"], other_id)
+        _, admin_bots = self.request("GET", "/api/bots", bearer=other_token["token"])
+        self.assertEqual([bot["ownerProfileId"] for bot in admin_bots["items"]], [other_id])
+        self.assertEqual(self.request("PATCH", "/api/bots/" + bots["items"][0]["id"],
+                                      {"name": "Cross profile"}, bearer=other_token["token"])[0], 404)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -129,13 +129,12 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
             handler.send_json(404, {"error": "Profile not found."}); return True
         if conn.execute("SELECT 1 FROM profiles WHERE id=?", (profile_id,)).fetchone() is None:
             handler.send_json(404, {"error": "Profile not found."}); return True
-        viewer_id = None
-        authorization = handler.headers.get("Authorization", "")
-        if authorization.startswith("Bearer "):
-            from server.bots import resolve_token
-            actor = resolve_token(conn, authorization[7:].strip())
-            viewer_id = actor["profile_id"] if actor else None
-        else:
+        from server.api import _bearer_actor
+        actor = _bearer_actor(handler, conn)
+        if actor is False:
+            handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."}); return True
+        viewer_id = actor["profile_id"] if actor else None
+        if actor is None:
             subject = google_login.session_owner(handler)
             if subject:
                 from server.groups import primary_id
@@ -146,13 +145,11 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
     target_type = "practice" if kind == "practices" else "reply"
     if not _ID.fullmatch(target_id) or (reaction == "use" and target_type != "practice"):
         handler.send_json(404, {"error": "Reaction target not found."}); return True
-    actor = None
-    authorization = handler.headers.get("Authorization", "")
-    if authorization.startswith("Bearer "):
-        from server.bots import resolve_token
-        actor = resolve_token(conn, authorization[7:].strip())
-        if not actor:
-            handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."}); return True
+    from server.api import _bearer_actor
+    actor = _bearer_actor(handler, conn)
+    if actor is False:
+        handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."}); return True
+    if actor:
         if actor["tier"] == "read-only":
             handler.send_json(403, {"error": "This access token is read-only."}); return True
         from server.profiles import get_profile
