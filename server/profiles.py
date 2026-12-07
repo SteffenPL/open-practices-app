@@ -90,7 +90,7 @@ def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[di
     rows = conn.execute(
         """SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id
-           WHERE p.author_profile_id=? ORDER BY p.published_at DESC, p.id DESC""",
+           WHERE p.author_profile_id=? AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
         (profile_id,),
     ).fetchall()
     return [_practice_dto(row) for row in rows]
@@ -104,7 +104,7 @@ def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: 
     practices = conn.execute(
         """SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id
-           WHERE p.author_profile_id=? ORDER BY p.published_at DESC, p.id DESC""",
+           WHERE p.author_profile_id=? AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
         (profile_id,),
     ).fetchall()
     published = [_practice_dto(row) for row in practices]
@@ -114,7 +114,8 @@ def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: 
     replies = conn.execute(
         """SELECT r.*, a.id AS author_id, a.display_name, a.picture_url
            FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id
-           WHERE r.author_profile_id=? ORDER BY r.published_at DESC, r.id DESC""",
+           JOIN practices parent ON parent.id=r.practice_id
+           WHERE r.author_profile_id=? AND r.deleted_at IS NULL AND parent.deleted_at IS NULL ORDER BY r.published_at DESC, r.id DESC""",
         (profile_id,),
     ).fetchall()
     result.extend({"type": "reply", "at": row["published_at"], "item": _reply_dto(row)} for row in replies)
@@ -127,5 +128,5 @@ def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: 
     for item in list_used(conn, profile_id, viewer_id):
         result.append({"type": "use", "at": item["used_at"], "item": item})
 
-    result.sort(key=lambda activity: (activity["at"], activity["item"]["id"]), reverse=True)
+    result.sort(key=lambda activity: (activity["at"].replace(" ", "T"), activity["item"]["id"]), reverse=True)
     return result
