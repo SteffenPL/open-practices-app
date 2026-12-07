@@ -84,6 +84,28 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertIn("Retry",handler.response[1]["error"])
         self.assertEqual(self.conn.execute("SELECT count(*) FROM artifacts").fetchone()[0],0)
 
+    @patch("server.artifacts.verify_public_source")
+    @patch("server.google_login.session_owner", return_value="subject-1")
+    def test_github_verification_runs_outside_sqlite_write_transaction(self, _session, _verify):
+        _verify.side_effect=lambda parsed: self.assertFalse(self.conn.in_transaction)
+        handler=Handler("POST",{"category":"bundle","title":"Build prompt","sourceUrl":"https://github.com/owner/repo"})
+        handle_routes(handler,self.conn,"/api/artifacts")
+        self.assertEqual(handler.response[0],201)
+
+    @patch("server.artifacts.verify_public_source")
+    @patch("server.google_login.session_owner", return_value="subject-1")
+    def test_edit_preserves_previously_resolved_slash_branch(self, _session, verify):
+        artifact="11111111-1111-4111-8111-111111111111"
+        source="https://github.com/owner/repo/tree/feature/review/skills"
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo,github_folder,github_ref) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                          (artifact,"profile-1","bundle","Old","old",source,"owner","repo","skills","feature/review")); self.conn.commit()
+        handler=Handler("PATCH",{"category":"bundle","title":"Renamed","sourceUrl":source})
+        handle_routes(handler,self.conn,f"/api/artifacts/{artifact}")
+        self.assertEqual(handler.response[0],200)
+        verify.assert_not_called()
+        row=self.conn.execute("SELECT github_folder,github_ref FROM artifacts WHERE id=?",(artifact,)).fetchone()
+        self.assertEqual(tuple(row),("skills","feature/review"))
+
     @patch("server.google_login.session_owner", return_value="subject-1")
     def test_accepts_existing_large_image_attachment_limit(self, _session):
         import base64
@@ -131,6 +153,15 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in exported["skills"]],[artifact_id])
         self.assertEqual(exported["artifacts"][0]["title"],"Review")
 
+    def test_text_only_artifact_is_named_and_linked_in_profile_activity(self):
+        artifact_id="44444444-4444-4444-8444-444444444444"
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,instructions) VALUES(?,?,?,?,?,?)",(
+            artifact_id,"profile-1","bundle","Text prompt","text-prompt",json.dumps({"root":{"type":"root","children":[]}})))
+        from server.profiles import list_profile_activity
+        item=next(entry["item"] for entry in list_profile_activity(self.conn,"profile-1") if entry["item"]["id"]==artifact_id)
+        self.assertEqual(item["title"],"Text prompt")
+        self.assertEqual(item["permalink"],f"/artifacts/{artifact_id}")
+
     @patch("server.google_login.session_owner", return_value="subject-1")
     def test_schema_releases_historical_deleted_artifact_slugs(self, _session):
         self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,deleted_at) VALUES('77777777-7777-4777-8777-777777777777','profile-1','skill','Old title','review-a-patch','2026-12-01T00:00:00Z')")
@@ -142,6 +173,13 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(create.response[0], 201)
         self.assertEqual(create.response[1]["item"]["slug"], "review-a-patch")
         self.assertEqual(self.conn.execute("SELECT slug FROM artifacts WHERE id='77777777-7777-4777-8777-777777777777'").fetchone()[0], "!deleted-77777777-7777-4777-8777-777777777777")
+
+    def test_schema_rerun_skips_tombstone_update_when_no_legacy_rows_need_it(self):
+        statements=[]
+        self.conn.set_trace_callback(statements.append)
+        initialize_schema(self.conn)
+        self.conn.set_trace_callback(None)
+        self.assertFalse(any(statement.startswith("UPDATE artifacts SET slug") for statement in statements))
 
     def test_citation_search_and_short_url_resolution_use_current_addresses(self):
         from server.artifact_citations import handle_route
@@ -197,6 +235,26 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(delete_collection.response[0],405)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM artifacts").fetchone()[0],0)
 
+    def test_human_create_from_linked_alias_belongs_to_current_primary(self):
+        from server.groups import link_profiles
+        self.conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES('profile-2','subject-2','Other')")
+        link_profiles(self.conn,"profile-1","profile-2")
+        self.conn.commit()
+        with patch("server.google_login.session_owner",return_value="subject-2"):
+            handler=Handler("POST",{"category":"bundle","title":"Primary-owned","instructions":json.dumps({"root":{"type":"root","children":[{"type":"paragraph","children":[{"type":"text","text":"Create it"}]}]}})})
+            handle_routes(handler,self.conn,"/api/artifacts")
+        self.assertEqual(handler.response[0],201)
+        owner=self.conn.execute("SELECT profile_id FROM artifacts WHERE id=?",(handler.response[1]["item"]["id"],)).fetchone()[0]
+        self.assertEqual(owner,"profile-1")
+
+    def test_short_address_preview_uses_verified_login_and_collision_suffix(self):
+        self.conn.execute("INSERT INTO github_account_claims(profile_id,github_user_id,github_login,verified_at) VALUES('profile-1','42','verified-login','now')")
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug) VALUES('11111111-1111-4111-8111-111111111111','profile-1','skill','Review','review-a-patch')")
+        self.conn.commit()
+        handler=Handler("GET")
+        handle_routes(handler,self.conn,"/api/artifact-address",{"profileId":["profile-1"],"category":["skill"],"title":["Review a patch"]})
+        self.assertEqual(handler.response,(200,{"path":"/u/verified-login/skills/review-a-patch-2"}))
+
 class ArtifactHtmlTests(unittest.TestCase):
     def test_rich_content_escapes_text_and_rejects_unsafe_link_targets(self):
         from server.public_artifacts import _rich_html
@@ -209,7 +267,70 @@ class ArtifactHtmlTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;bad&lt;/script&gt;", rendered)
         self.assertNotIn("javascript:", rendered)
 
+    def test_skill_markdown_quotes_name_and_keeps_internal_artifact_links(self):
+        from server.artifact_markdown import artifact_markdown
+        artifact = "33333333-3333-4333-8333-333333333333"
+        body = {"root":{"type":"root","children":[{"type":"paragraph","children":[
+            {"type":"link","url":f"/artifacts/{artifact}","title":"open-practices:artifact-citation","children":[{"type":"text","text":"@ada/skills/review"}]}
+        ]}]}}
+        rendered=artifact_markdown({"category":"skill","slug":"123","description":"Use for tests","instructions":json.dumps(body)})
+        self.assertIn('name: "123"',rendered)
+        self.assertIn(f"[@ada/skills/review](/artifacts/{artifact})",rendered)
+
+    def test_skill_markdown_preserves_headings_lists_and_embedded_backticks(self):
+        from server.artifact_markdown import instructions_markdown
+        document={"root":{"type":"root","children":[
+            {"type":"heading","tag":"h2","children":[{"type":"text","text":"Steps"}]},
+            {"type":"list","listType":"bullet","children":[{"type":"listitem","children":[{"type":"text","text":"Run `check`"}]}]},
+            {"type":"code","children":[{"type":"text","text":"echo ```"}]},
+        ]}}
+        rendered=instructions_markdown(json.dumps(document))
+        self.assertIn("## Steps",rendered)
+        self.assertIn("- Run `check`",rendered)
+        self.assertIn("````\necho ```\n````",rendered)
+
 class PublicArtifactRouteTests(unittest.TestCase):
+    def test_public_detail_and_collection_attribute_current_bot_actors(self):
+        import io
+        from server.public_artifacts import handle_route
+        conn=sqlite3.connect(":memory:"); conn.row_factory=sqlite3.Row; initialize_schema(conn)
+        profile="11111111-1111-4111-8111-111111111111"; artifact="33333333-3333-4333-8333-333333333333"
+        conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES(?,?,?)",(profile,"public","Owner"))
+        conn.execute("INSERT INTO bots(id,owner_profile_id,name,created_at) VALUES('creator-bot',?,'Creator Bot','now')",(profile,))
+        conn.execute("INSERT INTO bots(id,owner_profile_id,name,created_at) VALUES('editor-bot',?,'Editor Bot','now')",(profile,))
+        conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo,actor_type,actor_bot_id,editor_actor_type,editor_bot_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (artifact,profile,"skill","Bot skill","bot-skill","https://github.com/owner/repo","owner","repo","bot","creator-bot","bot","editor-bot")); conn.commit()
+        class Response:
+            command="GET"; headers={}
+            def __init__(self): self.wfile=io.BytesIO(); self.out={}
+            def send_response(self,status): self.status=status
+            def send_header(self,key,value): self.out[key]=value
+            def end_headers(self): pass
+        detail=Response(); handle_route(detail,conn,f"/artifacts/{artifact}")
+        self.assertIn(b"By Creator Bot",detail.wfile.getvalue())
+        self.assertIn(b"Edited by Editor Bot",detail.wfile.getvalue())
+        collection=Response(); handle_route(collection,conn,f"/u/{profile}/skills")
+        self.assertIn(b"By Creator Bot",collection.wfile.getvalue())
+        self.assertNotIn(b"By Owner",collection.wfile.getvalue())
+        conn.close()
+
+    def test_upstream_markdown_keeps_safe_links_lists_and_code_fences(self):
+        from server.public_artifacts import _markdown_html
+        rendered = _markdown_html("See [the guide](https://example.test/setup).\n\n- first\n- second\n\n```sh\necho hello\n```")
+        self.assertIn('<a href="https://example.test/setup">the guide</a>', rendered)
+        self.assertEqual(rendered.count("<li>"), 2)
+        self.assertIn("<pre><code>echo hello</code></pre>", rendered)
+        unsafe = _markdown_html("[bad](javascript:alert(1))")
+        self.assertNotIn('<a ', unsafe)
+
+    def test_accept_quality_controls_markdown_negotiation(self):
+        from server.public_artifacts import _prefers_markdown
+        self.assertTrue(_prefers_markdown("text/markdown"))
+        self.assertFalse(_prefers_markdown("text/html, text/markdown;q=0"))
+        self.assertFalse(_prefers_markdown("text/html, text/markdown;q=0.2"))
+        self.assertTrue(_prefers_markdown("text/html;q=0, text/markdown;q=0.8"))
+        self.assertFalse(_prefers_markdown("*/*"))
+
     def test_public_responses_revalidate_after_artifact_changes(self):
         import io
         from server.public_artifacts import handle_route
@@ -268,6 +389,7 @@ class PublicArtifactRouteTests(unittest.TestCase):
         response=Response()
         self.assertTrue(handle_route(response,conn,f"/artifacts/{artifact}"))
         self.assertIn(b"Local instructions",response.wfile.getvalue())
+        self.assertNotIn(b"Fallback instructions",response.wfile.getvalue())
         self.assertNotIn(b"{\\\"root\\\"",response.wfile.getvalue())
         conn.execute("UPDATE artifacts SET deleted_at='now',instructions='' WHERE id=?",(artifact,)); conn.commit()
         removed=Response(); handle_route(removed,conn,f"/artifacts/{artifact}")

@@ -16,9 +16,34 @@ def _slug(title):
 
 def _allocate(conn, profile, category, title, exclude=None):
     base = _slug(title); slug = base; n = 2
-    while conn.execute("SELECT 1 FROM artifacts WHERE profile_id=? AND category=? AND slug=? AND deleted_at IS NULL AND id != COALESCE(?, '')", (profile, category, slug, exclude)).fetchone():
+    profiles = tuple(profile) if isinstance(profile, (list, tuple, set)) else (profile,)
+    while conn.execute("SELECT 1 FROM artifacts WHERE profile_id IN (" + ",".join("?" for _ in profiles) + ") AND category=? AND slug=? AND deleted_at IS NULL AND id != COALESCE(?, '')", (*profiles, category, slug, exclude)).fetchone():
         slug = f"{base}-{n}"; n += 1
     return slug
+
+
+def _preview_address(conn, query):
+    from server.groups import member_ids, primary_id
+    profile = query.get("profileId", [""])[0]
+    category = query.get("category", [""])[0]
+    title = query.get("title", [""])[0]
+    exclude = query.get("exclude", [""])[0]
+    if category not in ("skill", "bundle") or not title.strip() or len(title.strip()) > 160:
+        return None
+    primary = primary_id(conn, profile)
+    members = member_ids(conn, primary)
+    used = {row[0] for row in conn.execute(
+        "SELECT slug FROM artifacts WHERE profile_id IN (" + ",".join("?" for _ in members) + ") AND category=? AND deleted_at IS NULL AND id<>?",
+        (*members, category, exclude),
+    )}
+    base = _slug(title)
+    slug, suffix = base, 2
+    while slug in used:
+        slug = f"{base}-{suffix}"; suffix += 1
+    claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (primary,)).fetchone()
+    share_id = claim[0] if claim else primary
+    collection = "skills" if category == "skill" else "bundles"
+    return f"/u/{share_id}/{collection}/{slug}"
 
 def _validate(data, category=None, *, verify_source=True):
     category = category or data.get("category")
@@ -31,7 +56,9 @@ def _validate(data, category=None, *, verify_source=True):
     title, description, instructions = title.strip(), description.strip(), instructions.strip()
     parsed = parse_github_source(source) if isinstance(source, str) and source.strip() else None
     if parsed and verify_source:
-        verify_public_source(parsed)
+        verified = verify_public_source(parsed)
+        if isinstance(verified, tuple):
+            parsed = verified
     try:
         document = json.loads(instructions) if instructions else None
     except (ValueError, RecursionError) as error:
@@ -60,6 +87,13 @@ def _validate(data, category=None, *, verify_source=True):
     return category, title, description, instructions, parsed
 
 def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> bool:
+    if path == "/api/artifact-address":
+        if handler.command not in ("GET", "HEAD"):
+            handler.send_response(405); handler.send_header("Allow", "GET, HEAD"); handler.end_headers(); return True
+        address = _preview_address(conn, query or {})
+        if address is None: handler.send_json(400, {"error":"Enter a title and choose Skill or Bundle."})
+        else: handler.send_json(200, {"path":address})
+        return True
     collection = re.fullmatch(r"/api/profile/([^/]+)/artifacts", path)
     if collection:
         if handler.command not in ("GET", "HEAD"):
@@ -114,36 +148,61 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         profile_id = ensure_profile(conn, subject)["id"]
         from server.groups import primary_id
         profile_id = primary_id(conn, profile_id)
-    if not conn.in_transaction:
-        conn.execute("BEGIN IMMEDIATE")
+    # Profile/token resolution can open an implicit transaction. End it before
+    # validating a submitted GitHub source, which may make anonymous network calls.
+    if conn.in_transaction:
+        conn.commit()
     aid = path.rsplit("/",1)[-1] if path != "/api/artifacts" else None
-    if aid and not _UUID.fullmatch(aid): conn.rollback(); handler.send_json(404,{"error":"Artifact not found."}); return True
+    if aid and not _UUID.fullmatch(aid):
+        handler.send_json(404,{"error":"Artifact not found."}); return True
+
+    def may_maintain(row):
+        if row is None:
+            return False
+        if actor:
+            return row["profile_id"] == profile_id
+        from server.groups import member_ids
+        return row["profile_id"] in member_ids(conn, profile_id)
+
     if handler.command == "POST":
         try:
             category,title,description,instructions,parsed=_validate(_body(handler, MAX_CONTRIBUTION_REQUEST_BYTES))
+            conn.execute("BEGIN IMMEDIATE")
             fields=parsed[:4] if parsed else (None,None,"","")
-            aid=str(uuid.uuid4()); slug=_allocate(conn,profile_id,category,title)
+            from server.groups import member_ids
+            aid=str(uuid.uuid4()); slug=_allocate(conn,member_ids(conn,profile_id),category,title)
             conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,description,instructions,source_url,github_owner,github_repo,github_folder,github_ref,actor_type,actor_bot_id,editor_actor_type,editor_bot_id,editor_profile_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,profile_id,category,title,slug,description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id))
             conn.commit(); handler.send_json(201,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"}})
-        except (ValueError,UnicodeError,json.JSONDecodeError) as e: conn.rollback(); handler.send_json(400,{"error":str(e)})
+        except (ValueError,UnicodeError,json.JSONDecodeError) as e:
+            if conn.in_transaction: conn.rollback()
+            handler.send_json(400,{"error":str(e)})
         return True
+
     row=conn.execute("SELECT * FROM artifacts WHERE id=? AND deleted_at IS NULL",(aid,)).fetchone()
-    allowed=False
-    if row:
-        if actor: allowed=row["profile_id"]==profile_id
-        else:
-            from server.groups import member_ids
-            allowed=row["profile_id"] in member_ids(conn,profile_id)
-    if not allowed: conn.rollback(); handler.send_json(404,{"error":"Artifact not found."}); return True
+    if not may_maintain(row):
+        handler.send_json(404,{"error":"Artifact not found."}); return True
     if handler.command=="DELETE":
+        conn.execute("BEGIN IMMEDIATE")
+        # Recheck after obtaining the write lock in case ownership changed.
+        current=conn.execute("SELECT * FROM artifacts WHERE id=? AND deleted_at IS NULL",(aid,)).fetchone()
+        if not may_maintain(current):
+            conn.rollback(); handler.send_json(404,{"error":"Artifact not found."}); return True
         conn.execute("UPDATE artifacts SET deleted_at=?,instructions='',description='',slug='!deleted-' || id WHERE id=?",(datetime.now(timezone.utc).isoformat(),aid)); conn.commit(); handler.send_json(200,{"deleted":True}); return True
     try:
         payload = _body(handler, MAX_CONTRIBUTION_REQUEST_BYTES)
         candidate_source = payload.get("sourceUrl")
         candidate_source = candidate_source.strip() if isinstance(candidate_source, str) else ""
         category,title,description,instructions,parsed=_validate(payload,row["category"],verify_source=candidate_source != (row["source_url"] or ""))
-        fields=parsed[:4] if parsed else (None,None,"",""); slug=_allocate(conn,row["profile_id"],category,title,aid)
+        if parsed and candidate_source == (row["source_url"] or ""):
+            parsed = (row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"], parsed[4])
+        conn.execute("BEGIN IMMEDIATE")
+        current=conn.execute("SELECT * FROM artifacts WHERE id=? AND deleted_at IS NULL",(aid,)).fetchone()
+        if not may_maintain(current):
+            conn.rollback(); handler.send_json(404,{"error":"Artifact not found."}); return True
+        fields=parsed[:4] if parsed else (None,None,"",""); slug=_allocate(conn,current["profile_id"],category,title,aid)
         conn.execute("UPDATE artifacts SET title=?,slug=?,description=?,instructions=?,source_url=?,github_owner=?,github_repo=?,github_folder=?,github_ref=?,editor_actor_type=?,editor_bot_id=?,editor_profile_id=? WHERE id=?",(title,slug,description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,aid))
         conn.commit(); handler.send_json(200,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"}})
-    except (ValueError,UnicodeError,json.JSONDecodeError) as e: conn.rollback(); handler.send_json(400,{"error":str(e)})
+    except (ValueError,UnicodeError,json.JSONDecodeError) as e:
+        if conn.in_transaction: conn.rollback()
+        handler.send_json(400,{"error":str(e)})
     return True

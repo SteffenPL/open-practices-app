@@ -43,6 +43,7 @@ def search_destination(conn: sqlite3.Connection, value: object) -> dict:
         """SELECT l.*, p.display_name AS profile_name, p.display_name AS owner_name, p.picture_url AS owner_picture,
            b.name AS bot_name, b.picture_url AS bot_picture
            FROM github_listings l JOIN profiles p ON p.id=l.profile_id LEFT JOIN bots b ON b.id=l.actor_bot_id
+           WHERE NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.id=l.id)
            ORDER BY l.created_at DESC, l.id"""
     ).fetchall()
     for row in rows:

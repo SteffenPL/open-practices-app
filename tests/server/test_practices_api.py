@@ -6,6 +6,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from unittest.mock import patch
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -324,7 +325,8 @@ class PracticesApiTests(unittest.TestCase):
         _, practice = self.request("POST", "/api/practices", {"body": body}, bearer=token["token"])
         self.assertEqual(self.request("POST", f"/api/practices/{practice['item']['id']}/like", bearer=token["token"])[1]["count"], 1)
         self.assertEqual(self.request("POST", f"/api/practices/{practice['item']['id']}/like", cookie=cookie)[1]["count"], 1)
-        status, listed = self.request("POST", "/api/listings", {"category": "skill", "sourceUrl": "https://github.com/owner/skill"}, bearer=token["token"])
+        with patch("server.listings._github_json", return_value=[]):
+            status, listed = self.request("POST", "/api/listings", {"category": "skill", "sourceUrl": "https://github.com/owner/skill"}, bearer=token["token"])
         self.assertEqual(status, 201, listed)
         self.assertEqual(listed["item"]["author"]["type"], "bot")
         listing_id = listed["item"]["id"]

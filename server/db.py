@@ -172,7 +172,8 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE artifacts ADD COLUMN editor_profile_id TEXT")
     # Removed artifacts retain their permanent UUID but release their readable
     # address. The marker cannot be produced by the title slugger.
-    conn.execute("UPDATE artifacts SET slug='!deleted-' || id WHERE deleted_at IS NOT NULL AND slug NOT LIKE '!deleted-%'")
+    if conn.execute("SELECT 1 FROM artifacts WHERE deleted_at IS NOT NULL AND slug NOT LIKE '!deleted-%' LIMIT 1").fetchone():
+        conn.execute("UPDATE artifacts SET slug='!deleted-' || id WHERE deleted_at IS NOT NULL AND slug NOT LIKE '!deleted-%'")
     practice_columns = {row[1] for row in conn.execute("PRAGMA table_info(practices)")}
     if "subject_artifact_id" not in practice_columns:
         conn.execute("ALTER TABLE practices ADD COLUMN subject_artifact_id TEXT REFERENCES artifacts(id)")

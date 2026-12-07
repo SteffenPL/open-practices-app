@@ -19,7 +19,7 @@ interface ProfileActivity {
   type: 'practice' | 'listing' | 'use'
   at: string
   item: PracticeItem | {
-    id: string; category: 'skill' | 'bundle'; name: string; sourceUrl: string
+    id: string; category: 'skill' | 'bundle'; name: string; title?: string; permalink?: string; sourceUrl?: string
     githubOwner: string; githubRepo: string; githubFolder: string
     author?: ContributorIdentity
   }
@@ -103,9 +103,9 @@ function ProfileActivityEntry({ activity }: { activity: ProfileActivity }) {
     const item = activity.item as Extract<ProfileActivity['item'], { category: 'skill' | 'bundle' }>
     return <article className="profile-activity-entry">
       <p className="profile-activity-label">{item.author ? <><ActorIdentity person={item.author} /> listed</> : 'Listed'} a {item.category === 'skill' ? 'Skill' : 'Bundle'} {time}</p>
-      <h2>{item.name}</h2>
-      <p><a href={item.sourceUrl} target="_blank" rel="noreferrer">View on GitHub ↗</a></p>
-      <p className="listing-attribution">Source: {item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</p>
+      <h2><a href={item.permalink || `/artifacts/${item.id}`}>{item.title || item.name}</a></h2>
+      {item.sourceUrl && <><p><a href={item.sourceUrl} target="_blank" rel="noreferrer">View on GitHub ↗</a></p>
+      <p className="listing-attribution">Source: {item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</p></>}
     </article>
   }
   const item = activity.item as PracticeItem
