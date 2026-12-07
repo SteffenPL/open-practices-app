@@ -7,7 +7,7 @@ from urllib.parse import parse_qs
 
 from server import google_login
 from server.db import get_db
-from server.practices import create_practice, get_practice, list_practices
+from server.practices import create_practice, create_reply, get_practice, list_children, list_practices, list_replies
 
 MAX_REQUEST_BYTES = 1_050_000
 PRACTICE_ID = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -83,7 +83,11 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     handler.send_json(401, {"error": "Sign in to publish a Practice."})
                     return True
                 try:
-                    item = create_practice(conn, profile, _body(handler).get("body"))
+                    data = _body(handler)
+                    parent_id = data.get("parent_practice_id")
+                    if parent_id is not None and (not isinstance(parent_id, str) or not PRACTICE_ID.fullmatch(parent_id) or get_practice(conn, parent_id) is None):
+                        raise ValueError("Parent Practice not found.")
+                    item = create_practice(conn, profile, data.get("body"), parent_id)
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     conn.rollback()
                     handler.send_json(400, {"error": str(exc)})
@@ -94,15 +98,52 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             return True
 
         if path.startswith("/api/practices/"):
+            suffix = path[len("/api/practices/"):]
+            reply_match = re.fullmatch(r"([0-9a-fA-F-]{36})/replies", suffix)
+            if reply_match:
+                practice_id = reply_match.group(1)
+                if handler.command == "GET":
+                    if get_practice(conn, practice_id) is None:
+                        handler.send_json(404, {"error": "Practice not found."})
+                    else:
+                        handler.send_json(200, {"items": list_replies(conn, practice_id)})
+                    return True
+                if handler.command == "POST":
+                    if not _same_origin(handler):
+                        handler.send_json(403, {"error": "Requests must come from this site."})
+                        return True
+                    profile = _profile_for(handler, conn)
+                    if profile is None:
+                        handler.send_json(401, {"error": "Sign in to reply."})
+                        return True
+                    if get_practice(conn, practice_id) is None:
+                        handler.send_json(404, {"error": "Practice not found."})
+                        return True
+                    try:
+                        data = _body(handler)
+                        reply_to = data.get("reply_to_id")
+                        if reply_to is not None:
+                            target = next((item for item in list_replies(conn, practice_id) if item["id"] == reply_to), None)
+                            if target is None:
+                                raise ValueError("Reply target not found in this discussion.")
+                        item = create_reply(conn, profile, practice_id, data.get("body"), reply_to)
+                    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                        conn.rollback()
+                        handler.send_json(400, {"error": str(exc)})
+                        return True
+                    handler.send_json(201, {"item": item})
+                    return True
+                _method_not_allowed(handler, "GET, POST")
+                return True
             if handler.command not in ("GET", "HEAD"):
                 _method_not_allowed(handler, "GET, HEAD")
                 return True
-            practice_id = path[len("/api/practices/"):]
+            practice_id = suffix
             item = get_practice(conn, practice_id) if PRACTICE_ID.fullmatch(practice_id) else None
             if item is None:
                 handler.send_json(404, {"error": "Practice not found."})
             else:
-                handler.send_json(200, {"item": item})
+                handler.send_json(200, {"item": item, "replies": list_replies(conn, practice_id), "child_practices": list_children(conn, practice_id)})
             return True
 
         if path == "/api/profile":

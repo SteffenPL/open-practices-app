@@ -64,6 +64,39 @@ class PracticesApiTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/practices", {"body": {}}, cookie)[0], 400)
         self.assertEqual(self.request("GET", "/api/practices")[1], {"items": [], "has_more": False})
 
+    def test_replies_are_flat_and_linked_practices_have_parent_permalinks(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "discussion-author", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "A practice."}]}]}}
+        _, original = self.request("POST", "/api/practices", {"body": body}, cookie)
+        parent_id = original["item"]["id"]
+        first = self.request("POST", f"/api/practices/{parent_id}/replies", {"body": body}, cookie)
+        self.assertEqual(first[0], 201)
+        first_reply = first[1]["item"]
+        self.assertIsNone(first_reply["reply_to_id"])
+        linked = self.request("POST", f"/api/practices/{parent_id}/replies", {"body": body, "reply_to_id": first_reply["id"]}, cookie)
+        self.assertEqual(linked[0], 201)
+        self.assertEqual(linked[1]["item"]["reply_to_id"], first_reply["id"])
+        self.assertEqual(linked[1]["item"]["permalink"], f"/#/practices/{parent_id}?reply={linked[1]['item']['id']}")
+        child = self.request("POST", "/api/practices", {"body": body, "parent_practice_id": parent_id}, cookie)
+        self.assertEqual(child[0], 201)
+        child_item = child[1]["item"]
+        self.assertEqual(child_item["parent_practice_id"], parent_id)
+        self.assertEqual(child_item["parent_permalink"], original["item"]["permalink"])
+        self.assertEqual(self.request("GET", f"/api/practices/{parent_id}")[1]["replies"], [first_reply, linked[1]["item"]])
+        detail = self.request("GET", f"/api/practices/{parent_id}")[1]
+        self.assertEqual(detail["child_practices"][0]["id"], child_item["id"])
+        self.assertIn(child_item["id"], [item["id"] for item in self.request("GET", "/api/practices")[1]["items"]])
+
+    def test_reply_target_must_belong_to_discussion(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "discussion-author", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "A."}]}]}}
+        _, original = self.request("POST", "/api/practices", {"body": body}, cookie)
+        status, result = self.request("POST", f"/api/practices/{original['item']['id']}/replies", {"body": body, "reply_to_id": "00000000-0000-0000-0000-000000000000"}, cookie)
+        self.assertEqual(status, 400)
+        self.assertIn("Reply target", result["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -33,6 +33,13 @@
 .practice-body { line-height: 1.55; }
 .practice-card footer { padding-top: .35rem; font-size: .85rem; }
 .practice-card footer a { color: var(--app-muted); text-decoration: none; }
+.practice-response-action { padding: .75rem 0; }
+.practice-response-action button, .discussion-reply footer button { border: 1px solid var(--app-rule); border-radius: 2rem; padding: .45rem .8rem; color: var(--app-ink); background: transparent; font: inherit; cursor: pointer; }
+.discussion h2, .linked-practices h2 { margin: 1.25rem 0 0; font-size: 1.15rem; }
+.discussion-reply { padding: 1rem; margin: .75rem 0; border: 1px solid var(--app-rule); border-radius: .6rem; scroll-margin-top: 1rem; }
+.discussion-reply-target { border-color: var(--app-ink); }
+.discussion-reply footer { display: flex; align-items: center; justify-content: space-between; padding-top: .8rem; font-size: .85rem; }
+.discussion-reply footer a, .reply-target, .practice-parent { color: var(--app-muted); }
 @media (max-width: 760px) {
   .timeline-page { padding: 0 .85rem 2rem; }
   .timeline-shell { max-width: none; }

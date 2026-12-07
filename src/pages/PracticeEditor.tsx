@@ -18,12 +18,13 @@ function BodyStatePlugin({ onChange, onEditor }: { onChange: (state: EditorState
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished }: { onPublished: (item: PracticeItem) => void }) {
+export function PracticeEditor({ onPublished, discussionId, replyToId, parentPracticeId }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; parentPracticeId?: string }) {
   const { session } = usePublicSession()
   const [state, setState] = useState<EditorState | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const editorRef = useRef<LexicalEditor | null>(null)
+  const replying = Boolean(discussionId)
   async function publish() {
     if (!session?.signedIn || !state) return
     const body = state.toJSON()
@@ -31,9 +32,9 @@ export function PracticeEditor({ onPublished }: { onPublished: (item: PracticeIt
     if (!text.trim()) { setError('Write a sentence before publishing.'); return }
     setBusy(true); setError('')
     try {
-      const response = await fetch('/api/practices', {
+      const response = await fetch(replying ? `/api/practices/${discussionId}/replies` : '/api/practices', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ body }),
+        body: JSON.stringify(replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null }),
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not publish this Practice.')
@@ -44,9 +45,9 @@ export function PracticeEditor({ onPublished }: { onPublished: (item: PracticeIt
       setError(cause instanceof Error ? cause.message : 'Could not publish this Practice.')
     } finally { setBusy(false) }
   }
-  return <section className="practice-composer" aria-label="Write a Practice">
-    <h2>Share a practice</h2>
-    {!session?.signedIn && <p className="composer-signin">Sign in to share what works for you. <a href="/auth/google/start">Sign in</a></p>}
+  return <section className="practice-composer" aria-label={replying ? 'Write a reply' : 'Write a Practice'}>
+    <h2>{replying ? (replyToId ? 'Reply to this reply' : 'Join the discussion') : 'Share a practice'}</h2>
+    {!session?.signedIn && <p className="composer-signin">Sign in to {replying ? 'reply' : 'share what works for you'}. <a href="/auth/google/start">Sign in</a></p>}
     {session?.signedIn && <>
       <LexicalComposer initialConfig={config}>
         <div className="practice-editor-wrap">
@@ -55,7 +56,7 @@ export function PracticeEditor({ onPublished }: { onPublished: (item: PracticeIt
           <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} />
         </div>
       </LexicalComposer>
-      <div className="composer-actions"><span>Keep it simple. Tools and links are optional.</span><button type="button" onClick={publish} disabled={busy}>{busy ? 'Publishing…' : 'Publish practice'}</button></div>
+      <div className="composer-actions"><span>{replying ? 'Replies appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy}>{busy ? 'Publishing…' : replying ? 'Publish reply' : 'Publish practice'}</button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
     </>}
   </section>
@@ -65,8 +66,22 @@ export interface PracticeItem {
   id: string
   body: Record<string, unknown>
   published_at: string
+  updated_at?: string
   permalink: string
+  parent_practice_id?: string | null
+  parent_permalink?: string | null
   author: { id: string; display_name: string; picture_url?: string | null }
+}
+
+export interface ReplyItem {
+  id: string
+  practice_id: string
+  body: Record<string, unknown>
+  published_at: string
+  updated_at?: string
+  permalink: string
+  reply_to_id: string | null
+  author: PracticeItem['author']
 }
 
 export function PracticeBody({ body }: { body: Record<string, unknown> }) {

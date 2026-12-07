@@ -40,9 +40,26 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             author_profile_id TEXT NOT NULL REFERENCES profiles(id),
             body TEXT NOT NULL,
             published_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            parent_practice_id TEXT REFERENCES practices(id)
         );
+        CREATE TABLE IF NOT EXISTS practice_replies (
+            id TEXT PRIMARY KEY,
+            practice_id TEXT NOT NULL REFERENCES practices(id),
+            author_profile_id TEXT NOT NULL REFERENCES profiles(id),
+            body TEXT NOT NULL,
+            published_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            reply_to_id TEXT REFERENCES practice_replies(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS practice_replies_order
+            ON practice_replies(practice_id, published_at, id);
         CREATE INDEX IF NOT EXISTS practices_feed_order
             ON practices(published_at DESC, id DESC);
         """
     )
+    # Existing installs get the relationship column without rebuilding the table.
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(practices)")}
+    if "parent_practice_id" not in columns:
+        conn.execute("ALTER TABLE practices ADD COLUMN parent_practice_id TEXT REFERENCES practices(id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS practices_parent ON practices(parent_practice_id, published_at, id)")
