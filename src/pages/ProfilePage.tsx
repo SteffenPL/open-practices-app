@@ -1,7 +1,7 @@
 import { ActorIdentity, type ContributorIdentity } from './PracticeEditor'
 import { useProfileRevision } from './useProfileRevision'
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import './profile.css'
 import { ListingCollection } from './ListingCollection'
 import { UsedPractices } from './UsedPractices'
