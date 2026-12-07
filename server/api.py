@@ -128,6 +128,43 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         return True
     conn = get_db()
     try:
+        if path == "/api/profile/github-claim":
+            if handler.command == "GET":
+                if handler.headers.get("Authorization") is not None:
+                    handler.send_json(403, {"error": "GitHub verification is managed by the profile owner."})
+                    return True
+                subject = google_login.session_owner(handler)
+                if subject is None:
+                    handler.send_json(401, {"error": "Sign in to view GitHub verification."})
+                    return True
+                from server.profiles import ensure_profile
+                profile = ensure_profile(conn, subject)
+                claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (profile["id"],)).fetchone()
+                conn.commit()
+                handler.send_json(200, {"verifiedLogin": claim[0] if claim else None})
+                return True
+            if handler.command != "DELETE":
+                _method_not_allowed(handler, "GET, DELETE")
+                return True
+            # Claim management is reserved to the signed-in human; bearer tokens never inherit a cookie.
+            if handler.headers.get("Authorization") is not None:
+                handler.send_json(403, {"error": "Only the profile owner can disconnect GitHub verification."})
+                return True
+            if not _same_origin(handler):
+                handler.send_json(403, {"error": "Requests must come from this site."})
+                return True
+            subject = google_login.session_owner(handler)
+            if subject is None:
+                handler.send_json(401, {"error": "Sign in to disconnect GitHub verification."})
+                return True
+            from server.profiles import ensure_profile
+            profile = ensure_profile(conn, subject)
+            claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (profile["id"],)).fetchone()
+            if claim:
+                conn.execute("DELETE FROM github_account_claims WHERE profile_id=?", (profile["id"],))
+            conn.commit()
+            handler.send_json(200, {"verified": False})
+            return True
         from server.export import handle_routes as handle_export_routes
         if handle_export_routes(handler, conn, path):
             return True

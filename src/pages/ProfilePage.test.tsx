@@ -77,6 +77,7 @@ describe('profile identity', () => {
       if (url === '/auth/session') return new Response(JSON.stringify({ signedIn: true, profileId: 'profile-123', displayName: 'Ada' }), { status: 200 })
       if (url === '/api/profile' && init?.method === 'PATCH') return new Response(JSON.stringify({ id: 'profile-123', displayName: 'Ada Lovelace', githubHandle: 'ada-dev', pictureUrl: 'https://images.example/ada.png' }), { status: 200 })
       if (url === '/api/profile') return new Response(JSON.stringify({ id: 'profile-123', displayName: 'Ada', githubHandle: '', pictureUrl: '' }), { status: 200 })
+      if (url === '/api/profile/github-claim') return new Response(JSON.stringify({ verifiedLogin: null }), { status: 200 })
       return new Response('{}', { status: 404 })
     })
     window.location.hash = '#/settings'
@@ -86,6 +87,7 @@ describe('profile identity', () => {
     expect(screen.getByLabelText('Profile picture URL')).toBeTruthy()
     expect(screen.getByLabelText('GitHub handle')).toBeTruthy()
     expect(screen.getByText(/not verified/i)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Verify with GitHub' }).getAttribute('href')).toBe('/auth/github/claim/start')
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
     fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Ada Lovelace' } })
     fireEvent.change(screen.getByLabelText('Profile picture URL'), { target: { value: 'https://images.example/ada.png' } })

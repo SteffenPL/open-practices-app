@@ -19,6 +19,9 @@ export function ProfileSettingsPage() {
   const [displayName, setDisplayName] = useState('')
   const [pictureUrl, setPictureUrl] = useState('')
   const [githubHandle, setGithubHandle] = useState('')
+  const [verifiedGithub, setVerifiedGithub] = useState<string | null>(null)
+  const [githubBusy, setGithubBusy] = useState(false)
+  const [githubError, setGithubError] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -53,6 +56,27 @@ export function ProfileSettingsPage() {
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [session?.signedIn, sessionLoading])
+
+  useEffect(() => {
+    if (!session?.signedIn) return
+    fetch('/api/profile/github-claim', { cache: 'no-store' })
+      .then(async response => {
+        const value = await response.json() as { verifiedLogin?: string | null }
+        if (response.ok) setVerifiedGithub(value.verifiedLogin || null)
+      })
+      .catch(() => setGithubError('GitHub verification status could not be loaded.'))
+  }, [session?.signedIn])
+
+  async function disconnectGithub() {
+    setGithubBusy(true); setGithubError('')
+    try {
+      const response = await fetch('/api/profile/github-claim', { method: 'DELETE', headers: { 'X-Open-Practices': '1' } })
+      const value = await response.json() as { error?: string }
+      if (!response.ok) throw new Error(value.error || 'GitHub verification could not be disconnected.')
+      setVerifiedGithub(null)
+    } catch (reason) { setGithubError(reason instanceof Error ? reason.message : 'GitHub verification could not be disconnected.') }
+    finally { setGithubBusy(false) }
+  }
 
   async function refreshGroup() {
     const response = await fetch('/api/profile/groups', { cache: 'no-store', headers: { Accept: 'application/json' } })
@@ -132,6 +156,12 @@ export function ProfileSettingsPage() {
       <label>Profile picture URL<input aria-label="Profile picture URL" type="url" value={pictureUrl} maxLength={2048} onChange={event => setPictureUrl(event.target.value)} placeholder="https://example.com/photo.png" /></label>
       <label>GitHub handle<input aria-label="GitHub handle" value={githubHandle} maxLength={39} onChange={event => setGithubHandle(event.target.value.replace(/^@/, ''))} placeholder="octocat" /></label>
       <p className="profile-note">GitHub handles are self-reported and are not verified. Adding a handle does not list repositories.</p>
+      <div className="github-verification">
+        <h2>Verified GitHub login</h2>
+        <p>{verifiedGithub ? <>Connected as <strong>@{verifiedGithub}</strong>. This verifies your account only; it does not list repositories or imply repository ownership.</> : 'Verify control of your GitHub account to claim its current login.'}</p>
+        {verifiedGithub ? <button type="button" disabled={githubBusy} onClick={() => void disconnectGithub()}>{githubBusy ? 'Disconnecting…' : 'Disconnect GitHub'}</button> : <a className="button-link" href="/auth/github/claim/start">Verify with GitHub</a>}
+        {githubError && <p role="alert" className="profile-error">{githubError}</p>}
+      </div>
       {error && <p role="alert" className="profile-error">{error}</p>}
       {saved && <p role="status">Profile updated.</p>}
       <button className="primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
