@@ -6,6 +6,7 @@ from http.cookies import CookieError, SimpleCookie
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 from urllib.error import URLError
@@ -16,8 +17,10 @@ CALLBACK = "https://open-practices.exe.xyz/auth/google/callback"
 FLOW = "__Host-op-flow"
 LINK_FLOW = "__Host-op-link-flow"
 GITHUB_CLAIM_FLOW = "__Host-op-github-claim-flow"
+ABOUT_FLOW = "__Host-op-about-flow"
 GITHUB_CALLBACK = "https://open-practices.exe.xyz/auth/github/claim/callback"
 SESSION = "__Host-op-session"
+ARTIFACT_ID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 # A restart signs out existing sessions. No long-lived application key to back up.
 SIGNING_KEY = secrets.token_bytes(32)
 
@@ -175,7 +178,7 @@ def sign_out(handler):
     if origin != "https://" + urlsplit(CALLBACK).netloc and not same_site_form:
         reply(handler, 403, "Open the site to sign out.")
         return
-    reply(handler, 303, location="/", cookies=[cookie(SESSION, "", 0), cookie(FLOW, "", 0), cookie(LINK_FLOW, "", 0)])
+    reply(handler, 303, location="/", cookies=[cookie(SESSION, "", 0), cookie(FLOW, "", 0), cookie(LINK_FLOW, "", 0), cookie(ABOUT_FLOW, "", 0)])
 
 
 def _same_site_navigation(handler) -> bool:
@@ -249,13 +252,18 @@ def handle_google(handler, path):
         params = urlencode(dict(client_id=client_id, redirect_uri=CALLBACK, response_type="code",
                                 scope="openid profile", state=digest("state:" + verifier),
                                 code_challenge=digest(verifier), code_challenge_method="S256"))
+        about_query = parse_qs(urlsplit(handler.path).query).get("about", [])
+        about_id = about_query[0] if len(about_query) == 1 and ARTIFACT_ID.fullmatch(about_query[0]) else ""
+        about_cookie = cookie(ABOUT_FLOW, sign(ABOUT_FLOW, about_id, 600), 600) if about_id else cookie(ABOUT_FLOW, "", 0)
         reply(handler, 303, location="https://accounts.google.com/o/oauth2/v2/auth?" + params,
-              cookies=[cookie(FLOW, sign(FLOW, verifier, 600), 600)])
+              cookies=[cookie(FLOW, sign(FLOW, verifier, 600), 600), about_cookie])
     else:
         query = parse_qs(urlsplit(handler.path).query)
         flow = verified(cookie_value(handler, FLOW), FLOW)
+        about_id = verified(cookie_value(handler, ABOUT_FLOW), ABOUT_FLOW)
         link_flow = verified(cookie_value(handler, LINK_FLOW), LINK_FLOW)
         clear = cookie(FLOW, "", 0)
+        clear_about = cookie(ABOUT_FLOW, "", 0)
         clear_link = cookie(LINK_FLOW, "", 0)
         source_subject = None
         verifier = ""
@@ -269,7 +277,7 @@ def handle_google(handler, path):
         if not verifier and flow and query.get("state") == [digest("state:" + flow)]:
             verifier = flow
         if not verifier or len(query.get("code", [])) != 1:
-            reply(handler, 400, "Sign-in expired or cancelled.", cookies=[clear, clear_link])
+            reply(handler, 400, "Sign-in expired or cancelled.", cookies=[clear, clear_link, clear_about])
             return True
         if source_subject and session_owner(handler) != source_subject:
             reply(handler, 403, "Sign in again to link these accounts.", cookies=[clear_link])
@@ -282,7 +290,7 @@ def handle_google(handler, path):
             else:  # Keep integrations that replace google_subject with a subject-only mock compatible.
                 owner, display_name, picture_url = identity, None, None
         except (URLError, OSError, ValueError, TypeError, KeyError):
-            reply(handler, 502, "Sign-in could not be completed.", cookies=[clear, clear_link])
+            reply(handler, 502, "Sign-in could not be completed.", cookies=[clear, clear_link, clear_about])
             return True
         if source_subject:
             if owner == source_subject:
@@ -313,5 +321,6 @@ def handle_google(handler, path):
             conn.commit()
         finally:
             conn.close()
-        reply(handler, 303, location="/", cookies=[clear, cookie(SESSION, sign(SESSION, owner, 3600), 3600)])
+        subject_route = "/#/?about=" + about_id if about_id and ARTIFACT_ID.fullmatch(about_id) else "/"
+        reply(handler, 303, location=subject_route, cookies=[clear, clear_about, cookie(SESSION, sign(SESSION, owner, 3600), 3600)])
     return True

@@ -157,14 +157,14 @@ def _sanitize_node(node: object, depth: int = 0) -> tuple[dict, str, bool]:
     return out, text, has_image
 
 
-def create_practice(conn: sqlite3.Connection, profile, body: dict, parent_practice_id: str | None = None, actor=None) -> dict:
+def create_practice(conn: sqlite3.Connection, profile, body: dict, parent_practice_id: str | None = None, actor=None, subject_artifact_id: str | None = None) -> dict:
     serialized = validate_body(body, "Practice")
     practice_id = str(uuid.uuid4())
     published_at = now_iso()
     conn.execute(
-        "INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, parent_practice_id, author_actor_type, author_bot_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, parent_practice_id, author_actor_type, author_bot_id, subject_artifact_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (practice_id, profile["id"], serialized, published_at, published_at, parent_practice_id,
-         "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None),
+         "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None, subject_artifact_id),
     )
     return get_practice(conn, practice_id)
 
@@ -220,6 +220,10 @@ def _practice_dto(row) -> dict:
     author, editor = _actor_dto(row, "author"), _actor_dto(row, "editor")
     if editor and author and (editor.get("type"), editor.get("bot_id"), editor.get("id")) == (author.get("type"), author.get("bot_id"), author.get("id")):
         editor = None
+    subject_id = row["subject_artifact_id"] if "subject_artifact_id" in row.keys() else None
+    subject = ({"id": subject_id, "title": row["subject_title"] or "Artifact",
+                "permalink": f"/artifacts/{subject_id}", "removed": row["subject_deleted_at"] is not None}
+               if subject_id else None)
     return {
         "id": row["id"],
         "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
@@ -228,6 +232,7 @@ def _practice_dto(row) -> dict:
         "permalink": "/#/practices/" + row["id"],
         "parent_practice_id": row["parent_practice_id"],
         "parent_permalink": "/#/practices/" + row["parent_practice_id"] if row["parent_practice_id"] else None,
+        "subject": subject,
         "deleted": row["deleted_at"] is not None,
         "deleted_at": row["deleted_at"],
         "author": author, "editor": editor,
@@ -236,8 +241,8 @@ def _practice_dto(row) -> dict:
 
 def get_practice(conn: sqlite3.Connection, practice_id: str) -> dict | None:
     row = conn.execute(
-        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('p', 'a')}
-           FROM practices p JOIN profiles a ON a.id=p.author_profile_id {_attribution_joins('p')} WHERE p.id=?""",
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, {_attribution_select('p', 'a')}
+           FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} WHERE p.id=?""",
         (practice_id,),
     ).fetchone()
     return _practice_dto(row) if row else None
@@ -281,8 +286,8 @@ def list_replies(conn: sqlite3.Connection, practice_id: str) -> list[dict]:
 
 
 def list_children(conn: sqlite3.Connection, practice_id: str) -> list[dict]:
-    rows = conn.execute(f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('p', 'a')}
-                         FROM practices p JOIN profiles a ON a.id=p.author_profile_id {_attribution_joins('p')} WHERE p.parent_practice_id=? AND p.deleted_at IS NULL
+    rows = conn.execute(f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, {_attribution_select('p', 'a')}
+                         FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} WHERE p.parent_practice_id=? AND p.deleted_at IS NULL
                          ORDER BY p.published_at DESC, p.id DESC""", (practice_id,)).fetchall()
     return [_practice_dto(row) for row in rows]
 
@@ -293,8 +298,8 @@ def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None
     if before and before_id:
         where, params = "WHERE p.deleted_at IS NULL AND (p.published_at, p.id) < (?, ?)", [before, before_id]
     rows = conn.execute(
-        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('p', 'a')}
-            FROM practices p JOIN profiles a ON a.id=p.author_profile_id {_attribution_joins('p')} {where}
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, {_attribution_select('p', 'a')}
+            FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} {where}
             ORDER BY p.published_at DESC, p.id DESC LIMIT ?""",
         (*params, limit + 1),
     ).fetchall()

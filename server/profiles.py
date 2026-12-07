@@ -177,8 +177,8 @@ def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[di
     members = member_ids(conn, profile_id)
     marks = ",".join("?" for _ in members)
     rows = conn.execute(
-        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('p', 'a')}
-           FROM practices p JOIN profiles a ON a.id=p.author_profile_id {_attribution_joins('p')}
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, {_attribution_select('p', 'a')}
+           FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')}
            WHERE p.author_profile_id IN ({marks}) AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
         members,
     ).fetchall()

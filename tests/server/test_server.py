@@ -122,6 +122,73 @@ class MinimalServerTests(unittest.TestCase):
         self.assertEqual(permalink_status, 200)
         self.assertIn(b'Review a patch', permalink_body)
 
+    def test_public_artifact_backlinks_group_owner_bots_first_and_keep_removed_subject_identity(self):
+        from server.db import get_db
+        owner = '21212121-2121-4121-8121-212121212121'
+        other = '31313131-3131-4131-8131-313131313131'
+        artifact = '41414141-4141-4141-8141-414141414141'
+        practices = {
+            '61616161-6161-4161-8161-616161616161': ('owner', 'human', None, '2026-12-01T00:00:00Z', 'Owner human oldest'),
+            '71717171-7171-4171-8171-717171717171': ('owner', 'bot', 'bot-about', '2026-12-04T00:00:00Z', 'Owner bot newest'),
+            '81818181-8181-4181-8181-818181818181': ('other', 'human', None, '2026-12-02T00:00:00Z', 'Other author oldest'),
+            '91919191-9191-4191-8191-919191919191': ('other', 'human', None, '2026-12-05T00:00:00Z', 'Other author newest'),
+        }
+        conn = get_db()
+        try:
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'backlink-owner', 'Ada')", (owner,))
+            conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'backlink-other', 'Grace')", (other,))
+            conn.execute("INSERT INTO bots(id, owner_profile_id, name, created_at) VALUES ('bot-about', ?, 'Ada Bot', '2026-12-01T00:00:00Z')", (owner,))
+            conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug) VALUES (?, ?, 'skill', 'Review a patch', 'review-a-patch')", (artifact, owner))
+            for practice_id, (author, actor_type, bot_id, created, summary) in practices.items():
+                profile = owner if author == 'owner' else other
+                body = json.dumps({"root": {"type": "root", "children": [{"type": "paragraph", "children": [{"type": "text", "text": summary}]}]}})
+                conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, author_actor_type, author_bot_id, subject_artifact_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (practice_id, profile, body, created, created, actor_type, bot_id, artifact))
+            for practice_id, text in (("a1a1a1a1-a1a1-41a1-81a1-a1a1a1a1a1a1", f"Inline citation /artifacts/{artifact}"), ("b2b2b2b2-b2b2-42b2-82b2-b2b2b2b2b2b2", "Same source https://github.com/ada/skills")):
+                body = json.dumps({"root": {"type": "root", "children": [{"type": "paragraph", "children": [{"type": "text", "text": text}]}]}})
+                conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at) VALUES (?, ?, ?, '2026-12-06T00:00:00Z', '2026-12-06T00:00:00Z')", (practice_id, other, body))
+            conn.commit()
+        finally:
+            conn.close()
+
+        _, _, html_body = self.get(f'/artifacts/{artifact}')
+        owner_old, owner_bot_new, other_old, other_new = practices
+        positions = [html_body.index(f'/#/practices/{practice_id}'.encode()) for practice_id in (owner_bot_new, owner_old, other_new, other_old)]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn(b"Original owner's Practices", html_body)
+        self.assertIn(b'Other authors', html_body)
+        self.assertIn(b'Owner bot newest', html_body)
+        self.assertIn(b'Write a Practice about this', html_body)
+        self.assertNotIn(b'a1a1a1a1-a1a1-41a1-81a1-a1a1a1a1a1a1', html_body)
+        self.assertNotIn(b'b2b2b2b2-b2b2-42b2-82b2-b2b2b2b2b2b2', html_body)
+        _, _, markdown = self.get(f'/artifacts/{artifact}', {'Accept': 'text/markdown'})
+        self.assertNotIn(b'Practices about this', markdown)
+
+        conn = get_db()
+        try:
+            conn.execute("UPDATE artifacts SET title='Review a patch carefully', slug='review-a-patch-carefully' WHERE id=?", (artifact,))
+            conn.commit()
+        finally:
+            conn.close()
+        _, _, renamed = self.get(f'/api/practices/{owner_bot_new}/context')
+        self.assertIn(b'Review a patch carefully', renamed)
+        self.assertIn(b'"id":"' + artifact.encode() + b'"', renamed)
+
+        conn = get_db()
+        try:
+            conn.execute("UPDATE artifacts SET deleted_at='2026-12-07T00:00:00Z', slug='!deleted-' || id WHERE id=?", (artifact,))
+            replacement = '51515151-5151-4151-8151-515151515151'
+            conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug) VALUES (?, ?, 'skill', 'Review a patch', 'review-a-patch')", (replacement, owner))
+            conn.commit()
+        finally:
+            conn.close()
+        _, _, removed = self.get(f'/artifacts/{artifact}')
+        self.assertIn(b'has been removed', removed)
+        _, _, reused = self.get(f'/u/{owner}/skills/review-a-patch')
+        self.assertIn(b'/artifacts/' + replacement.encode(), reused)
+        _, _, context = self.get(f'/api/practices/{owner_bot_new}/context')
+        self.assertIn(b'"id":"' + artifact.encode() + b'"', context)
+        self.assertIn(b'"removed":true', context)
+
     def test_artifact_http_negotiates_markdown_and_downloads_apm_skill(self):
         from server.db import get_db
         profile = '12121212-1212-4212-8212-121212121212'
@@ -300,6 +367,17 @@ class MinimalServerTests(unittest.TestCase):
                 self.assertEqual(body["loginAvailable"], True)
                 self.assertTrue(body["profileId"])
                 self.assertIsNone(body["displayName"])
+
+                artifact_id = '81818181-8181-4181-8181-818181818181'
+                client.request("GET", "/auth/google/start?about=" + artifact_id)
+                subject_start = client.getresponse()
+                subject_state = parse_qs(urlsplit(subject_start.getheader("Location")).query)["state"][0]
+                subject_cookies = "; ".join(item.split(";", 1)[0] for item in subject_start.msg.get_all("Set-Cookie"))
+                with patch.object(google_login, "google_subject", return_value="http-test-subject"):
+                    client.request("GET", "/auth/google/callback?code=simulated&state=" + subject_state, headers={"Cookie": subject_cookies})
+                    subject_callback = client.getresponse()
+                    self.assertEqual(subject_callback.status, 303)
+                    self.assertEqual(subject_callback.getheader("Location"), "/#/?about=" + artifact_id)
             finally:
                 client.close()
 

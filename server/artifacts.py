@@ -16,7 +16,7 @@ def _slug(title):
 
 def _allocate(conn, profile, category, title, exclude=None):
     base = _slug(title); slug = base; n = 2
-    while conn.execute("SELECT 1 FROM artifacts WHERE profile_id=? AND category=? AND slug=? AND id != COALESCE(?, '')", (profile, category, slug, exclude)).fetchone():
+    while conn.execute("SELECT 1 FROM artifacts WHERE profile_id=? AND category=? AND slug=? AND deleted_at IS NULL AND id != COALESCE(?, '')", (profile, category, slug, exclude)).fetchone():
         slug = f"{base}-{n}"; n += 1
     return slug
 
@@ -75,6 +75,16 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         handler.send_json(200,{"items":items,"examples":{"skill":[{"name":"Anthropic Skills","url":"https://github.com/anthropics/skills/tree/main/skills"},{"name":"Matt Pocock's Skills","url":"https://github.com/mattpocock/skills"}],"bundle":[{"name":"Awesome Copilot","url":"https://github.com/github/awesome-copilot"},{"name":"Awesome Claude Skills","url":"https://github.com/ComposioHQ/awesome-claude-skills"}]}})
         return True
     if path != "/api/artifacts" and not re.fullmatch(r"/api/artifacts/[0-9a-fA-F-]{36}", path): return False
+    if handler.command in ("GET", "HEAD") and path != "/api/artifacts":
+        artifact_id = path.rsplit("/", 1)[-1]
+        row = conn.execute("SELECT a.*, p.display_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id WHERE a.id=?", (artifact_id,)).fetchone()
+        if row is None:
+            handler.send_json(404, {"error": "Artifact not found."})
+        else:
+            from server.public_artifacts import share_labeled_artifact
+            labeled = share_labeled_artifact(conn, row)
+            handler.send_json(200, {"item": {"id": artifact_id, "title": row["title"], "category": row["category"], "permalink": f"/artifacts/{artifact_id}", "sharePath": labeled["share_path"], "removed": bool(row["deleted_at"])}})
+        return True
     if handler.command not in ("POST", "PATCH", "DELETE"):
         handler.send_response(405); handler.send_header("Allow", "POST, PATCH, DELETE"); handler.end_headers(); return True
     from server.api import _body, _same_origin, MAX_CONTRIBUTION_REQUEST_BYTES
@@ -118,7 +128,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
             allowed=row["profile_id"] in member_ids(conn,profile_id)
     if not allowed: conn.rollback(); handler.send_json(404,{"error":"Artifact not found."}); return True
     if handler.command=="DELETE":
-        conn.execute("UPDATE artifacts SET deleted_at=?,instructions='',description='' WHERE id=?",(datetime.now(timezone.utc).isoformat(),aid)); conn.commit(); handler.send_json(200,{"deleted":True}); return True
+        conn.execute("UPDATE artifacts SET deleted_at=?,instructions='',description='',slug='!deleted-' || id WHERE id=?",(datetime.now(timezone.utc).isoformat(),aid)); conn.commit(); handler.send_json(200,{"deleted":True}); return True
     try:
         payload = _body(handler, MAX_CONTRIBUTION_REQUEST_BYTES)
         candidate_source = payload.get("sourceUrl")
