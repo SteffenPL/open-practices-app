@@ -15,7 +15,7 @@ def now_iso() -> str:
 
 
 def _safe_url(value: object, image: bool = False) -> bool:
-    if not isinstance(value, str) or len(value) > 4096:
+    if not isinstance(value, str):
         return False
     if image and value.startswith("data:image/"):
         if len(value) > 420_000:
@@ -33,6 +33,8 @@ def _safe_url(value: object, image: bool = False) -> bool:
                 or (mime.endswith("jpeg;base64") and data.startswith(b"\xff\xd8\xff"))
                 or (mime.endswith("gif;base64") and data.startswith((b"GIF87a", b"GIF89a")))
                 or (mime.endswith("webp;base64") and len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"))
+    if len(value) > 4096:
+        return False
     parsed = urlparse(value)
     return parsed.scheme in ("http", "https") and bool(parsed.netloc) and not parsed.username and not parsed.password
 
