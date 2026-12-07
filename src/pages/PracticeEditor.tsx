@@ -80,6 +80,11 @@ export interface PracticeItem {
   parent_practice_id?: string | null
   parent_permalink?: string | null
   author: { id: string; display_name: string; picture_url?: string | null }
+  like_count?: number
+  liked_by_me?: boolean
+  use_count?: number
+  used_by_me?: boolean
+  used_at?: string | null
 }
 
 export interface ReplyItem {
@@ -91,6 +96,8 @@ export interface ReplyItem {
   permalink: string
   reply_to_id: string | null
   author: PracticeItem['author']
+  like_count?: number
+  liked_by_me?: boolean
 }
 
 export function PracticeBody({ body }: { body: Record<string, unknown> }) {
@@ -104,6 +111,37 @@ export function PracticeCard({ item }: { item: PracticeItem }) {
   return <article className="practice-card">
     <header className="practice-byline"><span className="practice-avatar" aria-hidden="true">{item.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{item.author.display_name}</strong><time dateTime={item.published_at}>{new Date(item.published_at).toLocaleString()}</time></header>
     <PracticeBody body={item.body} />
-    <footer><Link to={`/practices/${item.id}`} aria-label="Open Practice">Open discussion</Link></footer>
+    <footer><Link to={`/practices/${item.id}`} aria-label="Open Practice">Open discussion</Link><ReactionActions target="practices" id={item.id} likeCount={item.like_count ?? 0} liked={item.liked_by_me ?? false} useCount={item.use_count} used={item.used_by_me} /></footer>
   </article>
+}
+
+export function ReactionActions({ target, id, likeCount, liked, useCount, used }: { target: 'practices' | 'replies'; id: string; likeCount: number; liked: boolean; useCount?: number; used?: boolean }) {
+  const { session } = usePublicSession()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [likeState, setLikeState] = useState({ count: likeCount, active: liked })
+  const [useReactionState, setUseReactionState] = useState({ count: useCount ?? 0, active: used ?? false })
+  async function toggle(reaction: 'like' | 'use') {
+    if (!session?.signedIn || busy) return
+    setBusy(true); setError('')
+    const oldLike = likeState
+    const oldUse = useReactionState
+    try {
+      const active = reaction === 'like' ? likeState.active : useReactionState.active
+      const response = await fetch(`/api/${target}/${encodeURIComponent(id)}/${reaction}`, { method: active ? 'DELETE' : 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error || 'Could not update reaction.')
+      if (reaction === 'like') setLikeState({ count: payload.count, active: payload.active })
+      else setUseReactionState({ count: payload.count, active: payload.active })
+    } catch (cause) {
+      setLikeState(oldLike); setUseReactionState(oldUse)
+      setError(cause instanceof Error ? cause.message : 'Could not update reaction.')
+    } finally { setBusy(false) }
+  }
+  return <span className="reaction-actions">
+    <button type="button" aria-pressed={likeState.active} disabled={!session?.signedIn || busy} onClick={() => void toggle('like')}>Like · {likeState.count}</button>
+    {target === 'practices' && <button type="button" aria-pressed={useReactionState.active} disabled={!session?.signedIn || busy} onClick={() => void toggle('use')}>I use it · {useReactionState.count}</button>}
+    {!session?.signedIn && <a href="/auth/google/start">Sign in to react</a>}
+    {error && <span role="alert" className="reaction-error">{error}</span>}
+  </span>
 }

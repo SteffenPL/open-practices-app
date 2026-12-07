@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import './profile.css'
 import { ListingCollection } from './ListingCollection'
+import { UsedPractices } from './UsedPractices'
 
 interface ProfileIdentity {
   id: string
@@ -36,6 +37,6 @@ export function ProfilePage() {
         {profile.githubHandle && <p className="profile-github">@{profile.githubHandle.replace(/^@/, '')}</p>}
       </div>
     </section> : <p role="status">Profile not found.</p>}
-    {!loading && profile && <ListingCollection profileId={profile.id} />}
+    {!loading && profile && <><UsedPractices profileId={profile.id} /><ListingCollection profileId={profile.id} /></>}
   </main>
 }

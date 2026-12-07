@@ -70,6 +70,18 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         );
         CREATE INDEX IF NOT EXISTS github_listings_profile_category
             ON github_listings(profile_id, category, created_at DESC);
+        CREATE TABLE IF NOT EXISTS practice_reactions (
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            target_type TEXT NOT NULL CHECK (target_type IN ('practice', 'reply')),
+            target_id TEXT NOT NULL,
+            reaction TEXT NOT NULL CHECK (reaction IN ('like', 'use')),
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (profile_id, target_type, target_id, reaction)
+        );
+        CREATE INDEX IF NOT EXISTS practice_reactions_target
+            ON practice_reactions(target_type, target_id, reaction, created_at);
+        CREATE INDEX IF NOT EXISTS practice_reactions_profile_use
+            ON practice_reactions(profile_id, reaction, created_at DESC);
         """
     )
     # Existing installs get the relationship column without rebuilding the table.

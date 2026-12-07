@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { PracticeCard, PracticeBody, PracticeEditor, type PracticeItem, type ReplyItem } from './PracticeEditor'
+import { PracticeCard, PracticeBody, PracticeEditor, ReactionActions, type PracticeItem, type ReplyItem } from './PracticeEditor'
 
 export function PracticePage() {
   const { id = '' } = useParams()
@@ -49,7 +49,7 @@ export function PracticePage() {
           {reply.reply_to_id && <p className="reply-target">Reply to <Link to={`/practices/${id}?reply=${reply.reply_to_id}`}>an earlier reply</Link></p>}
           <header className="practice-byline"><span className="practice-avatar" aria-hidden="true">{reply.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{reply.author.display_name}</strong><time dateTime={reply.published_at}>{new Date(reply.published_at).toLocaleString()}</time></header>
           <PracticeBody body={reply.body} />
-          <footer><Link to={`/practices/${id}?reply=${reply.id}`}>Link to reply</Link><button type="button" onClick={() => { setReplyTo(reply.id); setSearchParams({ reply: reply.id }) }}>Reply to this</button></footer>
+          <footer><Link to={`/practices/${id}?reply=${reply.id}`}>Link to reply</Link><button type="button" onClick={() => { setReplyTo(reply.id); setSearchParams({ reply: reply.id }) }}>Reply to this</button><ReactionActions target="replies" id={reply.id} likeCount={reply.like_count ?? 0} liked={reply.liked_by_me ?? false} /></footer>
         </article>)}
         <PracticeEditor key={replyTo ?? 'discussion'} discussionId={id} replyToId={replyTo} onPublished={published => {
           if ('practice_id' in published) setReplies(current => [...current, published])

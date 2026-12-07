@@ -64,6 +64,20 @@ def _profile_for_actor(actor, conn):
     return get_profile(conn, actor["profile_id"])
 
 
+def _viewer_profile_id(handler, conn):
+    """Resolve the stable original profile for an optional human or bot viewer."""
+    actor = _bearer_actor(handler, conn)
+    if actor:
+        return actor["profile_id"]
+    subject = google_login.session_owner(handler)
+    if subject is None:
+        return None
+    from server.profiles import ensure_profile
+    profile = ensure_profile(conn, subject)
+    conn.commit()
+    return profile["id"]
+
+
 def _profile_dto(profile):
     return {
         "id": profile["id"],
@@ -83,6 +97,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         from server.bots import handle_routes as handle_bot_routes
         if handle_bot_routes(handler, conn, path, query):
             return True
+        from server.reactions import handle_routes as handle_reaction_routes
+        if handle_reaction_routes(handler, conn, path, query):
+            return True
         from server.listings import handle_routes as handle_listing_routes
         if handle_listing_routes(handler, conn, path, query):
             return True
@@ -93,6 +110,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 except (ValueError, TypeError):
                     handler.send_json(400, {"error": "Invalid feed pagination."})
                     return True
+                from server.reactions import decorate_practices
+                decorate_practices(conn, items, _viewer_profile_id(handler, conn))
                 handler.send_json(200, {"items": items, "has_more": more})
                 return True
             if handler.command == "POST":
@@ -120,6 +139,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     conn.rollback()
                     handler.send_json(400, {"error": str(exc)})
                     return True
+                from server.reactions import decorate_practices
+                decorate_practices(conn, [item], profile["id"])
                 handler.send_json(201, {"item": item})
                 return True
             _method_not_allowed(handler, "GET, HEAD, POST")
@@ -134,7 +155,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     if get_practice(conn, practice_id) is None:
                         handler.send_json(404, {"error": "Practice not found."})
                     else:
-                        handler.send_json(200, {"items": list_replies(conn, practice_id)})
+                        from server.reactions import decorate_replies
+                        handler.send_json(200, {"items": decorate_replies(conn, list_replies(conn, practice_id), _viewer_profile_id(handler, conn))})
                     return True
                 if handler.command == "POST":
                     actor = _bearer_actor(handler, conn)
@@ -166,6 +188,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         conn.rollback()
                         handler.send_json(400, {"error": str(exc)})
                         return True
+                    from server.reactions import decorate_replies
+                    decorate_replies(conn, [item], profile["id"])
                     handler.send_json(201, {"item": item})
                     return True
                 _method_not_allowed(handler, "GET, POST")
@@ -178,7 +202,10 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             if item is None:
                 handler.send_json(404, {"error": "Practice not found."})
             else:
-                handler.send_json(200, {"item": item, "replies": list_replies(conn, practice_id), "child_practices": list_children(conn, practice_id)})
+                from server.reactions import decorate_practices, decorate_replies
+                viewer_id = _viewer_profile_id(handler, conn)
+                decorate_practices(conn, [item], viewer_id)
+                handler.send_json(200, {"item": item, "replies": decorate_replies(conn, list_replies(conn, practice_id), viewer_id), "child_practices": decorate_practices(conn, list_children(conn, practice_id), viewer_id)})
             return True
 
         if path == "/api/profile":

@@ -109,6 +109,59 @@ class PracticesApiTests(unittest.TestCase):
         _, readwrite = self.request("POST", "/api/tokens", {"tier": "read-write"}, cookie)
         self.assertEqual(self.request("POST", f"/api/practices/{original['item']['id']}/replies", {"body": body}, bearer=readwrite["token"])[0], 201)
 
+    def test_likes_and_use_are_independent_reversible_and_publicly_listed(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "reaction-reader", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Useful practice."}]}]}}
+        _, original = self.request("POST", "/api/practices", {"body": body}, cookie)
+        item = original["item"]
+        practice_id = item["id"]
+        profile_id = item["author"]["id"]
+
+        # INSERT OR IGNORE makes repeated set requests idempotent.
+        self.assertEqual(self.request("POST", f"/api/practices/{practice_id}/like", cookie=cookie)[1]["count"], 1)
+        self.assertEqual(self.request("POST", f"/api/practices/{practice_id}/like", cookie=cookie)[1]["count"], 1)
+        _, token = self.request("POST", "/api/tokens", {"tier": "read-write"}, cookie)
+        used = self.request("POST", f"/api/practices/{practice_id}/use", bearer=token["token"])
+        self.assertEqual(used[0], 200)
+        self.assertTrue(used[1]["active"])
+        self.assertIsNotNone(used[1]["created_at"])
+
+        detail = self.request("GET", f"/api/practices/{practice_id}", cookie=cookie)[1]
+        self.assertEqual(detail["item"]["like_count"], 1)
+        self.assertTrue(detail["item"]["liked_by_me"])
+        self.assertEqual(detail["item"]["use_count"], 1)
+        self.assertTrue(detail["item"]["used_by_me"])
+        used_collection = self.request("GET", f"/api/profile/{profile_id}/used")[1]["items"]
+        self.assertEqual([record["id"] for record in used_collection], [practice_id])
+        self.assertEqual(used_collection[0]["used_at"], used[1]["created_at"])
+
+        _, reply = self.request("POST", f"/api/practices/{practice_id}/replies", {"body": body}, cookie)
+        reply_id = reply["item"]["id"]
+        self.assertEqual(self.request("POST", f"/api/replies/{reply_id}/like", cookie=cookie)[1]["count"], 1)
+        replies = self.request("GET", f"/api/practices/{practice_id}/replies", cookie=cookie)[1]["items"]
+        self.assertEqual(replies[0]["like_count"], 1)
+        self.assertTrue(replies[0]["liked_by_me"])
+
+        self.assertEqual(self.request("DELETE", f"/api/practices/{practice_id}/like", cookie=cookie)[1]["count"], 0)
+        self.assertEqual(self.request("DELETE", f"/api/practices/{practice_id}/use", bearer=token["token"])[1]["count"], 0)
+        home_item = next(x for x in self.request("GET", "/api/practices", cookie=cookie)[1]["items"] if x["id"] == practice_id)
+        self.assertEqual(home_item["like_count"], 0)
+        self.assertFalse(home_item["liked_by_me"])
+        self.assertEqual(home_item["use_count"], 0)
+        self.assertFalse(home_item["used_by_me"])
+        self.assertEqual(self.request("GET", f"/api/profile/{profile_id}/used")[1]["items"], [])
+
+    def test_use_is_practice_only_and_reactions_require_writer_access(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "reaction-owner", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "A."}]}]}}
+        _, original = self.request("POST", "/api/practices", {"body": body}, cookie)
+        _, reply = self.request("POST", f"/api/practices/{original['item']['id']}/replies", {"body": body}, cookie)
+        self.assertEqual(self.request("POST", f"/api/replies/{reply['item']['id']}/use", cookie=cookie)[0], 404)
+        _, readonly = self.request("POST", "/api/tokens", {"tier": "read-only"}, cookie)
+        self.assertEqual(self.request("POST", f"/api/practices/{original['item']['id']}/like", bearer=readonly["token"])[0], 403)
+
 
 if __name__ == "__main__":
     unittest.main()
