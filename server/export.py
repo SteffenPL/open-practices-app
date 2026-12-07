@@ -14,7 +14,7 @@ def _rows(conn, sql: str, values=(), *, body=False):
     return result
 
 
-def build_export(conn, profile_ids: list[str]) -> dict:
+def build_export(conn, profile_ids: list[str], *, include_identity_preferences: bool = False) -> dict:
     """Read all export collections in the caller's open read transaction."""
     marks = ",".join("?" for _ in profile_ids)
     profiles = _rows(conn,
@@ -38,7 +38,12 @@ def build_export(conn, profile_ids: list[str]) -> dict:
     tokens = _rows(conn,
         f"SELECT id, owner_profile_id AS profile_id, bot_id, name, tier, created_at, expires_at, parent_token_id, revoked_at FROM access_tokens WHERE owner_profile_id IN ({marks}) ORDER BY created_at, id",
         profile_ids)
-    return {"version": 1, "profiles": profiles, "practices": practices, "replies": replies,
+    identity_preferences = []
+    if include_identity_preferences:
+        identity_preferences = _rows(conn,
+            f"SELECT profile_id, display_name, picture_url, custom_display_name, custom_picture FROM profile_identity_preferences WHERE profile_id IN ({marks}) ORDER BY profile_id",
+            profile_ids)
+    return {"version": 1, "profiles": profiles, "identityPreferences": identity_preferences, "practices": practices, "replies": replies,
             "skills": [item for item in listings if item["category"] == "skill"],
             "bundles": [item for item in listings if item["category"] == "bundle"],
             "likes": [item for item in reactions if item["reaction"] == "like"],
@@ -82,7 +87,7 @@ def handle_routes(handler, conn, path: str) -> bool:
         from server.profiles import ensure_profile
         from server.groups import member_ids
         profile_ids = member_ids(conn, ensure_profile(conn, subject)["id"])
-    result = build_export(conn, profile_ids)
+    result = build_export(conn, profile_ids, include_identity_preferences=actor is None)
     conn.commit()
     handler.send_response(200)
     handler.send_header("Content-Type", "application/json; charset=utf-8")

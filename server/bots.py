@@ -129,9 +129,7 @@ def issue_token(conn: sqlite3.Connection, profile_id: str, data: dict, *, parent
         expires = min(expires, datetime.fromisoformat(parent["expires_at"].replace("Z", "+00:00")))
         if expires <= now:
             raise ValueError("expiresAt must be in the future and no later than the issuing token.")
-    bot_id = data.get("botId") or (parent["bot_id"] if parent else None)
-    if not bot_id and not parent:
-        bot_id = ensure_default_bot(conn, profile_id)["id"]
+    bot_id = data.get("botId") or ensure_default_bot(conn, profile_id)["id"]
     if not isinstance(bot_id, str):
         raise ValueError("Choose a bot owned by this profile.")
     bot = conn.execute("SELECT id FROM bots WHERE id = ? AND owner_profile_id = ?", (bot_id, profile_id)).fetchone()
@@ -200,8 +198,19 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
     """Handle private bot and token routes. Human OAuth owns these settings routes."""
     if not (path == "/api/bots" or path.startswith("/api/bots/") or path == "/api/tokens" or path.startswith("/api/tokens/")):
         return False
-    initialize_bot_schema(conn)
+    # Schema is initialized by get_db before request dispatch. executescript here
+    # would implicitly commit an in-flight authorization transaction.
     from server.api import _bearer_actor, _method_not_allowed, _profile_for, _same_origin
+    write_route = (handler.command == "POST" or handler.command == "PATCH" or handler.command == "DELETE")
+    payload = None
+    if handler.command in ("POST", "PATCH"):
+        try:
+            payload = _body(handler)
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            handler.send_json(400, {"error": str(exc)})
+            return True
+    if write_route and not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     has_authorization = handler.headers.get("Authorization") is not None
     actor = _bearer_actor(handler, conn) if has_authorization else None
     if actor is False:
@@ -240,7 +249,9 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
         return True
 
     ensure_default_bot(conn, profile_id)
-    conn.commit()
+    # Keep profile/group authorization and the eventual mutation in one transaction.
+    if not write_route:
+        conn.commit()
     if path == "/api/bots":
         if handler.command in ("GET", "HEAD"):
             if not require_admin(): return True
@@ -250,7 +261,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
         if handler.command == "POST":
             if not require_admin() or not require_origin_for_human(): return True
             try:
-                data = _body(handler)
+                data = payload
                 name = data.get("name")
                 if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
                     raise ValueError("Bot name must be between 1 and 80 characters.")
@@ -278,7 +289,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
             if not allowed:
                 handler.send_json(403, {"error": "This access token cannot edit that bot."}); return True
         try:
-            changes = _body(handler)
+            changes = payload
             if not changes or any(k not in ("name", "pictureUrl") for k in changes): raise ValueError("Only name and pictureUrl can be changed.")
             assignments, values = [], []
             if "name" in changes:
@@ -310,7 +321,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
         if handler.command == "POST":
             if not require_admin() or not require_origin_for_human(): return True
             try:
-                data = _body(handler)
+                data = payload
                 token_owner = profile_id
                 if actor is None:
                     requested_bot_id = data.get("botId")

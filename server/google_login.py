@@ -70,7 +70,7 @@ def reply(handler, status, message="", location=None, cookies=()):
     handler.wfile.write(payload)
 
 
-def google_subject(code, verifier, client_id, client_secret):
+def google_subject(code, verifier, client_id, client_secret, include_profile=False):
     # Both calls use fixed Google HTTPS endpoints. Tokens exist only for this request.
     params = urlencode(dict(code=code, code_verifier=verifier, client_id=client_id,
                             client_secret=client_secret, redirect_uri=CALLBACK,
@@ -80,9 +80,12 @@ def google_subject(code, verifier, client_id, client_secret):
     request = Request("https://openidconnect.googleapis.com/v1/userinfo",
                       headers={"Authorization": "Bearer " + token})
     with urlopen(request, timeout=10) as response:
-        subject = json.load(response)["sub"]
+        userinfo = json.load(response)
+        subject = userinfo["sub"]
     if not isinstance(subject, str) or not subject:
         raise ValueError("Missing Google subject")
+    if include_profile:
+        return {"subject": subject, "display_name": userinfo.get("name"), "picture_url": userinfo.get("picture")}
     return subject
 
 
@@ -127,8 +130,8 @@ def handle_google(handler, path):
             try:
                 profile = ensure_profile(conn, owner)
                 from server.groups import primary_id, member_ids
-                from server.profiles import get_profile
-                profile = get_profile(conn, primary_id(conn, profile["id"]))
+                from server.profiles import get_group_profile
+                profile = get_group_profile(conn, profile["id"])
                 conn.commit()
                 response.update({
                     "profileId": profile["id"],
@@ -198,7 +201,12 @@ def handle_google(handler, path):
             reply(handler, 403, "Sign in again to link these accounts.", cookies=[clear_link])
             return True
         try:
-            owner = google_subject(query["code"][0], verifier, client_id, secret)
+            identity = google_subject(query["code"][0], verifier, client_id, secret, include_profile=True)
+            if isinstance(identity, dict):
+                owner = identity["subject"]
+                display_name, picture_url = identity.get("display_name"), identity.get("picture_url")
+            else:  # Keep integrations that replace google_subject with a subject-only mock compatible.
+                owner, display_name, picture_url = identity, None, None
         except (URLError, OSError, ValueError, TypeError, KeyError):
             reply(handler, 502, "Sign-in could not be completed.", cookies=[clear, clear_link])
             return True
@@ -212,7 +220,7 @@ def handle_google(handler, path):
             conn = get_db()
             try:
                 source = ensure_profile(conn, source_subject)
-                target = ensure_profile(conn, owner)
+                target = ensure_profile(conn, owner, display_name, picture_url)
                 link_profiles(conn, source["id"], target["id"])
                 conn.commit()
             except ValueError as exc:
@@ -223,5 +231,13 @@ def handle_google(handler, path):
                 conn.close()
             reply(handler, 303, location="/#/settings", cookies=[clear_link])
             return True
+        from server.db import get_db
+        from server.profiles import ensure_profile
+        conn = get_db()
+        try:
+            ensure_profile(conn, owner, display_name, picture_url)
+            conn.commit()
+        finally:
+            conn.close()
         reply(handler, 303, location="/", cookies=[clear, cookie(SESSION, sign(SESSION, owner, 3600), 3600)])
     return True

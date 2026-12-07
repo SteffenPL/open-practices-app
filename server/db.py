@@ -43,6 +43,13 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
             primary_profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS profile_identity_preferences (
+            profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+            display_name TEXT,
+            picture_url TEXT,
+            custom_display_name INTEGER NOT NULL DEFAULT 0,
+            custom_picture INTEGER NOT NULL DEFAULT 0
+        );
         CREATE INDEX IF NOT EXISTS profile_group_members_primary
             ON profile_group_members(primary_profile_id, profile_id);
         CREATE TABLE IF NOT EXISTS practices (
@@ -96,6 +103,10 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             ON practice_reactions(profile_id, reaction, created_at DESC);
         """
     )
+    profile_columns = {row[1] for row in conn.execute("PRAGMA table_info(profiles)")}
+    for name in ("display_name_custom", "picture_custom"):
+        if name not in profile_columns:
+            conn.execute(f"ALTER TABLE profiles ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
     from server.bots import initialize_bot_schema
     initialize_bot_schema(conn)
     # Existing installs get the relationship column without rebuilding the table.

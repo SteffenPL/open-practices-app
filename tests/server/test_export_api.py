@@ -43,6 +43,7 @@ class ExportApiTests(unittest.TestCase):
     def test_linked_export_keeps_duplicate_records_attributed_and_unlink_changes_scope(self):
         from server.db import get_db
         from server.profiles import ensure_profile
+        from server.profiles import update_profile
         from server.groups import link_profiles, unlink_profile
         conn = get_db()
         first = ensure_profile(conn, "owner-a")
@@ -54,6 +55,7 @@ class ExportApiTests(unittest.TestCase):
         conn.execute("INSERT INTO github_listings(id,profile_id,category,name,source_url,github_owner,github_repo) VALUES ('l1',?,'skill','same','https://github.com/acme/x','acme','x'), ('l2',?,'skill','same','https://github.com/acme/x','acme','x')", (first["id"], second["id"]))
         conn.execute("INSERT INTO practice_reactions(profile_id,target_type,target_id,reaction,created_at) VALUES (?, 'practice','outside','like','one'), (?, 'practice','outside','like','two')", (first["id"], second["id"]))
         link_profiles(conn, first["id"], second["id"])
+        update_profile(conn, first["id"], {"displayName": "Chosen owner", "pictureUrl": "https://example.test/chosen.png"})
         conn.commit(); conn.close()
 
         status, data, headers = self.request("GET", "/api/profile/export", cookie=self.cookie)
@@ -62,6 +64,8 @@ class ExportApiTests(unittest.TestCase):
         self.assertEqual({item["profile_id"] for item in data["practices"]}, {first["id"], second["id"]})
         self.assertEqual([item["id"] for item in data["skills"]], ["l1", "l2"])
         self.assertEqual({item["profile_id"] for item in data["likes"]}, {first["id"], second["id"]})
+        self.assertEqual(len(data["identityPreferences"]), 2)
+        self.assertEqual({item["display_name"] for item in data["identityPreferences"]}, {"Chosen owner"})
         self.assertNotIn("outside", {item["id"] for item in data["practices"]})
 
         conn = get_db(); unlink_profile(conn, first["id"], second["id"]); conn.commit(); conn.close()

@@ -84,6 +84,13 @@ class BotsApiTests(unittest.TestCase):
         _, first_bot = self.request("GET", "/api/bots", cookie=self.cookie)
         default_bot = first_bot["items"][0]
         _, second_bot = self.request("POST", "/api/bots", {"name": "Sibling"}, cookie=self.cookie)
+        _, non_default_issuer = self.request("POST", "/api/tokens", {
+            "name": "non-default issuer", "tier": "read-write-admin", "botId": second_bot["id"],
+        }, cookie=self.cookie)
+        _, delegated_from_non_default = self.request("POST", "/api/tokens", {
+            "name": "default scoped child", "tier": "read-only",
+        }, bearer=non_default_issuer["token"])
+        self.assertEqual(delegated_from_non_default["botId"], default_bot["id"])
         _, root = self.request("POST", "/api/tokens", {
             "name": "root admin", "tier": "read-write-admin", "botId": default_bot["id"],
             "expiresAt": (datetime.now(timezone.utc) + timedelta(days=20)).date().isoformat(),

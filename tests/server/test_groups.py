@@ -1,14 +1,13 @@
 import sqlite3
 import unittest
 from unittest.mock import patch
-from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from server.db import initialize_schema
 from server.groups import choose_primary, group_members, link_profiles, member_ids, primary_id, unlink_profile
 from server.listings import add_listing, list_profile_listings
 from server.reactions import decorate_practices, list_used, set_reaction
-from server.profiles import ensure_profile
+from server.profiles import ensure_profile, get_group_profile, get_profile, update_profile
 from server.profiles import list_profile_activity, list_profile_practices
 from server.api import _profile_for, _profile_for_actor
 
@@ -25,6 +24,13 @@ class GroupTests(unittest.TestCase):
     def tearDown(self):
         self.conn.close()
 
+    def test_original_admin_cannot_replace_the_groups_chosen_identity(self):
+        link_profiles(self.conn, self.a["id"], self.b["id"])
+        update_profile(self.conn, self.a["id"], {"displayName": "Shared identity"})
+        update_profile(self.conn, self.a["id"], {"displayName": "Original only"}, merged_view=False)
+        self.assertEqual(get_group_profile(self.conn, self.b["id"])["display_name"], "Shared identity")
+        self.assertEqual(get_profile(self.conn, self.a["id"])["display_name"], "Original only")
+
     def test_link_switch_and_unlink_preserve_original_membership(self):
         link_profiles(self.conn, self.a["id"], self.b["id"])
         self.assertEqual(member_ids(self.conn, self.b["id"]), sorted([self.a["id"], self.b["id"]]))
@@ -36,12 +42,35 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(member_ids(self.conn, self.a["id"]), [self.a["id"]])
         self.assertEqual(member_ids(self.conn, self.b["id"]), [self.b["id"]])
 
+    def test_group_identity_keeps_custom_choice_and_restores_originals_after_unlink(self):
+        self.conn.execute("UPDATE profiles SET display_name='Ada', picture_url='ada.png' WHERE id=?", (self.a["id"],))
+        self.conn.execute("UPDATE profiles SET display_name='Grace', picture_url='grace.png' WHERE id=?", (self.b["id"],))
+        link_profiles(self.conn, self.a["id"], self.b["id"])
+        self.assertEqual(get_group_profile(self.conn, self.b["id"])["display_name"], "Ada")
+        choose_primary(self.conn, self.a["id"], self.b["id"])
+        self.assertEqual((get_group_profile(self.conn, self.a["id"])["display_name"], get_group_profile(self.conn, self.a["id"])["picture_url"]), ("Grace", "grace.png"))
+        update_profile(self.conn, self.b["id"], {"displayName": "Chosen", "pictureUrl": "chosen.png"})
+        choose_primary(self.conn, self.a["id"], self.a["id"])
+        self.assertEqual((get_group_profile(self.conn, self.a["id"])["display_name"], get_group_profile(self.conn, self.a["id"])["picture_url"]), ("Chosen", "chosen.png"))
+        unlink_profile(self.conn, self.a["id"], self.b["id"])
+        self.assertEqual((get_profile(self.conn, self.a["id"])["display_name"], get_profile(self.conn, self.a["id"])["picture_url"]), ("Ada", "ada.png"))
+        self.assertEqual((get_profile(self.conn, self.b["id"])["display_name"], get_profile(self.conn, self.b["id"])["picture_url"]), ("Grace", "grace.png"))
+
+    def test_unedited_group_identity_uses_new_primary_defaults(self):
+        self.conn.execute("UPDATE profiles SET display_name='Ada', picture_url='ada.png' WHERE id=?", (self.a["id"],))
+        self.conn.execute("UPDATE profiles SET display_name='Grace', picture_url='grace.png' WHERE id=?", (self.b["id"],))
+        link_profiles(self.conn, self.a["id"], self.b["id"])
+        choose_primary(self.conn, self.a["id"], self.b["id"])
+        self.assertEqual((get_group_profile(self.conn, self.a["id"])["display_name"], get_group_profile(self.conn, self.a["id"])["picture_url"]), ("Grace", "grace.png"))
+
     def test_human_sessions_use_primary_while_bearer_actors_keep_original_owner(self):
         link_profiles(self.conn, self.a["id"], self.b["id"])
+        self.conn.commit()
         class Handler:
             headers = {}
         with patch("server.google_login.session_owner", return_value="b"):
-            human = _profile_for(Handler(), self.conn)
+            human = _profile_for(Handler(), self.conn, write=True)
+        self.assertTrue(self.conn.in_transaction, "profile scope must remain locked through the caller's write")
         bot = _profile_for_actor({"profile_id": self.b["id"]}, self.conn)
         self.assertEqual(human["id"], self.a["id"])
         self.assertEqual(bot["id"], self.b["id"])

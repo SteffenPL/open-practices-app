@@ -92,11 +92,14 @@ class GoogleLoginTests(unittest.TestCase):
         self.assertTrue(login.handle_google(callback, "/auth/google/callback"))
         self.assertEqual(callback.status, 403)
         callback = Request(callback.path, flow_cookie + "; " + login_cookie("source-subject"))
-        with patch.object(login, "google_subject", return_value="target-subject"), patch("server.db.get_db", return_value=SharedConnection()):
+        with patch.object(login, "google_subject", return_value={"subject": "target-subject", "display_name": "Target Person", "picture_url": "https://example.test/target.png"}), patch("server.db.get_db", return_value=SharedConnection()):
             self.assertTrue(login.handle_google(callback, "/auth/google/callback"))
         self.assertEqual(callback.status, 303)
         self.assertEqual(dict(callback.response_headers)["Location"], "/#/settings")
         self.assertFalse(any(name == "Set-Cookie" and value.startswith(login.SESSION + "=") for name, value in callback.response_headers))
         target = conn.execute("SELECT id FROM profiles WHERE google_subject='target-subject'").fetchone()[0]
         self.assertEqual(member_ids(conn, source["id"]), sorted([source["id"], target]))
+        profile = conn.execute("SELECT display_name, picture_url FROM profiles WHERE id=?", (target,)).fetchone()
+        self.assertEqual(tuple(profile), ("Target Person", "https://example.test/target.png"))
+        self.assertNotIn("access_token", {row[1] for row in conn.execute("PRAGMA table_info(profiles)")})
         conn.close()

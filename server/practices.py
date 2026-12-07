@@ -122,7 +122,6 @@ def create_practice(conn: sqlite3.Connection, profile, body: dict, parent_practi
         (practice_id, profile["id"], serialized, published_at, published_at, parent_practice_id,
          "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None),
     )
-    conn.commit()
     return get_practice(conn, practice_id)
 
 
@@ -221,7 +220,6 @@ def create_reply(conn: sqlite3.Connection, profile, practice_id: str, body: dict
     conn.execute("INSERT INTO practice_replies(id, practice_id, author_profile_id, body, published_at, updated_at, reply_to_id, author_actor_type, author_bot_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                  (reply_id, practice_id, profile["id"], serialized, published_at, published_at, reply_to_id,
                   "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None))
-    conn.commit()
     return get_reply(conn, reply_id)
 
 
@@ -289,7 +287,6 @@ def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
     )
     if cursor.rowcount != 1:
         return 409, None
-    conn.commit()
     return 200, fetch(conn, item_id)
 
 
@@ -308,5 +305,4 @@ def delete_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
                  (stamp, stamp, "bot" if actor and actor.get("actor_type") == "bot" else "human",
                   actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None,
                   owner_id, item_id, row["author_profile_id"]))
-    conn.commit()
     return 204

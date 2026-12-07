@@ -26,7 +26,8 @@ def get_profile(conn: sqlite3.Connection, profile_id: str) -> dict | None:
     return dict(zip(("id", "display_name", "github_handle", "picture_url"), row))
 
 
-def ensure_profile(conn: sqlite3.Connection, google_subject: str) -> dict:
+def ensure_profile(conn: sqlite3.Connection, google_subject: str, display_name: str | None = None,
+                   picture_url: str | None = None) -> dict:
     """Create or retrieve the stable profile associated with one login subject."""
     if not isinstance(google_subject, str) or not google_subject:
         raise ValueError("A Google subject is required")
@@ -35,6 +36,11 @@ def ensure_profile(conn: sqlite3.Connection, google_subject: str) -> dict:
         "ON CONFLICT (google_subject) DO NOTHING",
         (str(uuid.uuid4()), google_subject),
     )
+    if display_name or picture_url:
+        conn.execute(
+            "UPDATE profiles SET display_name=COALESCE(display_name, ?), picture_url=COALESCE(picture_url, ?) "
+            "WHERE google_subject=?", (display_name or None, picture_url or None, google_subject)
+        )
     profile = conn.execute(
         f"SELECT {_PUBLIC_COLUMNS} FROM profiles WHERE google_subject = ?",
         (google_subject,),
@@ -46,15 +52,37 @@ def ensure_profile(conn: sqlite3.Connection, google_subject: str) -> dict:
     return dict(zip(("id", "display_name", "github_handle", "picture_url"), profile))
 
 
-def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[str, object]) -> dict | None:
+def get_group_profile(conn: sqlite3.Connection, profile_id: str) -> dict | None:
+    """Return the chosen identity for the profile's current merged view."""
+    from server.groups import member_ids, primary_id
+    primary = primary_id(conn, profile_id)
+    profile = get_profile(conn, primary)
+    if profile is None:
+        return None
+    row = conn.execute(
+        "SELECT display_name, picture_url FROM profile_identity_preferences WHERE profile_id=?", (primary,)
+    ).fetchone()
+    if row:
+        profile["display_name"], profile["picture_url"] = row[0], row[1]
+    return profile
+
+
+def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[str, object], *, merged_view=True) -> dict | None:
     """Update only editable public identity fields and return the saved profile."""
     if not isinstance(changes, Mapping) or not changes:
         raise ValueError("At least one profile field is required")
     if any(key not in _PATCH_COLUMNS for key in changes):
         raise ValueError("Unsupported profile field")
 
+    grouped_primary = False
+    group_members_now = []
+    if merged_view and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='profile_identity_preferences'").fetchone():
+        from server.groups import member_ids, primary_id
+        group_members_now = member_ids(conn, profile_id)
+        grouped_primary = len(group_members_now) > 1 and primary_id(conn, profile_id) == profile_id
     assignments = []
     values = []
+    normalized_changes = {}
     for key, value in changes.items():
         column, limit = _PATCH_COLUMNS[key]
         if value is None and key != "displayName":
@@ -73,15 +101,30 @@ def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[s
                 normalized = None
             if key == "githubHandle" and normalized == "":
                 normalized = None
+        normalized_changes[key] = normalized
+        if grouped_primary and key in ("displayName", "pictureUrl"):
+            continue
         assignments.append(f"{column} = ?")
         values.append(normalized)
-    values.append(profile_id)
-    cursor = conn.execute(
-        f"UPDATE profiles SET {', '.join(assignments)} WHERE id = ?", values
-    )
-    if cursor.rowcount == 0:
+    if assignments:
+        values.append(profile_id)
+        cursor = conn.execute(f"UPDATE profiles SET {', '.join(assignments)} WHERE id = ?", values)
+        if not cursor.rowcount:
+            return None
+    elif get_profile(conn, profile_id) is None:
         return None
-    return get_profile(conn, profile_id)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(profiles)")}
+    if "displayName" in changes and "display_name_custom" in columns and not grouped_primary:
+        conn.execute("UPDATE profiles SET display_name_custom=1 WHERE id=?", (profile_id,))
+    if "pictureUrl" in changes and "picture_custom" in columns and not grouped_primary:
+        conn.execute("UPDATE profiles SET picture_custom=1 WHERE id=?", (profile_id,))
+    if grouped_primary:
+        for key, column, flag in (("displayName", "display_name", "custom_display_name"),
+                                  ("pictureUrl", "picture_url", "custom_picture")):
+            if key in normalized_changes:
+                conn.executemany(f"UPDATE profile_identity_preferences SET {column}=?, {flag}=1 WHERE profile_id=?",
+                                 [(normalized_changes[key], member) for member in group_members_now])
+    return get_group_profile(conn, profile_id) if grouped_primary else get_profile(conn, profile_id)
 
 
 def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[dict]:

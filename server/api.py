@@ -43,26 +43,31 @@ def _body(handler):
     return data
 
 
-def _profile_for(handler, conn):
+def _profile_for(handler, conn, *, write=False):
     subject = google_login.session_owner(handler)
     if subject is None:
         return None
     from server.profiles import ensure_profile
+    if write and not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     profile = ensure_profile(conn, subject)
     from server.groups import primary_id
-    from server.profiles import get_profile
-    profile = get_profile(conn, primary_id(conn, profile["id"]))
-    conn.commit()
+    from server.profiles import get_group_profile
+    profile = get_group_profile(conn, profile["id"])
+    if not write:
+        conn.commit()
     return profile
 
 
-def _bearer_actor(handler, conn):
+def _bearer_actor(handler, conn, *, write=False):
     """Return a verified bot actor, or None when the request has no bearer token."""
     authorization = handler.headers.get("Authorization")
     if authorization is None:
         return None
     if not authorization.lower().startswith("bearer "):
         return False
+    if write and not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     from server.bots import resolve_token
     actor = resolve_token(conn, authorization[7:].strip())
     return actor if actor else False
@@ -112,6 +117,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
     if path != "/api" and not path.startswith("/api/"):
         return False
     query = parse_qs(query_string)
+    from server.preview import handle_routes as handle_preview_routes
+    if handle_preview_routes(handler, path, query):
+        return True
     conn = get_db()
     try:
         from server.export import handle_routes as handle_export_routes
@@ -153,7 +161,12 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 handler.send_json(200, {"items": items, "has_more": more})
                 return True
             if handler.command == "POST":
-                actor = _bearer_actor(handler, conn)
+                try:
+                    data = _body(handler)
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                    handler.send_json(400, {"error": str(exc)})
+                    return True
+                actor = _bearer_actor(handler, conn, write=True)
                 if actor is False:
                     handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
                     return True
@@ -163,12 +176,11 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 if not actor and not _same_origin(handler):
                     handler.send_json(403, {"error": "Requests must come from this site."})
                     return True
-                profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn)
+                profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn, write=True)
                 if profile is None:
                     handler.send_json(401, {"error": "Sign in to publish a Practice."})
                     return True
                 try:
-                    data = _body(handler)
                     parent_id = data.get("parent_practice_id")
                     if parent_id is not None:
                         parent = get_practice(conn, parent_id) if isinstance(parent_id, str) and PRACTICE_ID.fullmatch(parent_id) else None
@@ -181,6 +193,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     return True
                 from server.reactions import decorate_practices
                 decorate_practices(conn, [item], profile["id"])
+                conn.commit()
                 handler.send_json(201, {"item": item})
                 return True
             _method_not_allowed(handler, "GET, HEAD, POST")
@@ -227,7 +240,14 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             if contribution_match and (handler.command in ("PATCH", "DELETE")):
                 practice_id, reply_id = contribution_match.groups()
                 kind, item_id = ("reply", reply_id) if reply_id else ("practice", practice_id)
-                actor = _bearer_actor(handler, conn)
+                data = None
+                if handler.command == "PATCH":
+                    try:
+                        data = _body(handler)
+                    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                        handler.send_json(400, {"error": str(exc)})
+                        return True
+                actor = _bearer_actor(handler, conn, write=True)
                 if actor is False:
                     handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
                     return True
@@ -237,7 +257,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 if not actor and not _same_origin(handler):
                     handler.send_json(403, {"error": "Requests must come from this site."})
                     return True
-                profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn)
+                profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn, write=True)
                 if profile is None:
                     handler.send_json(401, {"error": "Sign in to edit or delete contributions."})
                     return True
@@ -246,11 +266,11 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     return True
                 try:
                     if handler.command == "PATCH":
-                        data = _body(handler)
                         if set(data) != {"body"}:
                             raise ValueError("Only the body can be changed.")
                         status, item = update_contribution(conn, kind, item_id, profile["id"], data["body"], actor)
                         if status == 200:
+                            conn.commit()
                             handler.send_json(200, {"item": item})
                         elif status == 409:
                             handler.send_json(409, {"error": "The one-hour edit window has closed."})
@@ -259,6 +279,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     else:
                         status = delete_contribution(conn, kind, item_id, profile["id"], actor)
                         if status == 204:
+                            conn.commit()
                             handler.send_response(204); handler.end_headers()
                         else:
                             handler.send_json(404, {"error": "Contribution not found or not owned by this profile."})
@@ -278,7 +299,12 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         handler.send_json(200, {"items": decorate_replies(conn, list_replies(conn, practice_id), _viewer_profile_id(handler, conn))})
                     return True
                 if handler.command == "POST":
-                    actor = _bearer_actor(handler, conn)
+                    try:
+                        data = _body(handler)
+                    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                        handler.send_json(400, {"error": str(exc)})
+                        return True
+                    actor = _bearer_actor(handler, conn, write=True)
                     if actor is False:
                         handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
                         return True
@@ -288,7 +314,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     if not actor and not _same_origin(handler):
                         handler.send_json(403, {"error": "Requests must come from this site."})
                         return True
-                    profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn)
+                    profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn, write=True)
                     if profile is None:
                         handler.send_json(401, {"error": "Sign in to reply."})
                         return True
@@ -297,7 +323,6 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         handler.send_json(404, {"error": "Practice not found."})
                         return True
                     try:
-                        data = _body(handler)
                         reply_to = data.get("reply_to_id")
                         if reply_to is not None:
                             target = next((item for item in list_replies(conn, practice_id) if item["id"] == reply_to), None)
@@ -310,6 +335,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         return True
                     from server.reactions import decorate_replies
                     decorate_replies(conn, [item], profile["id"])
+                    conn.commit()
                     handler.send_json(201, {"item": item})
                     return True
                 _method_not_allowed(handler, "GET, POST")
@@ -341,7 +367,12 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     handler.send_json(200, _profile_dto(profile))
                 return True
             if handler.command == "PATCH":
-                actor = _bearer_actor(handler, conn)
+                try:
+                    data = _body(handler)
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                    handler.send_json(400, {"error": str(exc)})
+                    return True
+                actor = _bearer_actor(handler, conn, write=True)
                 if actor is False:
                     handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
                     return True
@@ -351,13 +382,13 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 if not actor and not _same_origin(handler):
                     handler.send_json(403, {"error": "Requests must come from this site."})
                     return True
-                profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn)
+                profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn, write=True)
                 if profile is None:
                     handler.send_json(401, {"error": "Sign in to update your profile."})
                     return True
                 try:
                     from server.profiles import update_profile
-                    updated = update_profile(conn, profile["id"], _body(handler))
+                    updated = update_profile(conn, profile["id"], data, merged_view=not actor)
                     if updated is None:
                         handler.send_json(404, {"error": "Profile not found."})
                     else:
@@ -396,7 +427,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             from server.profiles import get_profile
             from server.groups import primary_id
             requested_id = path[len("/api/profile/"):]
-            profile = get_profile(conn, primary_id(conn, requested_id))
+            from server.profiles import get_group_profile
+            profile = get_group_profile(conn, requested_id)
             if profile:
                 handler.send_json(200, _profile_dto(profile))
             else:

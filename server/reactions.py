@@ -78,7 +78,6 @@ def set_reaction(conn: sqlite3.Connection, profile_id: str, target_type: str, ta
     else:
         conn.execute(f"DELETE FROM practice_reactions WHERE {selector}", params)
     row = conn.execute(f"SELECT created_at FROM practice_reactions WHERE {selector} ORDER BY created_at DESC LIMIT 1", params).fetchone()
-    conn.commit()
     rows = conn.execute(
         "SELECT profile_id FROM practice_reactions WHERE target_type=? AND target_id=? AND reaction=?",
         (target_type, target_id, reaction),
@@ -143,7 +142,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
     if not _ID.fullmatch(target_id) or (reaction == "use" and target_type != "practice"):
         handler.send_json(404, {"error": "Reaction target not found."}); return True
     from server.api import _bearer_actor
-    actor = _bearer_actor(handler, conn)
+    actor = _bearer_actor(handler, conn, write=True)
     if actor is False:
         handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."}); return True
     if actor:
@@ -152,11 +151,8 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         from server.profiles import get_profile
         profile = get_profile(conn, actor["profile_id"])
     else:
-        origin = handler.headers.get("Origin")
-        host = handler.headers.get("Host", "")
-        proto = handler.headers.get("X-Forwarded-Proto", "http").split(",", 1)[0].strip()
-        same_origin = origin == f"{proto}://{host}" if origin else handler.headers.get("Sec-Fetch-Site") in ("same-origin", "none")
-        if not same_origin:
+        from server.api import _same_origin
+        if not _same_origin(handler):
             handler.send_json(403, {"error": "Requests must come from this site."}); return True
         subject = google_login.session_owner(handler)
         profile = ensure_profile(conn, subject) if subject else None
@@ -173,5 +169,6 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
     if _is_deleted(conn, target_type, target_id):
         handler.send_json(404, {"error": "Reaction target not found."}); return True
     result = set_reaction(conn, profile["id"], target_type, target_id, reaction, handler.command == "POST", grouped=actor is None)
+    conn.commit()
     handler.send_json(200, result)
     return True

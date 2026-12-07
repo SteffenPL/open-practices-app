@@ -195,6 +195,17 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         return True
     if handler.command not in ("POST", "DELETE"):
         _send(handler, 405, {"error": "Method not allowed."}); return True
+    if not handler.headers.get("Authorization") and not _same_origin(handler):
+        _send(handler, 403, {"error": "Requests must come from this site."}); return True
+    payload = None
+    if handler.command == "POST" and path == "/api/listings":
+        from server.api import _body
+        try:
+            payload = _body(handler)
+        except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            conn.rollback(); _send(handler, 400, {"error": str(exc)}); return True
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     authorization = handler.headers.get("Authorization", "")
     actor = None
     if authorization:
@@ -209,8 +220,6 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         from server.profiles import get_profile
         profile = get_profile(conn, actor["profile_id"])
     else:
-        if not _same_origin(handler):
-            _send(handler, 403, {"error": "Requests must come from this site."}); return True
         subject = google_login.session_owner(handler)
         if not subject:
             _send(handler, 401, {"error": "Sign in to manage listings."}); return True
@@ -219,13 +228,6 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
     primary_profile_id = profile["id"] if actor else primary_id(conn, profile["id"])
     if handler.command == "POST" and path == "/api/listings":
         try:
-            length = int(handler.headers.get("Content-Length", "0"))
-            if length < 0 or length > 1_050_000:
-                raise ValueError("Request body is too large.")
-            raw = handler.rfile.read(length)
-            payload = json.loads(raw.decode("utf-8"))
-            if not isinstance(payload, dict):
-                raise ValueError("Expected a JSON object.")
             item = add_listing(conn, primary_profile_id, payload.get("category"), payload.get("sourceUrl"), payload.get("name"), actor)
             conn.commit()
             _send(handler, 201, {"item": item})
