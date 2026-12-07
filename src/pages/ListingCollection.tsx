@@ -79,6 +79,7 @@ export function ListingCollection({ profileId, initialCategory = 'skill', showCa
     {error && <p role="alert" className="listing-error">{error}</p>}
     {loading ? <p role="status">Loading listings…</p> : items.length ? <div className="listing-grid">{items.map(item => <article className="github-listing" key={item.id}>
       {item.author && <p className="listing-author"><ActorIdentity person={item.author} /></p>}
+      {item.editor && <p className="listing-author">Edited by <ActorIdentity person={item.editor} /></p>}
       <h3>{item.title || item.name}</h3><p>{item.description}</p>{artifactBody(item.instructions) && <RichDocument body={artifactBody(item.instructions)!} />}
       {item.sourceUrl && <p className="listing-attribution">Source: <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</a></p>}
       {item.id && <p><a href={`/artifacts/${item.id}`}>Open artifact</a> <button type="button" onClick={() => void navigator.clipboard.writeText(new URL(`/artifacts/${item.id}`,location.origin).href)}>Copy link</button></p>}

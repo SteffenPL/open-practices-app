@@ -29,8 +29,11 @@ def _validate(data, category=None):
     if not isinstance(description, str) or len(description) > 1000: raise ValueError("The description must be 1,000 characters or fewer.")
     if not isinstance(instructions, str): raise ValueError("Instructions must be rich text.")
     title, description, instructions = title.strip(), description.strip(), instructions.strip()
-    try: document = json.loads(instructions) if instructions else None
-    except (ValueError, RecursionError): document = None
+    parsed = parse_github_source(source) if isinstance(source, str) and source.strip() else None
+    try:
+        document = json.loads(instructions) if instructions else None
+    except (ValueError, RecursionError) as error:
+        raise ValueError("Instructions must be valid rich text.") from error
     def has_content(node):
         if isinstance(node, dict):
             if node.get("type") == "text" and isinstance(node.get("text"), str) and node["text"].strip(): return True
@@ -39,8 +42,18 @@ def _validate(data, category=None):
         if isinstance(node, list): return any(has_content(child) for child in node)
         return False
     meaningful = has_content(document)
+    if document is not None:
+        from server.practices import validate_body
+        try:
+            instructions = validate_body(document, "Skill" if category == "skill" else "Bundle")
+            document = json.loads(instructions)
+        except ValueError as error:
+            # The editor sends an empty Lexical root for a GitHub-only artifact.
+            if parsed and not meaningful and "Add text or an image" in str(error):
+                instructions = ""
+            else:
+                raise
     if category == "skill" and meaningful and not description: raise ValueError("Add a short description for the agent instructions.")
-    parsed = parse_github_source(source) if isinstance(source, str) and source.strip() else None
     if not meaningful and not parsed: raise ValueError("Add instructions or link a public GitHub repository or folder.")
     return category, title, description, instructions, parsed
 

@@ -51,6 +51,21 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(row["id"], artifact_id)
         self.assertTrue(row["deleted_at"])
         self.assertEqual(row["instructions"], "")
+        listed=Handler("GET")
+        handle_routes(listed,self.conn,"/api/profile/profile-1/artifacts")
+        self.assertEqual(listed.response[0],200)
+        replacement_item=listed.response[1]["items"][0]
+        self.assertEqual(replacement_item["title"],"Review pull requests")
+        self.assertEqual(replacement_item["editor"]["display_name"],"Author")
+
+    @patch("server.google_login.session_owner", return_value="subject-1")
+    def test_github_only_artifact_accepts_empty_editor_root(self, _session):
+        empty={"root":{"type":"root","version":1,"children":[]}}
+        handler=Handler("POST",{"category":"skill","title":"Remote skill","sourceUrl":"https://github.com/owner/repo","instructions":json.dumps(empty)})
+        handle_routes(handler,self.conn,"/api/artifacts")
+        self.assertEqual(handler.response[0],201)
+        saved=self.conn.execute("SELECT instructions FROM artifacts WHERE id=?",(handler.response[1]["item"]["id"],)).fetchone()[0]
+        self.assertEqual(saved,"")
 
     @patch("server.google_login.session_owner", return_value="subject-1")
     def test_accepts_existing_large_image_attachment_limit(self, _session):
