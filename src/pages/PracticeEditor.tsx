@@ -61,7 +61,9 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
       <LexicalComposer key={editUrl || (initialBody ? 'initial-body' : safeSource || 'blank')} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">
           <RichToolbarPlugin />
-          <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label="Practice text" />} placeholder={<div className="practice-editor-placeholder">A sentence is enough to get started…</div>} ErrorBoundary={({ children }) => <>{children}</>} />
+          <div className="practice-editor-field">
+            <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label="Practice text" />} placeholder={<div className="practice-editor-placeholder">A sentence is enough to get started…</div>} ErrorBoundary={({ children }) => <>{children}</>} />
+          </div>
           <HistoryPlugin />
           <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} />
         </div>

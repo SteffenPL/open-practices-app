@@ -1,5 +1,18 @@
 # Rich content schema
 
+## What authors can use
+
+| In the editor | Available elements |
+| --- | --- |
+| Format menu | Paragraph, Heading 1, Heading 2, Heading 3. A Practice can start with any of these. |
+| Keyboard | Bold, italic, and underline with Ctrl+B/I/U on Windows or Linux, or Cmd+B/I/U on macOS. Enter starts a paragraph and Shift+Enter inserts a line break. |
+| Links | Select text and choose **Add link**, or paste a URL into an empty paragraph to create an editable preview. |
+| Images | Enter an image URL, upload a raster image, or paste one from the clipboard. |
+
+The published view also renders strikethrough and inline code when present in the document. They have no dedicated toolbar controls. Lists, blockquotes, and fenced code blocks are outside the current publishing schema.
+
+## Stored document
+
 Practices and replies share the same version 1 Lexical document schema. The root is a `root` node with an array of supported block nodes. Supported blocks are `paragraph`, `heading` (`h1` through `h3`), `url-preview`, and `linebreak`; supported inline nodes are `text` and `link`; `image` is a block decorator node.
 
 Text nodes preserve Lexical's formatting bitmask, detail, mode, and style. Links preserve editable child text and accept only absolute `http` or `https` destinations. URL preview nodes store `url`, optional `title`, and the author's `collapsed` choice. Images store `src`, `altText`, and optional `title`; sources are absolute HTTP(S) URLs or base64 embedded PNG, JPEG, GIF, or WebP data up to 300 KB. The client embeds pasted and uploaded raster files up to 300 KB. Image-only documents are valid.

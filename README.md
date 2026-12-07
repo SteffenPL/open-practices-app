@@ -41,6 +41,17 @@ python3 -m unittest discover -t . -s server -p 'test_*.py'
 python3 -m unittest discover -s tests/server -p 'test_*.py'
 ```
 
+### Browser tests
+
+Install Chromium once after `npm ci`, then run the editor layout checks locally.
+
+```sh
+npx playwright install chromium
+npm run test:browser
+```
+
+The browser suite checks the signed-in composer at desktop and phone widths. It uses a test session and runs without Google credentials. Pull requests run these checks alongside the component tests, server tests, lint, and production build. See [testing tools and skills](docs/research/testing-tools.md) for the Bombadil evaluation and [editor formatting](docs/rich-content-schema.md#what-authors-can-use) for the supported controls.
+
 ## Deployment and recovery
 
 See the [operations guide](docs/deployment.md) for deploying a revision, preserving and restoring existing backups, switching back to the old release, and configuring Google sign-in. The [glossary](GLOSSARY.md) and [product design](docs/product-design.md) describe the current product.

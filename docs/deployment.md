@@ -4,7 +4,7 @@ The production origin is `https://open-practices.exe.xyz`. The exe.dev HTTPS pro
 
 ## Deploy a revision
 
-On a checkout with SSH access to the existing VM, Node 24, and Python 3.12, run `scripts/deploy/release`. It builds the committed revision in a clean directory, runs the project checks, uploads the built files, restarts the service, and verifies the site and feed response locally on the VM. The installer leaves `/var/lib/open-practices/app.sqlite` untouched; if that database exists, it creates a private backup before changing releases so an older release can still be recovered.
+On a checkout with SSH access to the existing VM, Node 24, and Python 3.12, run `scripts/deploy/release`. The local build machine needs Chromium’s system libraries for the browser regression tests. On a fresh Linux build machine, run `npm ci` and `npx playwright install --with-deps chromium` once. The release script installs the pinned browser when needed and runs the tests before upload. It builds the committed revision in a clean directory, runs the project checks, uploads the built files, restarts the service, and verifies the site and feed response locally on the VM. The installer leaves `/var/lib/open-practices/app.sqlite` untouched; if that database exists, it creates a private backup before changing releases so an older release can still be recovered.
 
 The deployed host and proxy configuration are already in place. Do not rerun VM or proxy provisioning as part of an application release. Releases can be switched back by running the target release's `scripts/deploy/install` as root on the VM with that release's absolute path.
 

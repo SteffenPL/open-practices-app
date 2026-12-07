@@ -10,6 +10,8 @@ git archive "$revision" | tar -x -C "$stage"
 cd "$stage"
 npm ci --no-audit --no-fund
 npm test
+npx playwright install chromium
+npm run test:browser
 npm run build -- --base=/
 python3 -m unittest discover -t . -s server -p 'test_*.py'
 python3 -m unittest discover -s tests/server -p 'test_*.py'

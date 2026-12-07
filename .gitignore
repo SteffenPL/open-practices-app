@@ -34,3 +34,7 @@ apm_modules/
 __pycache__/
 *.sqlite
 *.sqlite-*
+
+# Playwright artifacts
+/test-results/
+/playwright-report/
