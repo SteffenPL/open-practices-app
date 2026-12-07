@@ -138,12 +138,12 @@ class MinimalServerTests(unittest.TestCase):
             conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'backlink-owner', 'Ada')", (owner,))
             conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'backlink-other', 'Grace')", (other,))
             conn.execute("INSERT INTO bots(id, owner_profile_id, name, created_at) VALUES ('bot-about', ?, 'Ada Bot', '2026-12-01T00:00:00Z')", (owner,))
-            conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug) VALUES (?, ?, 'skill', 'Review a patch', 'review-a-patch')", (artifact, owner))
+            conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug, source_url, github_owner, github_repo) VALUES (?, ?, 'skill', 'Review a patch', 'review-a-patch', 'https://github.com/ada/skills', 'ada', 'skills')", (artifact, owner))
             for practice_id, (author, actor_type, bot_id, created, summary) in practices.items():
                 profile = owner if author == 'owner' else other
                 body = json.dumps({"root": {"type": "root", "children": [{"type": "paragraph", "children": [{"type": "text", "text": summary}]}]}})
                 conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, author_actor_type, author_bot_id, subject_artifact_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (practice_id, profile, body, created, created, actor_type, bot_id, artifact))
-            for practice_id, text in (("a1a1a1a1-a1a1-41a1-81a1-a1a1a1a1a1a1", f"Inline citation /artifacts/{artifact}"), ("b2b2b2b2-b2b2-42b2-82b2-b2b2b2b2b2b2", "Same source https://github.com/ada/skills")):
+            for practice_id, text in (("a1a1a1a1-a1a1-41a1-81a1-a1a1a1a1a1a1", f"Inline citation https://open-practices.exe.xyz/artifacts/{artifact}"), ("b2b2b2b2-b2b2-42b2-82b2-b2b2b2b2b2b2", "Same source https://github.com/ada/skills")):
                 body = json.dumps({"root": {"type": "root", "children": [{"type": "paragraph", "children": [{"type": "text", "text": text}]}]}})
                 conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at) VALUES (?, ?, ?, '2026-12-06T00:00:00Z', '2026-12-06T00:00:00Z')", (practice_id, other, body))
             conn.commit()
