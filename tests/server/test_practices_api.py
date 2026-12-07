@@ -137,6 +137,55 @@ class PracticesApiTests(unittest.TestCase):
         self.assertEqual(self.request("PATCH", f"/api/practices/{original['item']['id']}", {"body": changed}, bearer=readwrite["token"])[0], 200)
         self.assertEqual(self.request("DELETE", f"/api/practices/{original['item']['id']}", bearer=readwrite["token"])[0], 204)
 
+    def test_bot_attribution_is_live_and_human_owner_is_credited_as_editor(self):
+        from server import google_login
+        from server.db import get_db
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "attribution-owner", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Bot authored."}]}]}}
+        _, token = self.request("POST", "/api/tokens", {"tier": "read-write"}, cookie)
+        status, created = self.request("POST", "/api/practices", {"body": body}, bearer=token["token"])
+        self.assertEqual(status, 201, created)
+        item = created["item"]
+        self.assertEqual(item["author"]["type"], "bot")
+        self.assertTrue(item["author"]["is_bot"])
+        self.assertEqual(item["author"]["owner"]["id"], item["author"]["id"])
+        self.assertIn("/profile/", item["author"]["owner"]["profile_url"])
+        conn = get_db()
+        conn.execute("UPDATE bots SET name='Current robot', picture_url='https://example.test/bot.png' WHERE id=?", (item["author"]["bot_id"],))
+        conn.commit(); conn.close()
+        latest = self.request("GET", f"/api/practices/{item['id']}")[1]["item"]
+        self.assertEqual(latest["author"]["display_name"], "Current robot")
+        self.assertEqual(latest["author"]["picture_url"], "https://example.test/bot.png")
+        changed = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Owner edited."}]}]}}
+        status, edited = self.request("PATCH", f"/api/practices/{item['id']}", {"body": changed}, cookie)
+        self.assertEqual(status, 200, edited)
+        self.assertEqual(edited["item"]["author"]["type"], "bot")
+        self.assertEqual(edited["item"]["editor"]["type"], "human")
+        self.assertEqual(edited["item"]["editor"]["id"], item["author"]["id"])
+        self.assertEqual(edited["item"]["editor"]["display_name"], item["author"]["owner"]["display_name"])
+        _, bot_reply = self.request("POST", f"/api/practices/{item['id']}/replies", {"body": body}, bearer=token["token"])
+        reply_id = bot_reply["item"]["id"]
+        self.assertEqual(bot_reply["item"]["author"]["type"], "bot")
+        status, reply_edit = self.request("PATCH", f"/api/practices/{item['id']}/replies/{reply_id}", {"body": changed}, cookie)
+        self.assertEqual(status, 200, reply_edit)
+        detail = self.request("GET", f"/api/practices/{item['id']}")[1]
+        self.assertEqual(detail["replies"][0]["editor"]["type"], "human")
+
+    def test_read_write_bot_can_manage_listings_and_reactions_share_profile_count(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "listing-bot-owner", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Like me."}]}]}}
+        _, token = self.request("POST", "/api/tokens", {"tier": "read-write"}, cookie)
+        _, practice = self.request("POST", "/api/practices", {"body": body}, bearer=token["token"])
+        self.assertEqual(self.request("POST", f"/api/practices/{practice['item']['id']}/like", bearer=token["token"])[1]["count"], 1)
+        self.assertEqual(self.request("POST", f"/api/practices/{practice['item']['id']}/like", cookie=cookie)[1]["count"], 1)
+        status, listed = self.request("POST", "/api/listings", {"category": "skill", "sourceUrl": "https://github.com/owner/skill"}, bearer=token["token"])
+        self.assertEqual(status, 201, listed)
+        self.assertEqual(listed["item"]["author"]["type"], "bot")
+        listing_id = listed["item"]["id"]
+        self.assertEqual(self.request("GET", f"/api/profile/{practice['item']['author']['id']}/listings?category=skill")[1]["items"][0]["author"]["display_name"], listed["item"]["author"]["display_name"])
+        self.assertEqual(self.request("DELETE", f"/api/listings/{listing_id}", bearer=token["token"])[0], 200)
+
     def test_patch_is_owner_only_and_original_one_hour_window_survives_edits(self):
         from server import google_login
         from server.db import get_db

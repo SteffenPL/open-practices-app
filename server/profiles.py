@@ -98,12 +98,12 @@ def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[di
 
 def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None = None) -> list[dict]:
     """Build chronological public activity from one original profile's records."""
-    from server.practices import _practice_dto, _reply_dto
+    from server.practices import _practice_dto, _reply_dto, _attribution_select, _attribution_joins
     from server.reactions import decorate_practices
     result: list[dict] = []
     practices = conn.execute(
-        """SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
-           FROM practices p JOIN profiles a ON a.id=p.author_profile_id
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('p', 'a')}
+           FROM practices p JOIN profiles a ON a.id=p.author_profile_id {_attribution_joins('p')}
            WHERE p.author_profile_id=? AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
         (profile_id,),
     ).fetchall()
@@ -112,8 +112,8 @@ def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: 
     result.extend({"type": "practice", "at": item["published_at"], "item": item} for item in published)
 
     replies = conn.execute(
-        """SELECT r.*, a.id AS author_id, a.display_name, a.picture_url
-           FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id
+        f"""SELECT r.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('r', 'a')}
+           FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id {_attribution_joins('r')}
            JOIN practices parent ON parent.id=r.practice_id
            WHERE r.author_profile_id=? AND r.deleted_at IS NULL AND parent.deleted_at IS NULL ORDER BY r.published_at DESC, r.id DESC""",
         (profile_id,),

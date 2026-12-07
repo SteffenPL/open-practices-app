@@ -80,7 +80,8 @@ export interface PracticeItem {
   permalink: string
   parent_practice_id?: string | null
   parent_permalink?: string | null
-  author: { id: string; display_name: string; picture_url?: string | null }
+  author: ContributorIdentity
+  editor?: ContributorIdentity | null
   like_count?: number
   liked_by_me?: boolean
   use_count?: number
@@ -97,9 +98,30 @@ export interface ReplyItem {
   updated_at?: string
   permalink: string
   reply_to_id: string | null
-  author: PracticeItem['author']
+  author: ContributorIdentity
+  editor?: ContributorIdentity | null
   like_count?: number
   liked_by_me?: boolean
+}
+
+interface ContributorIdentity {
+  id: string
+  type?: 'human' | 'bot'
+  is_bot?: boolean
+  display_name: string
+  picture_url?: string | null
+  profile_url?: string
+  bot_id?: string
+  owner?: { id: string; display_name: string; profile_url?: string }
+}
+
+export function Attribution({ author, editor, publishedAt }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt: string }) {
+  const actor = (person: ContributorIdentity) => <>
+    {person.picture_url ? <img className={`practice-avatar${person.is_bot ? ' practice-avatar-bot' : ''}`} src={person.picture_url} alt="" /> : <span className={`practice-avatar${person.is_bot ? ' practice-avatar-bot' : ''}`} aria-label={person.is_bot ? 'Bot' : undefined}>{person.is_bot ? 'B' : person.display_name.slice(0, 1).toUpperCase()}</span>}
+    <Link to={person.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.display_name}</Link>
+    {person.is_bot && <span className="bot-owner">Bot · owned by <Link to={person.owner?.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.owner?.display_name || 'profile owner'}</Link></span>}
+  </>
+  return <header className="practice-byline">{actor(author)}{editor && <span className="edited-by">edited by {actor(editor)}</span>}<time dateTime={publishedAt}>{new Date(publishedAt).toLocaleString()}</time></header>
 }
 
 export function PracticeBody({ body }: { body: Record<string, unknown> | null }) {
@@ -121,7 +143,7 @@ export function PracticeCard({ item: original, onDeleted }: { item: PracticeItem
     setItem({ ...item, body: null, deleted: true })
   }
   return <article className="practice-card">
-    <header className="practice-byline"><span className="practice-avatar" aria-hidden="true">{item.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{item.author.display_name}</strong><time dateTime={item.published_at}>{new Date(item.published_at).toLocaleString()}</time></header>
+    <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} />
     {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && item.body ? <PracticeEditor initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false) }} /> : <PracticeBody body={item.body} />}
     <footer><Link to={`/practices/${item.id}`} aria-label="Open Practice">Open discussion</Link>{owner && !item.deleted && <><button type="button" onClick={() => setEditing(value => !value)}>{editing ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={() => void remove()}>Delete</button></>}{!item.deleted && <ReactionActions target="practices" id={item.id} likeCount={item.like_count ?? 0} liked={item.liked_by_me ?? false} useCount={item.use_count} used={item.used_by_me} />}</footer>
     {error && <p role="alert" className="composer-error">{error}</p>}

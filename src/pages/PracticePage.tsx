@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { PracticeCard, PracticeBody, PracticeEditor, ReactionActions, type PracticeItem, type ReplyItem } from './PracticeEditor'
+import { Attribution, PracticeCard, PracticeBody, PracticeEditor, ReactionActions, type PracticeItem, type ReplyItem } from './PracticeEditor'
 import { usePublicSession } from '../auth/usePublicSession'
 
 export function PracticePage() {
@@ -51,7 +51,7 @@ export function PracticePage() {
       <section className="discussion" aria-label="Discussion"><h2>Discussion</h2>
         {replies.map(reply => <article className={`discussion-reply${searchParams.get('reply') === reply.id ? ' discussion-reply-target' : ''}`} id={`reply-${reply.id}`} key={reply.id}>
           {reply.reply_to_id && <p className="reply-target">Reply to <Link to={`/practices/${id}?reply=${reply.reply_to_id}`}>an earlier reply</Link></p>}
-          <header className="practice-byline"><span className="practice-avatar" aria-hidden="true">{reply.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{reply.author.display_name}</strong><time dateTime={reply.published_at}>{new Date(reply.published_at).toLocaleString()}</time></header>
+          <Attribution author={reply.author} editor={reply.editor} publishedAt={reply.published_at} />
           {editingReply === reply.id && reply.body ? <PracticeEditor initialBody={reply.body} editUrl={`/api/practices/${id}/replies/${reply.id}`} onPublished={updated => { if ('practice_id' in updated) setReplies(current => current.map(entry => entry.id === reply.id ? updated : entry)); setEditingReply(null) }} /> : reply.deleted ? <p className="practice-deleted">Reply deleted</p> : <PracticeBody body={reply.body} />}
           <footer><Link to={`/practices/${id}?reply=${reply.id}`}>Link to reply</Link>{!reply.deleted && <button type="button" onClick={() => { setReplyTo(reply.id); setSearchParams({ reply: reply.id }) }}>Reply to this</button>}{session?.profileId === reply.author.id && !reply.deleted && <><button type="button" onClick={() => setEditingReply(editingReply === reply.id ? null : reply.id)}>{editingReply === reply.id ? 'Cancel edit' : 'Edit'}</button><button type="button" onClick={async () => { if (!window.confirm('Delete this reply?')) return; const response = await fetch(`/api/practices/${id}/replies/${reply.id}`, { method: 'DELETE', credentials: 'same-origin' }); if (response.ok) setReplies(current => current.map(entry => entry.id === reply.id ? { ...entry, body: null, deleted: true } : entry)); else setActionError('Could not delete this reply.') }}>Delete</button></>}{!reply.deleted && <ReactionActions target="replies" id={reply.id} likeCount={reply.like_count ?? 0} liked={reply.liked_by_me ?? false} />}</footer>
         </article>)}

@@ -113,13 +113,14 @@ def _sanitize_node(node: object, depth: int = 0) -> tuple[dict, str, bool]:
     return out, text, has_image
 
 
-def create_practice(conn: sqlite3.Connection, profile, body: dict, parent_practice_id: str | None = None) -> dict:
+def create_practice(conn: sqlite3.Connection, profile, body: dict, parent_practice_id: str | None = None, actor=None) -> dict:
     serialized = validate_body(body, "Practice")
     practice_id = str(uuid.uuid4())
     published_at = now_iso()
     conn.execute(
-        "INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, parent_practice_id) VALUES (?, ?, ?, ?, ?, ?)",
-        (practice_id, profile["id"], serialized, published_at, published_at, parent_practice_id),
+        "INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, parent_practice_id, author_actor_type, author_bot_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (practice_id, profile["id"], serialized, published_at, published_at, parent_practice_id,
+         "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None),
     )
     conn.commit()
     return get_practice(conn, practice_id)
@@ -139,7 +140,43 @@ def validate_body(body: dict, label: str) -> str:
     return serialized
 
 
+def _actor_dto(row, prefix: str) -> dict | None:
+    actor_type = row[f"{prefix}_actor_type"] if f"{prefix}_actor_type" in row.keys() else None
+    if actor_type is None and prefix == "author":
+        actor_type = "human"
+    if actor_type is None:
+        return None
+    profile_id = row[f"{prefix}_profile_id"] if f"{prefix}_profile_id" in row.keys() else row["author_id"]
+    if actor_type == "bot" and row[f"{prefix}_bot_id"]:
+        return {"type": "bot", "is_bot": True, "id": profile_id, "profile_url": f"/#/profile/{profile_id}",
+                "bot_id": row[f"{prefix}_bot_id"], "display_name": row[f"{prefix}_bot_name"] or "Bot",
+                "picture_url": row[f"{prefix}_bot_picture"], "owner": {"id": profile_id,
+                "display_name": row[f"{prefix}_owner_name"] or "Open Practices contributor",
+                "picture_url": row[f"{prefix}_owner_picture"], "profile_url": f"/#/profile/{profile_id}"}}
+    return {"type": "human", "is_bot": False, "id": profile_id,
+            "display_name": row[f"{prefix}_name"] or "Open Practices contributor",
+            "picture_url": row[f"{prefix}_picture"], "profile_url": f"/#/profile/{profile_id}"}
+
+
+def _attribution_select(table_alias: str, profile_alias: str) -> str:
+    return f"""{table_alias}.author_actor_type, {table_alias}.author_bot_id,
+        author_bot.name AS author_bot_name, author_bot.picture_url AS author_bot_picture,
+        {profile_alias}.display_name AS author_name, {profile_alias}.picture_url AS author_picture,
+        {profile_alias}.display_name AS author_owner_name, {profile_alias}.picture_url AS author_owner_picture,
+        {table_alias}.editor_actor_type, {table_alias}.editor_bot_id, {table_alias}.editor_profile_id,
+        editor_bot.name AS editor_bot_name, editor_bot.picture_url AS editor_bot_picture,
+        editor_profile.display_name AS editor_owner_name, editor_profile.picture_url AS editor_owner_picture,
+        editor_profile.display_name AS editor_name, editor_profile.picture_url AS editor_picture"""
+
+
+def _attribution_joins(table_alias: str) -> str:
+    return f"LEFT JOIN bots author_bot ON author_bot.id={table_alias}.author_bot_id LEFT JOIN bots editor_bot ON editor_bot.id={table_alias}.editor_bot_id LEFT JOIN profiles editor_profile ON editor_profile.id={table_alias}.editor_profile_id"
+
+
 def _practice_dto(row) -> dict:
+    author, editor = _actor_dto(row, "author"), _actor_dto(row, "editor")
+    if editor and author and (editor.get("type"), editor.get("bot_id"), editor.get("id")) == (author.get("type"), author.get("bot_id"), author.get("id")):
+        editor = None
     return {
         "id": row["id"],
         "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
@@ -150,24 +187,23 @@ def _practice_dto(row) -> dict:
         "parent_permalink": "/#/practices/" + row["parent_practice_id"] if row["parent_practice_id"] else None,
         "deleted": row["deleted_at"] is not None,
         "deleted_at": row["deleted_at"],
-        "author": {
-            "id": row["author_id"],
-            "display_name": row["display_name"] or "Open Practices contributor",
-            "picture_url": row["picture_url"],
-        },
+        "author": author, "editor": editor,
     }
 
 
 def get_practice(conn: sqlite3.Connection, practice_id: str) -> dict | None:
     row = conn.execute(
-        """SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
-           FROM practices p JOIN profiles a ON a.id=p.author_profile_id WHERE p.id=?""",
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('p', 'a')}
+           FROM practices p JOIN profiles a ON a.id=p.author_profile_id {_attribution_joins('p')} WHERE p.id=?""",
         (practice_id,),
     ).fetchone()
     return _practice_dto(row) if row else None
 
 
 def _reply_dto(row) -> dict:
+    author, editor = _actor_dto(row, "author"), _actor_dto(row, "editor")
+    if editor and author and (editor.get("type"), editor.get("bot_id"), editor.get("id")) == (author.get("type"), author.get("bot_id"), author.get("id")):
+        editor = None
     return {
         "id": row["id"], "practice_id": row["practice_id"], "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
         "published_at": row["published_at"], "updated_at": row["updated_at"],
@@ -175,35 +211,36 @@ def _reply_dto(row) -> dict:
         "reply_to_id": row["reply_to_id"],
         "deleted": row["deleted_at"] is not None,
         "deleted_at": row["deleted_at"],
-        "author": {"id": row["author_id"], "display_name": row["display_name"] or "Open Practices contributor", "picture_url": row["picture_url"]},
+        "author": author, "editor": editor,
     }
 
 
-def create_reply(conn: sqlite3.Connection, profile, practice_id: str, body: dict, reply_to_id: str | None = None) -> dict:
+def create_reply(conn: sqlite3.Connection, profile, practice_id: str, body: dict, reply_to_id: str | None = None, actor=None) -> dict:
     serialized = validate_body(body, "Reply")
     reply_id, published_at = str(uuid.uuid4()), now_iso()
-    conn.execute("INSERT INTO practice_replies(id, practice_id, author_profile_id, body, published_at, updated_at, reply_to_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                 (reply_id, practice_id, profile["id"], serialized, published_at, published_at, reply_to_id))
+    conn.execute("INSERT INTO practice_replies(id, practice_id, author_profile_id, body, published_at, updated_at, reply_to_id, author_actor_type, author_bot_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (reply_id, practice_id, profile["id"], serialized, published_at, published_at, reply_to_id,
+                  "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None))
     conn.commit()
     return get_reply(conn, reply_id)
 
 
 def get_reply(conn: sqlite3.Connection, reply_id: str) -> dict | None:
-    row = conn.execute("""SELECT r.*, a.id AS author_id, a.display_name, a.picture_url FROM practice_replies r
-                         JOIN profiles a ON a.id=r.author_profile_id WHERE r.id=?""", (reply_id,)).fetchone()
+    row = conn.execute(f"""SELECT r.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('r', 'a')}
+                         FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id {_attribution_joins('r')} WHERE r.id=?""", (reply_id,)).fetchone()
     return _reply_dto(row) if row else None
 
 
 def list_replies(conn: sqlite3.Connection, practice_id: str) -> list[dict]:
-    rows = conn.execute("""SELECT r.*, a.id AS author_id, a.display_name, a.picture_url FROM practice_replies r
-                         JOIN profiles a ON a.id=r.author_profile_id WHERE r.practice_id=?
+    rows = conn.execute(f"""SELECT r.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('r', 'a')}
+                         FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id {_attribution_joins('r')} WHERE r.practice_id=?
                          ORDER BY r.published_at, r.id""", (practice_id,)).fetchall()
     return [_reply_dto(row) for row in rows]
 
 
 def list_children(conn: sqlite3.Connection, practice_id: str) -> list[dict]:
-    rows = conn.execute("""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url FROM practices p
-                         JOIN profiles a ON a.id=p.author_profile_id WHERE p.parent_practice_id=? AND p.deleted_at IS NULL
+    rows = conn.execute(f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('p', 'a')}
+                         FROM practices p JOIN profiles a ON a.id=p.author_profile_id {_attribution_joins('p')} WHERE p.parent_practice_id=? AND p.deleted_at IS NULL
                          ORDER BY p.published_at DESC, p.id DESC""", (practice_id,)).fetchall()
     return [_practice_dto(row) for row in rows]
 
@@ -214,15 +251,15 @@ def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None
     if before and before_id:
         where, params = "WHERE p.deleted_at IS NULL AND (p.published_at, p.id) < (?, ?)", [before, before_id]
     rows = conn.execute(
-        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url
-            FROM practices p JOIN profiles a ON a.id=p.author_profile_id {where}
+        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('p', 'a')}
+            FROM practices p JOIN profiles a ON a.id=p.author_profile_id {_attribution_joins('p')} {where}
             ORDER BY p.published_at DESC, p.id DESC LIMIT ?""",
         (*params, limit + 1),
     ).fetchall()
     return [_practice_dto(row) for row in rows[:limit]], len(rows) > limit
 
 
-def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner_id: str, body: dict) -> tuple[int, dict | None]:
+def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner_id: str, body: dict, actor=None) -> tuple[int, dict | None]:
     """Atomically update an owner contribution before its original one-hour deadline."""
     if kind not in ("practice", "reply"):
         raise ValueError("Unknown contribution type.")
@@ -237,8 +274,10 @@ def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="microseconds").replace("+00:00", "Z")
     updated = now_iso()
     cursor = conn.execute(
-        f"UPDATE {table} SET body=?, updated_at=? WHERE {key}=? AND {owner_column}=? AND deleted_at IS NULL AND julianday(published_at)>julianday(?)",
-        (serialized, updated, item_id, owner_id, cutoff),
+        f"UPDATE {table} SET body=?, updated_at=?, editor_actor_type=?, editor_bot_id=?, editor_profile_id=? WHERE {key}=? AND {owner_column}=? AND deleted_at IS NULL AND julianday(published_at)>julianday(?)",
+        (serialized, updated, "bot" if actor and actor.get("actor_type") == "bot" else "human",
+         actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None,
+         None if actor and actor.get("actor_type") == "bot" else owner_id, item_id, owner_id, cutoff),
     )
     if cursor.rowcount != 1:
         return 409, None
@@ -246,7 +285,7 @@ def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
     return 200, fetch(conn, item_id)
 
 
-def delete_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner_id: str) -> int:
+def delete_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner_id: str, actor=None) -> int:
     if kind not in ("practice", "reply"):
         raise ValueError("Unknown contribution type.")
     table = "practices" if kind == "practice" else "practice_replies"
@@ -255,7 +294,10 @@ def delete_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
         return 404
     if row["deleted_at"] is not None:
         return 204
-    conn.execute(f"UPDATE {table} SET body='{{}}', deleted_at=?, updated_at=? WHERE id=? AND author_profile_id=? AND deleted_at IS NULL",
-                 (now_iso(), now_iso(), item_id, owner_id))
+    stamp = now_iso()
+    conn.execute(f"UPDATE {table} SET body='{{}}', deleted_at=?, updated_at=?, editor_actor_type=?, editor_bot_id=?, editor_profile_id=? WHERE id=? AND author_profile_id=? AND deleted_at IS NULL",
+                 (stamp, stamp, "bot" if actor and actor.get("actor_type") == "bot" else "human",
+                  actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None,
+                  None if actor and actor.get("actor_type") == "bot" else owner_id, item_id, owner_id))
     conn.commit()
     return 204

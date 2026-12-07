@@ -79,26 +79,35 @@ def _readme(owner: str, repo: str, folder: str, ref: str) -> str | None:
 
 def _listing(row) -> dict:
     owner, repo, folder, url = row["github_owner"], row["github_repo"], row["github_folder"], row["source_url"]
+    profile_url = f"/#/profile/{row['profile_id']}"
+    author = ({"type": "bot", "is_bot": True, "id": row["profile_id"], "profile_url": profile_url,
+               "bot_id": row["actor_bot_id"], "display_name": row["bot_name"] or "Bot", "picture_url": row["bot_picture"],
+               "owner": {"id": row["profile_id"], "display_name": row["owner_name"] or "Open Practices contributor",
+                         "picture_url": row["owner_picture"], "profile_url": profile_url}}
+              if row["actor_type"] == "bot" and row["actor_bot_id"] else
+              {"type": "human", "is_bot": False, "id": row["profile_id"], "display_name": row["owner_name"] or "Open Practices contributor",
+               "picture_url": row["owner_picture"], "profile_url": profile_url})
     return {
         "id": row["id"], "profileId": row["profile_id"], "category": row["category"],
         "name": row["name"], "sourceUrl": url, "githubOwner": owner,
         "githubRepo": repo, "githubFolder": folder,
         "readme": None,
         "createdAt": row["created_at"],
+        "author": author,
     }
 
 
 def list_profile_listings(conn: sqlite3.Connection, profile_id: str, category: str | None = None) -> list[dict]:
-    sql = "SELECT * FROM github_listings WHERE profile_id = ?"
+    sql = "SELECT l.*, p.display_name AS owner_name, p.picture_url AS owner_picture, b.name AS bot_name, b.picture_url AS bot_picture FROM github_listings l JOIN profiles p ON p.id=l.profile_id LEFT JOIN bots b ON b.id=l.actor_bot_id WHERE l.profile_id = ?"
     args: list[object] = [profile_id]
     if category in ("skill", "bundle"):
-        sql += " AND category = ?"
+        sql += " AND l.category = ?"
         args.append(category)
-    rows = conn.execute(sql + " ORDER BY created_at DESC, id", args).fetchall()
+    rows = conn.execute(sql + " ORDER BY l.created_at DESC, l.id", args).fetchall()
     return [_listing(row) for row in rows]
 
 
-def add_listing(conn: sqlite3.Connection, profile_id: str, category: object, source_url: object, name: object = None) -> dict:
+def add_listing(conn: sqlite3.Connection, profile_id: str, category: object, source_url: object, name: object = None, actor=None) -> dict:
     if category not in ("skill", "bundle"):
         raise ValueError("Choose Skill or Bundle.")
     owner, repo, folder, ref, url = parse_github_source(source_url)
@@ -107,10 +116,11 @@ def add_listing(conn: sqlite3.Connection, profile_id: str, category: object, sou
     label = name.strip() if isinstance(name, str) and name.strip() else f"{owner}/{repo}" + (f"/{folder}" if folder else "")
     listing_id = str(uuid.uuid4())
     conn.execute(
-        "INSERT INTO github_listings(id, profile_id, category, name, source_url, github_owner, github_repo, github_folder, github_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (listing_id, profile_id, category, label, url, owner, repo, folder, ref),
+        "INSERT INTO github_listings(id, profile_id, category, name, source_url, github_owner, github_repo, github_folder, github_ref, actor_type, actor_bot_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (listing_id, profile_id, category, label, url, owner, repo, folder, ref,
+         "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None),
     )
-    row = conn.execute("SELECT * FROM github_listings WHERE id = ?", (listing_id,)).fetchone()
+    row = conn.execute("SELECT l.*, p.display_name AS owner_name, p.picture_url AS owner_picture, b.name AS bot_name, b.picture_url AS bot_picture FROM github_listings l JOIN profiles p ON p.id=l.profile_id LEFT JOIN bots b ON b.id=l.actor_bot_id WHERE l.id = ?", (listing_id,)).fetchone()
     return _listing(row)
 
 
@@ -169,12 +179,26 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         return True
     if handler.command not in ("POST", "DELETE"):
         _send(handler, 405, {"error": "Method not allowed."}); return True
-    if not _same_origin(handler):
-        _send(handler, 403, {"error": "Requests must come from this site."}); return True
-    subject = google_login.session_owner(handler)
-    if not subject:
-        _send(handler, 401, {"error": "Sign in to manage listings."}); return True
-    profile = ensure_profile(conn, subject)
+    authorization = handler.headers.get("Authorization", "")
+    actor = None
+    if authorization:
+        if not authorization.lower().startswith("bearer "):
+            _send(handler, 401, {"error": "Access token is invalid, expired, or revoked."}); return True
+        from server.bots import resolve_token
+        actor = resolve_token(conn, authorization[7:].strip())
+        if not actor:
+            _send(handler, 401, {"error": "Access token is invalid, expired, or revoked."}); return True
+        if actor["tier"] == "read-only":
+            _send(handler, 403, {"error": "This access token is read-only."}); return True
+        from server.profiles import get_profile
+        profile = get_profile(conn, actor["profile_id"])
+    else:
+        if not _same_origin(handler):
+            _send(handler, 403, {"error": "Requests must come from this site."}); return True
+        subject = google_login.session_owner(handler)
+        if not subject:
+            _send(handler, 401, {"error": "Sign in to manage listings."}); return True
+        profile = ensure_profile(conn, subject)
     if handler.command == "POST" and path == "/api/listings":
         try:
             length = int(handler.headers.get("Content-Length", "0"))
@@ -184,7 +208,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
             payload = json.loads(raw.decode("utf-8"))
             if not isinstance(payload, dict):
                 raise ValueError("Expected a JSON object.")
-            item = add_listing(conn, profile["id"], payload.get("category"), payload.get("sourceUrl"), payload.get("name"))
+            item = add_listing(conn, profile["id"], payload.get("category"), payload.get("sourceUrl"), payload.get("name"), actor)
             conn.commit()
             _send(handler, 201, {"item": item})
         except (UnicodeError, json.JSONDecodeError, ValueError) as exc:

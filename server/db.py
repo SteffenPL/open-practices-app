@@ -98,6 +98,12 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE practices ADD COLUMN parent_practice_id TEXT REFERENCES practices(id)")
     if "deleted_at" not in columns:
         conn.execute("ALTER TABLE practices ADD COLUMN deleted_at TEXT")
+    for table in ("practices", "practice_replies"):
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name, definition in (("author_actor_type", "TEXT NOT NULL DEFAULT 'human'"), ("author_bot_id", "TEXT"),
+                                 ("editor_actor_type", "TEXT"), ("editor_bot_id", "TEXT"), ("editor_profile_id", "TEXT")):
+            if name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
     reply_columns = {row[1] for row in conn.execute("PRAGMA table_info(practice_replies)")}
     if "deleted_at" not in reply_columns:
         conn.execute("ALTER TABLE practice_replies ADD COLUMN deleted_at TEXT")
@@ -105,3 +111,9 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
     listing_columns = {row[1] for row in conn.execute("PRAGMA table_info(github_listings)")}
     if "github_ref" not in listing_columns:
         conn.execute("ALTER TABLE github_listings ADD COLUMN github_ref TEXT NOT NULL DEFAULT ''")
+    if "actor_type" not in listing_columns:
+        conn.execute("ALTER TABLE github_listings ADD COLUMN actor_type TEXT NOT NULL DEFAULT 'human'")
+    if "actor_bot_id" not in listing_columns:
+        conn.execute("ALTER TABLE github_listings ADD COLUMN actor_bot_id TEXT")
+    from server.bots import initialize_bot_schema
+    initialize_bot_schema(conn)
