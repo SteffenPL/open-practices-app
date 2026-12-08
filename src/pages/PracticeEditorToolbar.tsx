@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
+import * as PopoverPrimitive from '@radix-ui/react-popover'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
 import { $createLinkNode, $isLinkNode, TOGGLE_LINK_COMMAND } from '@lexical/link'
@@ -33,6 +34,8 @@ import { safeImage, safeLink, $createImageNode } from '../rich/nodes'
 import { ARTIFACT_CITATION_TITLE, PENDING_ARTIFACT_CITATION_TITLE } from '../rich/artifactCitationLabels'
 import { useAppDataSource } from '../data/app-data-source'
 
+const EmojiPicker = lazy(() => import('emoji-picker-react'))
+
 type Popover = 'link' | 'emoji' | 'mention' | null
 type Profile = { id: string; display_name: string }
 type ArtifactCitation = { id: string; title: string; category: 'skill' | 'bundle'; label: string; permalink: string }
@@ -44,7 +47,7 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const savedSelection = useRef<RangeSelection | null>(null)
   const pendingCitationLookups = useRef(new Set<string>())
-  const [toolbarVisible, setToolbarVisible] = useState(true)
+  const [toolbarVisible, setToolbarVisible] = useState(false)
   const [popover, setPopover] = useState<Popover>(null)
   const [linkValue, setLinkValue] = useState('')
   const [query, setQuery] = useState('')
@@ -159,7 +162,7 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
   }, [popover, query, dataSource])
 
   useEffect(() => {
-    if (!popover) return
+    if (!popover || popover === 'emoji') return
     const dismiss = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setPopover(null)
@@ -433,7 +436,22 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
     <div className="practice-editor-insertbar">
       <button type="button" aria-label="Add image" title="Add image" onMouseDown={event => { keepEditorFocus(event); rememberSelection() }} onClick={() => { rememberSelection(); fileRef.current?.click() }}><Plus /></button>
       <button type="button" aria-label="Toggle formatting toolbar" aria-pressed={toolbarVisible} title="Toggle formatting toolbar" onMouseDown={keepEditorFocus} onClick={() => setToolbarVisible(value => !value)}><Type /></button>
-      <button type="button" aria-label="Insert emoji" aria-expanded={popover === 'emoji'} title="Insert emoji" onMouseDown={keepEditorFocus} onClick={() => openPopover('emoji')}><Smile /></button>
+      <PopoverPrimitive.Root open={popover === 'emoji'} onOpenChange={open => {
+        if (open) rememberSelection()
+        setPopover(open ? 'emoji' : null)
+      }}>
+        <PopoverPrimitive.Trigger asChild>
+          <button type="button" aria-label="Insert emoji" title="Insert emoji" onMouseDown={keepEditorFocus}><Smile /></button>
+        </PopoverPrimitive.Trigger>
+        <PopoverPrimitive.Portal>
+          <PopoverPrimitive.Content className="practice-emoji-picker" aria-label="Choose emoji" side="top" sideOffset={4} collisionPadding={8}
+            onCloseAutoFocus={event => event.preventDefault()} onEscapeKeyDown={() => editor.focus()}>
+            <Suspense fallback={<span role="status">Loading emoji…</span>}>
+              <EmojiPicker width="100%" height="100%" previewConfig={{ showPreview: false }} onEmojiClick={({ emoji }) => insertEmoji(emoji)} />
+            </Suspense>
+          </PopoverPrimitive.Content>
+        </PopoverPrimitive.Portal>
+      </PopoverPrimitive.Root>
       <button type="button" aria-label="Mention profile" aria-expanded={popover === 'mention'} title="Mention profile" onMouseDown={keepEditorFocus} onClick={() => openPopover('mention')}><AtSign /></button>
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={event => {
         const file = event.target.files?.[0]
@@ -441,7 +459,6 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
         event.currentTarget.value = ''
       }} />
       {attachmentError && <span className="practice-attachment-error" role="alert">{attachmentError}</span>}
-      {popover === 'emoji' && <div className="practice-emoji-picker" role="group" aria-label="Choose emoji">{['😀', '😊', '🎉', '❤️', '👍', '💡', '🌱', '✨'].map(emoji => <button key={emoji} type="button" aria-label={emoji} onMouseDown={keepEditorFocus} onClick={() => insertEmoji(emoji)}>{emoji}</button>)}</div>}
       {popover === 'mention' && <div className="practice-mention-picker">
         <input autoFocus aria-label="Search profiles" placeholder="Search profiles…" value={query} onChange={event => setQuery(event.target.value)} />
         <div role="listbox" aria-label="Profiles">{profiles.map(profile => <button key={profile.id} type="button" role="option" onMouseDown={keepEditorFocus} onClick={() => insertMention(profile)}>{profile.display_name}</button>)}{!profiles.length && <span>No profiles found</span>}</div>

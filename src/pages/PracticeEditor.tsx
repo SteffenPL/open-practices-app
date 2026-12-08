@@ -134,14 +134,14 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, commentAr
     } finally { setBusy(false) }
   }
   return <section className="practice-composer" aria-label={artifactCategory ? `Write a ${artifactCategory}` : replying ? 'Write a comment' : 'Write a Practice'}>
-    <h2>{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? 'Instructions for the agent' : replying ? (replyToId ? 'Comment on this comment' : 'Join the discussion') : 'Share a practice'}</h2>
+    <h2>{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? 'Instructions for the agent' : replying ? (replyToId ? 'Reply to comment' : 'Add a comment') : 'Share a practice'}</h2>
     {subjectArtifact && <p className="practice-subject">Reply to: {subjectArtifact.category && <span className={`artifact-kind-badge artifact-kind-${subjectArtifact.category}`}>{subjectArtifact.category === 'skill' ? 'Skill' : 'Bundle'}</span>} <a href={subjectArtifact.permalink}>{subjectArtifact.title}</a></p>}
     {!session?.signedIn && <p className="composer-signin"><a href={signInUrl}>Sign in</a> to {replying ? 'comment' : 'share what works for you'}.</p>}
     {session?.signedIn && <>
       <LexicalComposer key={editUrl || (initialBody ? 'initial-body' : safeSource || 'blank')} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">
           <PracticeEditorToolbar>
-          <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label={artifactCategory === 'bundle' ? 'Bundle creation prompt' : artifactCategory ? 'Instructions for the agent' : 'Practice text'} />} placeholder={<div className="practice-editor-placeholder">{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? 'Write the instructions for this skill…' : 'A sentence is enough to get started…'}</div>} ErrorBoundary={({ children }) => <>{children}</>} />
+          <RichTextPlugin contentEditable={<ContentEditable className="practice-editor" aria-label={artifactCategory === 'bundle' ? 'Bundle creation prompt' : artifactCategory ? 'Instructions for the agent' : 'Practice text'} />} placeholder={<div className="practice-editor-placeholder">{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? 'Write the instructions for this skill…' : replying ? 'Write a comment…' : 'A sentence is enough to get started…'}</div>} ErrorBoundary={({ children }) => <>{children}</>} />
           </PracticeEditorToolbar>
           <EditorLinksPlugin />
           <ArtifactCitationPlugin />
@@ -150,7 +150,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, commentAr
         </div>
       </LexicalComposer>
       {artifactSourceControl}
-      <div className="composer-actions"><span>{pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : replying ? 'Comments appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><Button type="button" onClick={publish} disabled={busy || pendingArtifactCitation}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Post comment' : 'Publish practice'}</Button></div>
+      <div className="composer-actions"><span>{pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : replying ? '' : 'Keep it simple. Tools and links are optional.'}</span><Button type="button" onClick={publish} disabled={busy || pendingArtifactCitation}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Post comment' : 'Publish practice'}</Button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
     </>}
   </section>

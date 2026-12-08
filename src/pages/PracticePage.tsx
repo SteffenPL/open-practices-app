@@ -1,8 +1,19 @@
+import { X } from 'lucide-react'
+import { Button } from '../components/ui/button'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Attribution, PracticeCard, PracticeBody, PracticeEditor, ReactionActions, type PracticeItem, type ReplyItem } from './PracticeEditor'
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
+
+export function DiscussionHeading({ onClose }: { onClose: () => void }) {
+  return <header className="discussion-panel-heading">
+    <h2>Comments</h2>
+    <Button variant="outline" type="button" aria-label="Close comments" title="Close comments" onClick={onClose}>
+      <X size={16} aria-hidden="true" />
+    </Button>
+  </header>
+}
 
 export function CommentCard({ comment, articleId, artifact = false, onChange, onComment }: { comment: ReplyItem; articleId: string; artifact?: boolean; onChange?: (comment: ReplyItem) => void; onComment?: (id: string) => void }) {
   const { session } = usePublicSession()
@@ -80,14 +91,14 @@ export function PracticeDiscussion({ id, replies, item, deleted = false, artifac
   }, [focusOnMount, id])
   const mobileCollapsed = !onClose && !openFromUrl
   return <aside ref={panelRef} id="discussion-panel" tabIndex={-1} className={`discussion-panel${closed ? ' discussion-panel-closed' : mobileCollapsed ? ' discussion-panel-mobile-collapsed' : ''}`} aria-label="Comments">
-    <header className="discussion-panel-heading"><h2>Comments</h2><button type="button" className="discussion-close" onClick={() => {
+    <DiscussionHeading onClose={() => {
       if (onClose) onClose()
       else {
         setClosed(true)
         setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('comments'); next.delete('reply'); return next })
         window.setTimeout(() => document.querySelector<HTMLElement>(artifact ? '.artifact-card .practice-replies-link' : '.practice-detail-content .practice-replies-link')?.focus(), 0)
       }
-    }}>Close comments</button></header>
+    }} />
     <section className="discussion">
       {!artifact && showOriginal && item && <div className="discussion-original"><Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} /><div className="practice-card-content"><PracticeBody body={item.body} /></div></div>}
       {replies.map(reply => <CommentCard key={reply.id} comment={reply} articleId={id} artifact={artifact} onChange={update => onRepliesChange(current => current.map(entry => entry.id === update.id ? update : entry))} onComment={commentId => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('reply', commentId); return next })} />)}

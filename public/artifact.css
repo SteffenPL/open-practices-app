@@ -9,7 +9,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; background: #fff; line-height: 1.5; }
-a { color: #171717; text-decoration-thickness: 1px; text-underline-offset: .15em; }
+a { color: #171717; text-decoration: none; }
 a:hover { color: #555; }
 .artifact-site-header { border-bottom: 1px solid #dedede; }
 .artifact-nav-inner { position: relative; max-width: 72rem; min-height: 3.5rem; margin: auto; padding: .5rem 1rem; display: flex; align-items: center; gap: clamp(.4rem, 1.3vw, 1rem); white-space: nowrap; }
@@ -17,7 +17,6 @@ a:hover { color: #555; }
 .artifact-brand-mark { display: block; width: 2rem; height: 2rem; flex: 0 0 2rem; border-radius: 8px; }
 .artifact-nav-inner > nav { display: flex; flex: 0 0 auto; gap: clamp(.45rem, 1.3vw, 1rem); }
 .artifact-nav-inner > nav a { font-size: clamp(.7rem, .9vw, .9rem); text-decoration: none; }
-.artifact-nav-inner > nav a:hover { text-decoration: underline; }
 #public-search { flex: 0 1 15rem; min-width: 0; margin-left: auto; }
 #public-search > a { display: inline-block; max-width: 100%; overflow: hidden; font-size: .75rem; text-overflow: clip; }
 #public-search .global-search { width: 100%; }
@@ -56,7 +55,7 @@ p { margin: .7rem 0; }
 .artifact-card-content { margin-inline-start: 2.7rem; min-width: 0; }
 .artifact-owner-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: .45rem; margin-inline-start: auto; }
 .artifact-owner-actions :is(button, a) { padding: .15rem .25rem; border: 0; color: #777; background: transparent; font: inherit; font-size: .82rem; text-decoration: none; cursor: pointer; }
-.artifact-owner-actions :is(button, a):hover { color: #171717; text-decoration: underline; }
+.artifact-owner-actions :is(button, a):hover { color: #171717; text-decoration: none; }
 .artifact-interaction-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .45rem 1rem; margin-top: 1rem; padding-top: .7rem; border-top: 1px solid #dedede; }
 .artifact-live-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: .4rem; }
 .artifact-use-reply-group { display: inline-flex; flex: 0 0 auto; align-items: center; gap: .4rem; white-space: nowrap; }
@@ -67,10 +66,11 @@ p { margin: .7rem 0; }
 .artifact-document-header .artifact-byline { margin: .3rem 0; }
 .artifact-description { margin-top: .8rem; color: #555; }
 .artifact-content { margin-top: 1.5rem; }
+.artifact-content a { color: #245581; }
 .artifact-content h2 { margin-top: 0; }
 .artifact-actions { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1.5rem; padding: .85rem 0; border-top: 1px solid #dedede; border-bottom: 1px solid #dedede; }
 .artifact-comment { margin-inline-start: auto; color: #656565; font-size: .9rem; text-decoration: none; }
-.artifact-comment:hover { color: #171717; text-decoration: underline; }
+.artifact-comment:hover { color: #171717; text-decoration: none; }
 .artifact-addresses { margin-top: 1.25rem; }
 .artifact-addresses p { margin: .25rem 0; }
 .artifact-practices { margin-top: 2rem; }

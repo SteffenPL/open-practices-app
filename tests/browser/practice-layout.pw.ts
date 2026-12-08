@@ -193,7 +193,7 @@ test('reply target from one Practice is not submitted to another Practice', asyn
   await secondPractice.getByRole('button', { name: 'Comment' }).click()
   const secondPanel = page.getByRole('complementary', { name: 'Comments' })
   await expect(secondPanel.getByText('Practice B.')).toBeVisible()
-  await expect(secondPanel.getByRole('heading', { name: 'Join the discussion' })).toBeVisible()
+  await expect(secondPanel.getByRole('heading', { name: 'Add a comment' })).toBeVisible()
   await secondPanel.getByRole('textbox', { name: 'Practice text' }).fill('A reply on Practice B.')
   await secondPanel.getByRole('button', { name: 'Post comment' }).click()
   await expect.poll(() => postedReply).toBeDefined()

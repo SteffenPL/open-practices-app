@@ -44,11 +44,10 @@
 .artifact-card-content h3, .artifact-card-content p { margin: 0; }
 .artifact-card-content h3 { font-size: 1.2rem; }
 .artifact-card-content h3 a { color: var(--app-ink); text-decoration: none; }
-.artifact-card-content h3 a:hover { text-decoration: underline; }
 .artifact-entry-actions { font-size: .85rem; display: flex; align-items: center; justify-content: space-between; gap: .8rem 1rem; margin-top: .35rem; }
 .artifact-entry-actions .write-about-action { display: inline-flex; align-items: center; gap: .3rem; min-height: 2rem; color: var(--app-muted); text-decoration: none; }
 .artifact-entry-actions .write-about-action > span { color: #26824b; font-size: 1.2rem; line-height: 1; }
-.artifact-entry-actions .write-about-action:hover { color: var(--app-ink); text-decoration: underline; text-underline-offset: .15em; }
+.artifact-entry-actions .write-about-action:hover { color: var(--app-ink); text-decoration: none; }
 .artifact-owner-actions { position: absolute; top: .65rem; right: 0; display: flex; align-items: center; gap: .3rem; }
 .artifact-entry-actions .artifact-owner-actions button { display: grid; place-items: center; width: 2rem; height: 2rem; padding: .2rem; border: 0; border-radius: .25rem; background: transparent; color: var(--app-muted); font-size: 1.05rem; cursor: pointer; }
 .artifact-entry-actions .artifact-owner-actions button:hover { color: var(--app-ink); background: #f0f2ef; }

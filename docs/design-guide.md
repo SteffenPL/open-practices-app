@@ -18,7 +18,7 @@ Use the [Avatar](../src/components/ui/avatar.tsx) for contributor pictures. It s
 
 ## Navigation and search
 
-Keep the brand, Practices, Skills, Bundles, and Welcome on one line. Search sits on the right after the tabs, followed by the account control where present. Underline the active tab. Global Skills and Bundles browse the whole community. The corresponding profile tabs show that contributor’s collections, and their Feed brings activity together.
+Keep the brand, Practices, Skills, Bundles, and Welcome on one line. Search sits on the right after the tabs, followed by the account control where present. Use bold text for the active tab. Global Skills and Bundles browse the whole community. The corresponding profile tabs show that contributor’s collections, and their Feed brings activity together.
 
 On a phone, keep the tab names visible and shorten the brand to OP. Tapping the magnifier expands the field toward the left. Reserve its place in the row so the account control stays still. Show live matches directly below the field, within the viewport. Give the compact control an accessible name and visible keyboard focus. [Header](../src/components/Header.tsx) · [Shared search styles](../public/global-search.css)
 

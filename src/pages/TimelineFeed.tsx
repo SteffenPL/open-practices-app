@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAppDataSource, useFeedPreviewScenario } from '../data/app-data-source'
 import { PracticeBody, PracticeCard, PracticeEditor, type ArtifactSubject, type PracticeItem, type ReplyItem } from './PracticeEditor'
-import { PracticeDiscussion } from './PracticePage'
+import { DiscussionHeading, PracticeDiscussion } from './PracticePage'
 import type { FeedPreviewScenario } from './feed-preview-fixtures'
 
 type FeedDiscussion = { id: string; item: PracticeItem | null; replies: ReplyItem[]; loading: boolean; error?: string }
@@ -154,8 +154,8 @@ export function TimelineFeed() {
       </section>
       </div>
       {discussion && <div className="feed-discussion-slot">
-        {discussion.loading && <aside className="discussion-panel" aria-label="Comments"><header className="discussion-panel-heading"><h2>Comments</h2><button className="discussion-close" type="button" onClick={() => closeDiscussion(discussion.id)}>Close comments</button></header><p role="status">Loading comments…</p></aside>}
-        {discussion.error && <aside className="discussion-panel" aria-label="Comments"><header className="discussion-panel-heading"><h2>Comments</h2><button className="discussion-close" type="button" onClick={() => closeDiscussion(discussion.id)}>Close comments</button></header><p role="alert">{discussion.error}</p></aside>}
+        {discussion.loading && <aside className="discussion-panel" aria-label="Comments"><DiscussionHeading onClose={() => closeDiscussion(discussion.id)} /><p role="status">Loading comments…</p></aside>}
+        {discussion.error && <aside className="discussion-panel" aria-label="Comments"><DiscussionHeading onClose={() => closeDiscussion(discussion.id)} /><p role="alert">{discussion.error}</p></aside>}
         {discussion.item && <PracticeDiscussion focusOnMount id={discussion.id} item={discussion.item} replies={discussion.replies} deleted={discussion.item.deleted} onClose={() => closeDiscussion(discussion.id)} onRepliesChange={update => {
           const currentDiscussion = discussionRef.current
           if (!currentDiscussion || currentDiscussion.id !== discussion.id) return

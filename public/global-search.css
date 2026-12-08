@@ -86,7 +86,7 @@
 .global-search-section-heading a,
 .global-search-all { color: #356b88; font-size: .76rem; font-weight: 650; text-decoration: none; }
 .global-search-section-heading a:hover,
-.global-search-all:hover { text-decoration: underline; text-underline-offset: .2em; }
+.global-search-all:hover { color: #234c63; }
 
 .global-search-result {
   display: grid;

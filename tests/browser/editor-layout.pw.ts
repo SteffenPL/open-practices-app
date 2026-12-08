@@ -23,6 +23,8 @@ test('the empty editor hint stays inside the writing area below the toolbar', as
     }, { message: 'The entire hint should sit inside the textbox, below the toolbar' }).toBe(true)
   }
 
+  await expect(toolbar).toBeHidden()
+  await page.getByRole('button', { name: /toggle formatting/i }).click()
   await editor.focus()
   await page.evaluate(() => document.fonts.ready.then(() => true))
   await expectHintInEditor()

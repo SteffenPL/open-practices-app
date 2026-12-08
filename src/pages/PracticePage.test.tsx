@@ -80,6 +80,6 @@ describe('artifact discussion', () => {
     expect(screen.getByRole('complementary', { name: 'Comments' })).toBeTruthy()
     expect(screen.getByText('A useful comment.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Comment on this' }))
-    expect(await screen.findByRole('heading', { name: 'Comment on this comment' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Reply to comment' })).toBeTruthy()
   })
 })
