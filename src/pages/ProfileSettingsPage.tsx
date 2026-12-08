@@ -1,3 +1,4 @@
+import { prepareProfilePicture } from './profile-picture'
 import { Badge } from '../components/ui/badge'
 import { AgentSetup } from './AgentSetup'
 import { TokenStorage } from './TokenStorage'
@@ -43,6 +44,7 @@ export function ProfileSettingsPage() {
   const [profile, setProfile] = useState<ProfileIdentity | null>(null)
   const [displayName, setDisplayName] = useState('')
   const [pictureUrl, setPictureUrl] = useState('')
+  const [preparingPicture, setPreparingPicture] = useState(false)
   const [verifiedGithub, setVerifiedGithub] = useState<string | null>(null)
   const [githubBusy, setGithubBusy] = useState(false)
   const [githubError, setGithubError] = useState('')
@@ -180,8 +182,23 @@ export function ProfileSettingsPage() {
     } finally { setGroupBusy(false) }
   }
 
+  async function choosePicture(file?: File) {
+    if (!file) return
+    setPreparingPicture(true)
+    setSaved(false)
+    setError('')
+    try {
+      setPictureUrl(await prepareProfilePicture(file))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'The image could not be opened.')
+    } finally {
+      setPreparingPicture(false)
+    }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (preparingPicture || saving) return
     setSaving(true)
     setError('')
     setSaved(false)
@@ -189,7 +206,7 @@ export function ProfileSettingsPage() {
       const response = await dataSource.request('/api/profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Open-Practices': '1' },
-        body: JSON.stringify({ displayName, pictureUrl }),
+        body: JSON.stringify({ displayName, ...(pictureUrl !== (profile?.pictureUrl || '') ? { pictureUrl } : {}) }),
       })
       const value = await response.json() as ProfileIdentity & { error?: string }
       if (!response.ok) throw new Error(value.error || 'Changes could not be saved.')
@@ -221,7 +238,7 @@ export function ProfileSettingsPage() {
 
   return <main className="settings-page mx-auto max-w-5xl px-4 py-8 sm:px-6">
     <header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div className="flex items-center gap-3">
-      <Avatar className="grid size-12 shrink-0 place-items-center rounded-full bg-primary font-semibold text-primary-foreground" src={profile?.pictureUrl} name={profile?.displayName} />
+      <Avatar className="grid size-12 shrink-0 place-items-center rounded-full bg-primary font-semibold text-primary-foreground" src={pictureUrl} name={profile?.displayName} />
       <div><h1>Settings</h1><p className="text-sm text-muted-foreground">{profile?.displayName || 'Your profile'}</p></div>
     </div>
       {profile && <Button variant="outline" asChild><Link to={`/profile/${encodeURIComponent(profile.id)}`}>View public profile</Link></Button>}
@@ -237,10 +254,18 @@ export function ProfileSettingsPage() {
           <p>These details appear beside your public contributions.</p>
           <form onSubmit={save} className="grid max-w-xl justify-items-stretch gap-4">
             <FormField label="Display name">{props => <Input {...props} aria-label="Display name" value={displayName} maxLength={80} required onChange={event => setDisplayName(event.target.value)} />}</FormField>
-            <FormField label="Profile picture URL">{props => <Input {...props} aria-label="Profile picture URL" type="url" value={pictureUrl} maxLength={2048} onChange={event => setPictureUrl(event.target.value)} placeholder="https://example.com/photo.png" />}</FormField>
+            <FormField label="Profile picture" hint="Choose a JPEG, PNG, WebP, or GIF up to 12 MB. The picture is cropped to a square.">{props =>
+              <Input {...props} type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={saving || preparingPicture} onChange={event => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
+                void choosePicture(file)
+              }} />}
+            </FormField>
+            {preparingPicture && <p role="status">Preparing picture…</p>}
+            {pictureUrl && <Button className="justify-self-start" size="sm" variant="outline" type="button" disabled={saving || preparingPicture} onClick={() => { setPictureUrl(''); setSaved(false); setError('') }}>Remove picture</Button>}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             {saved && <p role="status">Profile updated.</p>}
-            <Button className="justify-self-start" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
+            <Button className="justify-self-start" type="submit" disabled={saving || preparingPicture}>{saving ? 'Saving…' : 'Save changes'}</Button>
           </form>
           </section>
           <section id="settings-panel-accounts" className="grid gap-6" hidden={activeTab !== 'accounts'}>

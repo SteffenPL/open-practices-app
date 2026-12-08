@@ -41,6 +41,10 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             picture_url TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS profile_pictures (
+            digest TEXT PRIMARY KEY,
+            image BLOB NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS github_account_claims (
             profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
             github_user_id TEXT NOT NULL UNIQUE,

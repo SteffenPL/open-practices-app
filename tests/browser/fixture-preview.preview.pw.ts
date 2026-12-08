@@ -156,6 +156,20 @@ test('preview renders real Profile and Settings pages from fixtures with local e
   await page.getByRole('link', { name: 'Accounts', exact: true }).click()
   await page.getByRole('link', { name: 'Profile', exact: true }).click()
   await expect(page.getByLabel('Display name')).toHaveValue('Preview writer')
+  const picker = page.getByLabel('Profile picture', { exact: true })
+  await picker.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') })
+  await expect(page.getByRole('alert')).toContainText('Choose a JPEG')
+  const source = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 800
+    canvas.height = 600
+    canvas.getContext('2d')!.fillRect(0, 0, 800, 600)
+    return canvas.toDataURL('image/jpeg').split(',')[1]
+  })
+  await picker.setInputFiles({ name: 'portrait.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(source, 'base64') })
+  const preview = page.locator('.settings-page header img')
+  await expect(preview).toHaveAttribute('src', /^data:image\/png;base64,/)
+  expect(await preview.evaluate(image => [(image as HTMLImageElement).naturalWidth, (image as HTMLImageElement).naturalHeight])).toEqual([256, 256])
   await page.getByLabel('Display name').fill('Preview writer (edited)')
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByText('Profile updated.')).toBeVisible()
@@ -163,6 +177,7 @@ test('preview renders real Profile and Settings pages from fixtures with local e
   await expect(page.locator('.linked-profile').filter({ hasText: 'Preview writer (edited)' })).toContainText('Primary')
   await page.getByRole('link', { name: 'View public profile' }).click()
   await expect(page.getByRole('heading', { name: 'Preview writer (edited)' })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Preview writer (edited)' })).toHaveAttribute('src', /^data:image\/png;base64,/)
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Preview writer' })).toBeVisible()
 

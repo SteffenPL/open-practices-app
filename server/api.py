@@ -132,6 +132,14 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         return True
     conn = get_db()
     try:
+        from server.profile_pictures import PICTURE_PATH, serve_picture
+        picture = PICTURE_PATH.fullmatch(path)
+        if picture:
+            if handler.command in ("GET", "HEAD"):
+                serve_picture(handler, conn, picture[1])
+            else:
+                _method_not_allowed(handler, "GET, HEAD")
+            return True
         if path == "/api/profile/github-claim":
             if handler.command == "GET":
                 if handler.headers.get("Authorization") is not None:

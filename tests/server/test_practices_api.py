@@ -49,6 +49,32 @@ class PracticesApiTests(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read())
 
+    def test_local_profile_picture_upload_and_removal(self):
+        import base64
+        from server import google_login
+        from server.db import get_db
+        from server.profiles import ensure_profile
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "avatar-owner", 3600)
+        encoded = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+        upload = {"pictureUrl": "data:image/png;base64," + encoded}
+        self.assertEqual(self.request("PATCH", "/api/profile", upload)[0], 401)
+        status, profile = self.request("PATCH", "/api/profile", upload, cookie)
+        self.assertEqual(status, 200)
+        path = profile["pictureUrl"]
+        self.assertRegex(path, r"^/api/profile-pictures/[0-9a-f]{64}\.png$")
+        self.assertEqual(self.request("GET", "/api/profile/" + profile["id"])[1]["pictureUrl"], path)
+        with urllib.request.urlopen(self.base + path) as image:
+            self.assertEqual(image.headers["Content-Type"], "image/png")
+            self.assertEqual(image.read(), base64.b64decode(encoded))
+        self.assertEqual(self.request("PATCH", "/api/profile", {"pictureUrl": "data:image/png;base64,bad"}, cookie)[0], 400)
+        self.assertEqual(self.request("GET", "/api/profile", cookie=cookie)[1]["pictureUrl"], path)
+        self.assertIsNone(self.request("PATCH", "/api/profile", {"pictureUrl": None}, cookie)[1]["pictureUrl"])
+        with self.assertRaises(urllib.error.HTTPError) as removed:
+            urllib.request.urlopen(self.base + path)
+        self.assertEqual(removed.exception.code, 404)
+        with get_db() as conn:
+            self.assertIsNone(ensure_profile(conn, "avatar-owner", picture_url="https://example.test/google.png")["picture_url"])
+
     def test_feed_pages_through_1000_practices_with_tied_timestamps(self):
         from server.db import get_db
         from urllib.parse import urlencode

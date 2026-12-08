@@ -68,8 +68,10 @@ def ensure_profile(conn: sqlite3.Connection, google_subject: str, display_name: 
         (str(uuid.uuid4()), google_subject),
     )
     if display_name or picture_url:
+        has_picture_preference = any(column[1] == "picture_custom" for column in conn.execute("PRAGMA table_info(profiles)"))
+        picture_default = "CASE WHEN picture_custom THEN picture_url ELSE COALESCE(picture_url, ?) END" if has_picture_preference else "COALESCE(picture_url, ?)"
         conn.execute(
-            "UPDATE profiles SET display_name=COALESCE(display_name, ?), picture_url=COALESCE(picture_url, ?) "
+            f"UPDATE profiles SET display_name=COALESCE(display_name, ?), picture_url={picture_default} "
             "WHERE google_subject=?", (display_name or None, picture_url or None, google_subject)
         )
     profile = conn.execute(
@@ -114,6 +116,10 @@ def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[s
         from server.groups import member_ids, primary_id
         group_members_now = member_ids(conn, profile_id)
         grouped_primary = len(group_members_now) > 1 and primary_id(conn, profile_id) == profile_id
+    previous_picture = None
+    if "pictureUrl" in changes:
+        previous = get_group_profile(conn, profile_id) if grouped_primary else get_profile(conn, profile_id)
+        previous_picture = previous["picture_url"] if previous else None
     assignments = []
     values = []
     normalized_changes = {}
@@ -125,6 +131,9 @@ def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[s
             raise ValueError(f"{key} must be text")
         else:
             normalized = value.strip()
+            if key == "pictureUrl" and normalized.startswith("data:"):
+                from server.profile_pictures import store_picture
+                normalized = store_picture(conn, normalized)
             if len(normalized) > limit:
                 raise ValueError(f"{key} is too long")
             if key == "displayName" and not normalized:
@@ -168,6 +177,17 @@ def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[s
                 "VALUES (?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET display_name=excluded.display_name, "
                 "picture_url=excluded.picture_url, custom_display_name=excluded.custom_display_name, custom_picture=excluded.custom_picture",
                 (member, chosen_name, chosen_picture, custom_name, custom_picture),
+            )
+    if previous_picture and previous_picture != normalized_changes.get("pictureUrl"):
+        from server.profile_pictures import PICTURE_PATH
+        old = PICTURE_PATH.fullmatch(previous_picture)
+        if old:
+            conn.execute(
+                "DELETE FROM profile_pictures WHERE digest=? "
+                "AND NOT EXISTS (SELECT 1 FROM profiles WHERE picture_url=?) "
+                "AND NOT EXISTS (SELECT 1 FROM profile_identity_preferences WHERE picture_url=?) "
+                "AND NOT EXISTS (SELECT 1 FROM bots WHERE picture_url=?)",
+                (old[1], previous_picture, previous_picture, previous_picture),
             )
     return get_group_profile(conn, profile_id) if grouped_primary else get_profile(conn, profile_id)
 
