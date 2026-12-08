@@ -20,7 +20,7 @@ describe('profile identity', () => {
     window.location.hash = '#/profile/profile-123'
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Ada Lovelace' })).toBeTruthy()
-    expect(screen.getByText('@ada-dev')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '@ada-dev' }).getAttribute('href')).toBe('https://github.com/ada-dev')
     expect(screen.getByRole('img', { name: 'Ada Lovelace' }).getAttribute('src')).toBe('https://images.example/ada.png')
     expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Feed', 'Practices', 'Skills', 'Bundles', 'Used Practices'])
     fireEvent.click(screen.getByRole('tab', { name: 'Practices' }))
@@ -78,6 +78,7 @@ describe('profile identity', () => {
     expect(entries[0]).toContain('practice-1')
     expect(entries[1]).toContain('Ada skill')
     expect(entries[2]).toContain('used-1')
+    expect(document.querySelector('.profile-activity-label')).toBeNull()
   })
 
   it('lets the signed-in owner update their public identity in private settings', async () => {
@@ -94,18 +95,17 @@ describe('profile identity', () => {
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy()
     expect(await screen.findByLabelText('Display name')).toBeTruthy()
     expect(screen.getByLabelText('Profile picture URL')).toBeTruthy()
-    expect(screen.getByLabelText('GitHub handle')).toBeTruthy()
+    expect(screen.queryByLabelText('GitHub handle')).toBeNull()
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
     fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Ada Lovelace' } })
     fireEvent.change(screen.getByLabelText('Profile picture URL'), { target: { value: 'https://images.example/ada.png' } })
-    fireEvent.change(screen.getByLabelText('GitHub handle'), { target: { value: 'ada-dev' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true))
     const save = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')
-    expect(JSON.parse(String(save?.[1]?.body))).toEqual({ displayName: 'Ada Lovelace', pictureUrl: 'https://images.example/ada.png', githubHandle: 'ada-dev' })
+    expect(JSON.parse(String(save?.[1]?.body))).toEqual({ displayName: 'Ada Lovelace', pictureUrl: 'https://images.example/ada.png' })
     expect(await screen.findByText('Profile updated.')).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'Accounts' }))
-    expect(await screen.findByText(/not verified/i)).toBeTruthy()
+    expect(await screen.findByText(/GitHub is optional\. The shared profile shows its primary profile’s verified login/i)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Verify with GitHub' }).getAttribute('href')).toBe('/auth/github/claim/start')
   })
 

@@ -23,7 +23,6 @@ function settingsTabFromSearch(search: string): SettingsTab {
 interface ProfileIdentity {
   id: string
   displayName: string | null
-  githubHandle: string | null
   pictureUrl: string | null
 }
 interface GroupMember extends ProfileIdentity { primary: boolean }
@@ -36,7 +35,6 @@ export function ProfileSettingsPage() {
   const [profile, setProfile] = useState<ProfileIdentity | null>(null)
   const [displayName, setDisplayName] = useState('')
   const [pictureUrl, setPictureUrl] = useState('')
-  const [githubHandle, setGithubHandle] = useState('')
   const [verifiedGithub, setVerifiedGithub] = useState<string | null>(null)
   const [githubBusy, setGithubBusy] = useState(false)
   const [githubError, setGithubError] = useState('')
@@ -96,7 +94,6 @@ export function ProfileSettingsPage() {
         setProfile(value)
         setDisplayName(value.displayName || '')
         setPictureUrl(value.pictureUrl || '')
-        setGithubHandle(value.githubHandle || '')
       })
       .catch(() => { if (active) setError('Settings could not be loaded. Please reload the page.') })
       .finally(() => { if (active) setLoading(false) })
@@ -164,7 +161,6 @@ export function ProfileSettingsPage() {
         setProfile(value.profile)
         setDisplayName(value.profile.displayName || '')
         setPictureUrl(value.profile.pictureUrl || '')
-        setGithubHandle(value.profile.githubHandle || '')
       }
       await refreshGroup()
       await refresh()
@@ -205,14 +201,13 @@ export function ProfileSettingsPage() {
       const response = await dataSource.request('/api/profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Open-Practices': '1' },
-        body: JSON.stringify({ displayName, pictureUrl, githubHandle }),
+        body: JSON.stringify({ displayName, pictureUrl }),
       })
       const value = await response.json() as ProfileIdentity & { error?: string }
       if (!response.ok) throw new Error(value.error || 'Changes could not be saved.')
       setProfile(value)
       setDisplayName(value.displayName || '')
       setPictureUrl(value.pictureUrl || '')
-      setGithubHandle(value.githubHandle || '')
       setMembers(current => current.map(member => member.id === value.id ? { ...member, ...value } : member))
       setSaved(true)
       await refresh()
@@ -251,8 +246,6 @@ export function ProfileSettingsPage() {
     <form onSubmit={save} className="profile-settings-form">
       <label>Display name<input aria-label="Display name" value={displayName} maxLength={80} required onChange={event => setDisplayName(event.target.value)} /></label>
       <label>Profile picture URL<input aria-label="Profile picture URL" type="url" value={pictureUrl} maxLength={2048} onChange={event => setPictureUrl(event.target.value)} placeholder="https://example.com/photo.png" /></label>
-      <label>GitHub handle<input aria-label="GitHub handle" value={githubHandle} maxLength={39} onChange={event => setGithubHandle(event.target.value.replace(/^@/, ''))} placeholder="octocat" /></label>
-      <p className="profile-note">GitHub handles are self-reported and are not verified. Adding a handle does not list repositories.</p>
       {error && <p role="alert" className="profile-error">{error}</p>}
       {saved && <p role="status">Profile updated.</p>}
       <button className="primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
@@ -260,7 +253,7 @@ export function ProfileSettingsPage() {
     </section>
     <section id="settings-panel-accounts" className="settings-panel settings-account-panel" role="tabpanel" aria-labelledby="settings-tab-accounts" hidden={activeTab !== 'accounts'}>
       <div className="settings-section">
-      <div className="settings-section-heading"><h2>GitHub account</h2><p>Verify a GitHub login to claim your short Skill and Bundle addresses. This does not establish repository ownership.</p></div>
+      <div className="settings-section-heading"><h2>GitHub account</h2><p>GitHub is optional. The shared profile shows its primary profile’s verified login, which also provides short Skill and Bundle addresses.</p></div>
       <div className="github-verification">
         <p>{verifiedGithub ? <>Connected as <strong>@{verifiedGithub}</strong>. This verifies your account only; it does not list repositories or imply repository ownership.</> : 'Verify control of your GitHub account to claim its current login.'}</p>
         {dataSource.mode === 'preview' ? <button type="button" disabled title="GitHub verification is unavailable in preview">{verifiedGithub ? 'Disconnect GitHub' : 'Verify with GitHub'} · unavailable in preview</button> : verifiedGithub ? <button type="button" disabled={githubBusy} onClick={() => void disconnectGithub()}>{githubBusy ? 'Disconnecting…' : 'Disconnect GitHub'}</button> : <a className="button-link" href="/auth/github/claim/start">Verify with GitHub</a>}

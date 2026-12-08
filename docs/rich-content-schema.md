@@ -13,7 +13,7 @@ Practices and comments use the same editor. Open the local signed-in composer wi
 | ＋ | Choose a PNG, JPEG, GIF, or WebP image up to 3 MB (3,000,000 bytes) per image. You can also paste an image. |
 | Formatting toggle | Show or hide the formatting toolbar while writing. |
 | Emoji | Insert an emoji at the cursor. |
-| @ | Search public profiles by display name or GitHub handle. A mention links to the profile and keeps the display name used when writing. |
+| @ | Search public profiles by display name or verified GitHub login. A mention links to the profile and keeps the display name used when writing. |
 
 ## Stored document
 

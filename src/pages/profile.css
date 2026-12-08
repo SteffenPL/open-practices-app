@@ -9,10 +9,6 @@
 .profile-activity, .profile-practices, .profile-artifacts, .profile-artifacts-list { display: grid; gap: 1rem; }
 .profile-section-heading, .listing-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .profile-section-heading h2, .listing-heading h2 { margin: 0; }
-.profile-activity-entry { display: grid; gap: .5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--app-rule); }
-.profile-activity-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: .65rem; margin: 0; color: var(--app-muted); font-weight: 650; }
-.profile-activity-label time { font-size: .85rem; font-weight: 400; }
-.profile-activity-entry h2 { margin: 0; font-size: 1.1rem; }
 .profile-empty { color: var(--app-muted); }
 .profile-picture { display: grid; flex: none; place-items: center; width: 6.5rem; height: 6.5rem; border-radius: 50%; object-fit: cover; background: #171717; color: white; font-size: 2rem; }
 .profile-github, .profile-note { color: var(--app-muted); }

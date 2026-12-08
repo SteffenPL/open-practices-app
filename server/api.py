@@ -101,12 +101,16 @@ def _viewer_profile_id(handler, conn):
     return _viewer_scope(handler, conn)[0]
 
 
-def _profile_dto(profile):
+def _profile_dto(conn, profile):
+    # github_handle is retained on profiles for old records and OAuth compatibility,
+    # but only an active OAuth claim is a public GitHub identity.
+    from server.profiles import verified_github_login
+    verified_login = verified_github_login(conn, profile["id"])
     return {
         "id": profile["id"],
         "displayName": profile["display_name"],
         "pictureUrl": profile["picture_url"],
-        "githubHandle": profile["github_handle"],
+        "githubHandle": verified_login,
     }
 
 
@@ -488,7 +492,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 if profile is None:
                     handler.send_json(401, {"error": "Sign in to view your profile."})
                 else:
-                    handler.send_json(200, _profile_dto(profile))
+                    handler.send_json(200, _profile_dto(conn, profile))
                 return True
             if handler.command == "PATCH":
                 try:
@@ -517,7 +521,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         handler.send_json(404, {"error": "Profile not found."})
                     else:
                         conn.commit()
-                        handler.send_json(200, _profile_dto(updated))
+                        handler.send_json(200, _profile_dto(conn, updated))
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     conn.rollback()
                     handler.send_json(400, {"error": str(exc)})
@@ -555,7 +559,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             from server.profiles import get_group_profile
             profile = get_profile(conn, requested_id) if reader and reader["user_scope"] != "all" else get_group_profile(conn, requested_id)
             if profile:
-                handler.send_json(200, _profile_dto(profile))
+                handler.send_json(200, _profile_dto(conn, profile))
             else:
                 handler.send_json(404, {"error": "Profile not found."})
             return True

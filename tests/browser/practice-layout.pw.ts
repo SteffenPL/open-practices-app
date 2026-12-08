@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('Practice detail keeps reactions in the reading column and comments beside it', async ({ page }) => {
+test('Practice detail keeps reactions in the reading column and opens comments in a half-screen panel', async ({ page }) => {
   const practiceId = '12345678-1234-1234-1234-123456789abc'
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: false, loginAvailable: true } }))
   await page.route(`**/api/practices/${practiceId}`, route => route.fulfill({ json: {
@@ -53,9 +53,60 @@ test('Practice detail keeps reactions in the reading column and comments beside 
   expect(practiceBox).not.toBeNull()
   expect(discussionBox).not.toBeNull()
   if (page.viewportSize()!.width > 760) {
+    expect(Math.abs(discussionBox!.width - practiceBox!.width)).toBeLessThan(4)
     expect(discussionBox!.x).toBeGreaterThan(practiceBox!.x + practiceBox!.width - 1)
+    await discussion.getByRole('button', { name: 'Close comments' }).click()
+    await expect(discussion).not.toBeVisible()
+    await commentAction.click()
+    await expect(discussion).toBeVisible()
   } else {
-    expect(discussionBox!.y).toBeGreaterThan(practiceBox!.y)
+    expect(discussionBox!.y + discussionBox!.height).toBeCloseTo(page.viewportSize()!.height, 0)
+    expect(discussionBox!.height).toBeCloseTo(page.viewportSize()!.height / 2, 0)
+    await expect(practice.getByText('A useful Practice.')).toBeInViewport()
+    await discussion.getByRole('button', { name: 'Close comments' }).click()
+    await expect(discussion).not.toBeInViewport()
+    await expect(commentAction).toBeFocused()
+  }
+})
+
+test('Artifact details split the content and comments into equal desktop columns', async ({ page }) => {
+  const artifactId = '32345678-1234-1234-1234-123456789abc'
+  await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer', loginAvailable: true } }))
+  await page.route(`**/api/artifacts/${artifactId}?detail=1`, route => route.fulfill({ json: {
+    item: {
+      id: artifactId, profileId: 'writer', category: 'skill', title: 'Writing skill', description: 'A small writing helper.',
+      instructions: '', createdAt: '2026-12-07T10:00:00Z', published_at: '2026-12-07T10:00:00Z',
+      author: { id: 'writer', display_name: 'Writer' }, permalink: `/artifacts/${artifactId}`,
+      like_count: 1, use_count: 2, comment_count: 1,
+    },
+    replies: [{ id: 'cdefabcd-1234-1234-1234-123456789abc', artifact_id: artifactId, body: null, deleted: true,
+      published_at: '2026-12-07T10:05:00Z', author: { id: 'reader', display_name: 'Reader' } }],
+  } }))
+  await page.goto(`/#/artifacts/${artifactId}?edit=1`)
+  const artifact = page.locator('.artifact-card')
+  const discussion = page.getByRole('complementary', { name: 'Comments' })
+  const editSurface = page.locator('.artifact-authoring-section')
+  await expect(artifact.getByRole('heading', { name: /Writing skill/ })).toBeVisible()
+  await expect(editSurface).toBeVisible()
+  if (page.viewportSize()!.width <= 760) await expect(discussion).not.toBeInViewport()
+  await artifact.getByRole('link', { name: 'Comment' }).click()
+  await expect(page).toHaveURL(/edit=1.*comments=1|comments=1.*edit=1/)
+  await expect(discussion.getByRole('button', { name: 'Close comments' })).toBeVisible()
+  const artifactBox = await artifact.boundingBox()
+  const discussionBox = await discussion.boundingBox()
+  expect(artifactBox).not.toBeNull()
+  expect(discussionBox).not.toBeNull()
+  if (page.viewportSize()!.width > 760) {
+    expect(Math.abs(discussionBox!.width - artifactBox!.width)).toBeLessThan(4)
+    expect(discussionBox!.x).toBeGreaterThan(artifactBox!.x + artifactBox!.width - 1)
+    const editBox = await editSurface.boundingBox()
+    expect(editBox).not.toBeNull()
+    expect(editBox!.x).toBeCloseTo(artifactBox!.x, 0)
+    expect(editBox!.width).toBeCloseTo(artifactBox!.width, 0)
+  } else {
+    expect(discussionBox!.y + discussionBox!.height).toBeCloseTo(page.viewportSize()!.height, 0)
+    expect(discussionBox!.height).toBeCloseTo(page.viewportSize()!.height / 2, 0)
+    await expect(artifact.getByRole('heading', { name: /Writing skill/ })).toBeInViewport()
   }
 })
 
@@ -88,13 +139,15 @@ test('opening feed replies keeps the Practice visible beside the discussion', as
   await expect(discussion.getByText('A useful reply.')).toBeVisible()
   await expect(practice).toBeVisible()
   const practiceBox = await practice.boundingBox()
-  const discussionBox = await discussion.boundingBox()
+  const discussionBox = await page.locator('.feed-discussion-slot').boundingBox()
   expect(practiceBox).not.toBeNull()
   expect(discussionBox).not.toBeNull()
   if (page.viewportSize()!.width > 760) {
+    expect(Math.abs(discussionBox!.width - practiceBox!.width)).toBeLessThan(4)
     expect(discussionBox!.x).toBeGreaterThan(practiceBox!.x + practiceBox!.width - 1)
   } else {
-    expect(discussionBox!.y).toBeGreaterThan(practiceBox!.y)
+    expect(discussionBox!.y + discussionBox!.height).toBeCloseTo(page.viewportSize()!.height, 0)
+    expect(discussionBox!.height).toBeCloseTo(page.viewportSize()!.height / 2, 0)
     await expect(discussion).toBeFocused()
     await expect(discussion).toBeInViewport()
   }
@@ -135,6 +188,7 @@ test('reply target from one Practice is not submitted to another Practice', asyn
   const firstPanel = page.getByRole('complementary', { name: 'Comments' })
   await firstPanel.getByRole('button', { name: 'Comment on this' }).click()
   await expect(page).toHaveURL(/reply=abcdefab-1234-1234-1234-123456789abc/)
+  await firstPanel.getByRole('button', { name: 'Close comments' }).click()
   const secondPractice = page.locator('.timeline-feed > .practice-card').filter({ hasText: 'Practice B.' })
   await secondPractice.getByRole('button', { name: 'Comment' }).click()
   const secondPanel = page.getByRole('complementary', { name: 'Comments' })

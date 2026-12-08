@@ -49,9 +49,14 @@ export function CommentCard({ comment, articleId, artifact = false, onChange, on
   </article>
 }
 
-export function PracticeDiscussion({ id, replies, item, deleted = false, artifact = false, showOriginal = true, focusOnMount = false, onRepliesChange }: { id: string; replies: ReplyItem[]; item?: PracticeItem; deleted?: boolean; artifact?: boolean; showOriginal?: boolean; focusOnMount?: boolean; onRepliesChange: (update: (current: ReplyItem[]) => ReplyItem[]) => void }) {
+export function PracticeDiscussion({ id, replies, item, deleted = false, artifact = false, showOriginal = true, focusOnMount = false, onClose, onRepliesChange }: { id: string; replies: ReplyItem[]; item?: PracticeItem; deleted?: boolean; artifact?: boolean; showOriginal?: boolean; focusOnMount?: boolean; onClose?: () => void; onRepliesChange: (update: (current: ReplyItem[]) => ReplyItem[]) => void }) {
   const panelRef = useRef<HTMLElement>(null)
   const [searchParams, setSearchParams] = useSearchParams()
+  const [closed, setClosed] = useState(false)
+  const openFromUrl = searchParams.get('comments') === '1' || searchParams.has('reply')
+  useEffect(() => {
+    if (openFromUrl) setClosed(false)
+  }, [openFromUrl])
   const requestedReplyTo = searchParams.get('reply') || undefined
   // The reply query is shared with feed-level state. Only honor it when the
   // target belongs to this Practice's reply list, so switching feed panels
@@ -62,26 +67,33 @@ export function PracticeDiscussion({ id, replies, item, deleted = false, artifac
     window.setTimeout(() => document.getElementById(`${artifact ? 'artifact-comment' : 'reply'}-${replyTo}`)?.scrollIntoView?.({ block: 'center' }), 0)
   }, [replyTo, replies, artifact])
   useEffect(() => {
-    if (searchParams.get('comments') !== '1') return
+    if (searchParams.get('comments') !== '1' && !searchParams.has('reply')) return
     const panel = panelRef.current
     if (!panel) return
-    window.setTimeout(() => { panel.scrollIntoView?.({ block: 'start' }); panel.focus({ preventScroll: true }) }, 0)
+    window.setTimeout(() => panel.focus({ preventScroll: true }), 0)
   }, [searchParams, replies.length])
   useEffect(() => {
     if (!focusOnMount || !window.matchMedia || !window.matchMedia('(max-width: 760px)').matches) return
     const panel = panelRef.current
     if (!panel) return
-    panel.scrollIntoView?.({ block: 'start' })
     panel.focus({ preventScroll: true })
   }, [focusOnMount, id])
-  return <aside ref={panelRef} id="discussion-panel" tabIndex={-1} className="discussion-panel" aria-label="Comments">
+  const mobileCollapsed = !onClose && !openFromUrl
+  return <aside ref={panelRef} id="discussion-panel" tabIndex={-1} className={`discussion-panel${closed ? ' discussion-panel-closed' : mobileCollapsed ? ' discussion-panel-mobile-collapsed' : ''}`} aria-label="Comments">
+    <header className="discussion-panel-heading"><h2>Comments</h2><button type="button" className="discussion-close" onClick={() => {
+      if (onClose) onClose()
+      else {
+        setClosed(true)
+        setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('comments'); next.delete('reply'); return next })
+        window.setTimeout(() => document.querySelector<HTMLElement>(artifact ? '.artifact-card .practice-replies-link' : '.practice-detail-content .practice-replies-link')?.focus(), 0)
+      }
+    }}>Close comments</button></header>
     <section className="discussion">
       {!artifact && showOriginal && item && <div className="discussion-original"><Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} /><div className="practice-card-content"><PracticeBody body={item.body} /></div></div>}
-      <h2>Comments</h2>
       {replies.map(reply => <CommentCard key={reply.id} comment={reply} articleId={id} artifact={artifact} onChange={update => onRepliesChange(current => current.map(entry => entry.id === update.id ? update : entry))} onComment={commentId => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('reply', commentId); return next })} />)}
       {!deleted && <PracticeEditor key={replyTo ?? 'discussion'} discussionId={artifact ? undefined : id} commentArtifactId={artifact ? id : undefined} replyToId={replyTo} onPublished={published => {
         if ('practice_id' in published || 'artifact_id' in published) onRepliesChange(current => [...current, published as ReplyItem])
-        setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('reply'); return next })
+        setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('comments', '1'); next.delete('reply'); return next })
       }} />}
     </section>
   </aside>

@@ -12,8 +12,8 @@ a { color: #171717; text-decoration-thickness: 1px; text-underline-offset: .15em
 a:hover { color: #555; }
 .artifact-site-header { border-bottom: 1px solid #dedede; }
 .artifact-nav-inner { position: relative; max-width: 72rem; min-height: 3.5rem; margin: auto; padding: .5rem 1rem; display: flex; align-items: center; gap: clamp(.4rem, 1.3vw, 1rem); white-space: nowrap; }
-.artifact-brand { font-weight: 650; text-decoration: none; }
-.artifact-brand-mark { display: none; }
+.artifact-brand { display: inline-flex; align-items: center; gap: .48rem; font-weight: 650; text-decoration: none; }
+.artifact-brand-mark { display: block; width: 2rem; height: 2rem; flex: 0 0 2rem; border-radius: 8px; }
 .artifact-nav-inner > nav { display: flex; flex: 0 0 auto; gap: clamp(.45rem, 1.3vw, 1rem); }
 .artifact-nav-inner > nav a { font-size: clamp(.7rem, .9vw, .9rem); text-decoration: none; }
 .artifact-nav-inner > nav a:hover { text-decoration: underline; }
@@ -28,9 +28,8 @@ a:hover { color: #555; }
 }
 @media (max-width: 600px) {
   .artifact-nav-inner { gap: .4rem; padding-inline: .5rem; }
-  .artifact-brand { display: grid; width: 1.8rem; height: 1.8rem; flex: 0 0 1.8rem; place-items: center; border-radius: 3px; color: #fff; background: #171717; font-size: .7rem; }
+  .artifact-brand-mark { width: 1.8rem; height: 1.8rem; flex-basis: 1.8rem; }
   .artifact-brand-name { display: none; }
-  .artifact-brand-mark { display: inline; }
   .artifact-nav-inner > nav { gap: clamp(.25rem, 1.6vw, .5rem); }
   .artifact-nav-inner > nav a { font-size: clamp(.78rem, 3.3vw, .82rem); }
   #public-search { flex: 0 0 2.25rem; width: 2.25rem; margin-left: auto; }

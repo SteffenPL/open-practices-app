@@ -26,14 +26,15 @@ class ProfilePersistenceTests(unittest.TestCase):
 
     def test_owner_can_persist_public_identity_preferences(self):
         profile = ensure_profile(self.db, 'subject')
+        # Existing unverified values remain stored but cannot be set through the public profile API.
+        self.db.execute("UPDATE profiles SET github_handle='legacy-handle' WHERE id=?", (profile['id'],))
         updated = update_profile(self.db, profile['id'], {
             'displayName': 'Ada Lovelace',
-            'githubHandle': 'ada-dev',
             'pictureUrl': 'https://images.example/ada.png',
         })
         self.assertEqual(dict(updated), {
             'id': profile['id'], 'display_name': 'Ada Lovelace',
-            'github_handle': 'ada-dev', 'picture_url': 'https://images.example/ada.png',
+            'github_handle': 'legacy-handle', 'picture_url': 'https://images.example/ada.png',
         })
         self.assertIsNone(get_profile(self.db, 'missing-profile'))
 
@@ -41,6 +42,11 @@ class ProfilePersistenceTests(unittest.TestCase):
         profile = ensure_profile(self.db, 'subject')
         with self.assertRaises(ValueError):
             update_profile(self.db, profile['id'], {'google_subject': 'attacker'})
+
+    def test_update_rejects_manual_github_handle_submission(self):
+        profile = ensure_profile(self.db, 'subject')
+        with self.assertRaises(ValueError):
+            update_profile(self.db, profile['id'], {'githubHandle': 'unverified'})
 
 
 if __name__ == '__main__':

@@ -60,7 +60,7 @@ export function ProfilePage() {
         {profile.pictureUrl ? <img className="profile-picture" src={profile.pictureUrl} alt={profile.displayName || 'Profile'} /> : <span className="profile-picture profile-placeholder" aria-hidden="true">{profile.displayName?.trim().slice(0, 1).toUpperCase() || '◉'}</span>}
         <div>
           <h1>{profile.displayName?.trim() || 'Profile'}</h1>
-          {profile.githubHandle && <p className="profile-github">@{profile.githubHandle.replace(/^@/, '')}</p>}
+          {profile.githubHandle && <a className="profile-github" href={`https://github.com/${encodeURIComponent(profile.githubHandle.replace(/^@/, ''))}`} rel="me">@{profile.githubHandle.replace(/^@/, '')}</a>}
         </div>
       </section>
       <div className="profile-tabs" role="tablist" aria-label="Profile activity">
@@ -103,20 +103,12 @@ function ProfileFeed({ profileId }: { profileId: string }) {
 }
 
 function ProfileActivityEntry({ activity }: { activity: ProfileActivity }) {
-  const verb = activity.type === 'use' ? 'Started using' : 'Published'
-  const timestamp = <time dateTime={activity.at}>{new Date(activity.at).toLocaleString()}</time>
   if ('category' in activity.item) {
     const item = activity.item as Extract<ProfileActivity['item'], { category: 'skill' | 'bundle' }>
-    return <>
-      <p className="profile-activity-label">{verb} a {item.category === 'skill' ? 'Skill' : 'Bundle'} {timestamp}</p>
-      <ArtifactCard artifact={{ ...item, title: item.title || item.name, profileId: item.profileId || item.author?.id || '', author: item.author || { id: item.profileId || '', display_name: 'Open Practices contributor' }, createdAt: item.createdAt || activity.at } satisfies ArtifactCardItem} />
-    </>
+    return <ArtifactCard artifact={{ ...item, title: item.title || item.name, profileId: item.profileId || item.author?.id || '', author: item.author || { id: item.profileId || '', display_name: 'Open Practices contributor' }, createdAt: item.createdAt || activity.at } satisfies ArtifactCardItem} />
   }
   const item = activity.item as PracticeItem
-  return <>
-    <p className="profile-activity-label">{verb} a Practice {timestamp}</p>
-    <PracticeCard item={item} />
-  </>
+  return <PracticeCard item={item} />
 }
 
 function ProfilePractices({ profileId }: { profileId: string }) {

@@ -54,6 +54,14 @@ export function TimelineFeed() {
     discussionRef.current = value
     setDiscussion(value)
   }
+  function closeDiscussion(id: string) {
+    discussionRequest.current?.abort()
+    updateDiscussion(null)
+    window.setTimeout(() => {
+      const index = itemsRef.current.findIndex(item => item.id === id)
+      document.querySelectorAll<HTMLElement>('.timeline-feed > .practice-card .practice-replies-link')[index]?.focus()
+    }, 0)
+  }
   async function openDiscussion(id: string) {
     if (discussionRef.current?.id === id) {
       discussionRequest.current?.abort()
@@ -145,9 +153,9 @@ export function TimelineFeed() {
       </section>
       </div>
       {discussion && <div className="feed-discussion-slot">
-        {discussion.loading && <aside className="discussion-panel" aria-label="Comments"><p role="status">Loading comments…</p></aside>}
-        {discussion.error && <aside className="discussion-panel" aria-label="Discussion"><p role="alert">{discussion.error}</p></aside>}
-        {discussion.item && <PracticeDiscussion focusOnMount id={discussion.id} item={discussion.item} replies={discussion.replies} deleted={discussion.item.deleted} onRepliesChange={update => {
+        {discussion.loading && <aside className="discussion-panel" aria-label="Comments"><header className="discussion-panel-heading"><h2>Comments</h2><button className="discussion-close" type="button" onClick={() => closeDiscussion(discussion.id)}>Close comments</button></header><p role="status">Loading comments…</p></aside>}
+        {discussion.error && <aside className="discussion-panel" aria-label="Comments"><header className="discussion-panel-heading"><h2>Comments</h2><button className="discussion-close" type="button" onClick={() => closeDiscussion(discussion.id)}>Close comments</button></header><p role="alert">{discussion.error}</p></aside>}
+        {discussion.item && <PracticeDiscussion focusOnMount id={discussion.id} item={discussion.item} replies={discussion.replies} deleted={discussion.item.deleted} onClose={() => closeDiscussion(discussion.id)} onRepliesChange={update => {
           const currentDiscussion = discussionRef.current
           if (!currentDiscussion || currentDiscussion.id !== discussion.id) return
           const replies = update(currentDiscussion.replies)

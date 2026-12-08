@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('preview supports rich comments and fixture Practice routes without backend requests', async ({ page }) => {
+test('preview supports rich comments and fixture Practice routes without backend requests', async ({ page }, testInfo) => {
   const backendRequests: string[] = []
   page.on('request', request => {
     const path = new URL(request.url()).pathname
@@ -10,9 +10,22 @@ test('preview supports rich comments and fixture Practice routes without backend
 
   const card = page.locator('.practice-card').filter({ hasText: 'Keep review feedback close to the change.' })
   await expect(card.getByRole('button', { name: /Like/ })).toBeDisabled()
-  await card.getByRole('link', { name: 'Open Practice' }).click()
+  const detailLink = card.getByRole('link', { name: 'Open Practice' })
+  const detailHref = await detailLink.getAttribute('href')
+  await detailLink.click()
   await expect(page.getByRole('heading', { name: 'Practice' })).toBeVisible()
   await expect(page.getByText('Reply to this Practice')).toBeVisible()
+  const detailComments = page.locator('#discussion-panel')
+  if (testInfo.project.name === 'preview-phone') {
+    await expect(detailComments).toHaveClass(/discussion-panel-mobile-collapsed/)
+    await expect(detailComments).toBeHidden()
+    await page.goto(`${detailHref}?comments=1`)
+    await expect(page.getByRole('complementary', { name: 'Comments' })).toBeVisible()
+    await page.getByRole('button', { name: 'Close comments' }).click()
+    await expect(page.getByRole('complementary', { name: 'Comments' })).toBeHidden()
+  } else {
+    await expect(detailComments).toBeVisible()
+  }
   await page.getByRole('link', { name: 'Reviewing a small pull request', exact: true }).first().click()
   await expect(page.getByText('Use a short checklist to keep review focused on correctness and clarity.').first()).toBeVisible()
   await page.getByRole('link', { name: 'Back to feed' }).click()
@@ -32,7 +45,7 @@ test('preview supports rich comments and fixture Practice routes without backend
   await expect(discussion.locator('a[href="https://example.org/review-guide"]').first()).toBeVisible()
   await expect(discussion.getByRole('link', { name: '@adachen/skills/review-small-pull-request' })).toBeVisible()
 
-  await responseCard.getByRole('button', { name: 'Comment · 2' }).click()
+  await discussion.getByRole('button', { name: 'Close comments' }).click()
   await expect(discussion).toHaveCount(0)
   await page.getByLabel('Feed example state').selectOption('long')
   await page.getByLabel('Feed example state').selectOption('typical')
@@ -42,7 +55,9 @@ test('preview supports rich comments and fixture Practice routes without backend
   await expect(discussion.getByText('A local preview reply')).toBeVisible()
   await expect(discussion.locator('a[href="https://example.org/review-guide"]').first()).toBeVisible()
   await expect(discussion.getByRole('link', { name: '@adachen/skills/review-small-pull-request' })).toBeVisible()
+  await discussion.getByRole('button', { name: 'Close comments' }).click()
   await reopenedCard.getByRole('link', { name: 'Open Practice' }).click()
+  if (testInfo.project.name === 'preview-phone') await page.goto(`${page.url()}?comments=1`)
   const replyLink = page.getByRole('link', { name: 'Link to comment' }).last()
   await replyLink.click()
   await expect(page.locator('.discussion-reply-target')).toBeVisible()
@@ -71,6 +86,7 @@ test('preview supports rich comments and fixture Practice routes without backend
   await expect(page.locator('.practice-detail-content .practice-card').getByRole('button', { name: /Like/ })).toBeDisabled()
   await expect(page.locator('.practice-detail-content .practice-card').getByRole('button', { name: /Use it/ })).toBeDisabled()
   const detailReply = page.locator('.discussion-panel .practice-composer')
+  await page.locator('.practice-detail-content .practice-replies-link').click()
   await detailReply.getByRole('textbox', { name: 'Practice text' }).fill('A comment on the new Practice')
   await detailReply.getByRole('button', { name: 'Post comment' }).click()
   await expect(page.getByText('A comment on the new Practice')).toBeVisible()
@@ -102,6 +118,7 @@ test('preview renders real Profile and Settings pages from fixtures with local e
   await skillTitle.click()
   await expect(page.getByRole('heading', { name: 'Skill' })).toBeVisible()
   const comments = page.getByRole('complementary', { name: 'Comments' })
+  await page.locator('.artifact-card .practice-replies-link').click()
   await comments.getByRole('textbox', { name: 'Practice text' }).fill('Try the Skill on a small change.')
   await comments.getByRole('button', { name: 'Post comment' }).click()
   await expect(comments.getByText('Try the Skill on a small change.')).toBeVisible()
@@ -111,6 +128,7 @@ test('preview renders real Profile and Settings pages from fixtures with local e
   await expect(page.getByRole('heading', { name: 'Review toolkit' })).toBeVisible()
   await page.getByRole('tab', { name: 'Skills', exact: true }).click()
   await skillTitle.click()
+  await page.locator('.artifact-card .practice-replies-link').click()
   await expect(comments.getByText('Try the Skill on a small change.')).toBeVisible()
   await page.getByRole('link', { name: 'Back to profile' }).click()
   await page.getByRole('tab', { name: 'Used Practices' }).click()

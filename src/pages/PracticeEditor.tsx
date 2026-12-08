@@ -11,7 +11,7 @@ import { HorizontalRuleNode } from '@lexical/react/LexicalHorizontalRuleNode'
 import { ListItemNode, ListNode } from '@lexical/list'
 import { HeadingNode, QuoteNode } from '@lexical/rich-text'
 import { $getRoot, IS_BOLD, IS_CODE, IS_ITALIC, IS_STRIKETHROUGH, IS_UNDERLINE, TextNode, type EditorState, type LexicalEditor } from 'lexical'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
 import { RichDocument } from '../rich/RichContent'
@@ -295,11 +295,16 @@ export interface ArtifactCardItem {
 export function ArtifactCard({ artifact, onEdit, onDelete }: { artifact: ArtifactCardItem; onEdit?: (item: ArtifactCardItem) => void; onDelete?: (id: string) => void }) {
   const { session } = usePublicSession()
   const dataSource = useAppDataSource()
+  const [searchParams] = useSearchParams()
+  const location = useLocation()
   const [removed, setRemoved] = useState(false)
   const [error, setError] = useState('')
   const owner = session?.signedIn && (session.profileId === artifact.profileId || session.ownedProfileIds?.includes(artifact.profileId))
   const permalink = artifact.permalink || `/artifacts/${encodeURIComponent(artifact.id)}`
   const appPath = `/artifacts/${encodeURIComponent(artifact.id)}`
+  const commentsParams = new URLSearchParams()
+  if (location.pathname === appPath && searchParams.get('edit') === '1') commentsParams.set('edit', '1')
+  commentsParams.set('comments', '1')
   async function remove() {
     if (!window.confirm(`Delete this ${artifact.category}? Its public content will be removed.`)) return
     if (onDelete) {
@@ -339,7 +344,7 @@ export function ArtifactCard({ artifact, onEdit, onDelete }: { artifact: Artifac
           <ReactionActions target="artifacts" id={artifact.id} likeCount={artifact.like_count ?? 0} liked={artifact.liked_by_me ?? false} useCount={artifact.use_count} used={artifact.used_by_me} hideSignInPrompt replyHref={replyHref} />
           {!session?.signedIn && <a className="reaction-signin-link" href="/auth/google/start">Sign in to react</a>}
         </div>
-        <Link className="practice-replies-link" to={`${appPath}?comments=1`}>{artifact.comment_count ? `Comment · ${artifact.comment_count}` : 'Comment'}</Link>
+        <Link className="practice-replies-link" to={`${appPath}?${commentsParams}`}>{artifact.comment_count ? `Comment · ${artifact.comment_count}` : 'Comment'}</Link>
       </footer>
       {error && <p role="alert" className="composer-error">{error}</p>}
     </div>

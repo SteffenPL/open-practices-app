@@ -415,7 +415,7 @@ export function BotTokenSettings({ section, ownerNames = {}, showOwner = false, 
           {ownerProfileIds.map(id => <option key={id} value={id}>{ownerLabel(id)}</option>)}
         </select></label>}
         {trustError ? <div><p role="alert" className="profile-error">{trustError}</p><button type="button" onClick={() => void retryTrustedUsers()}>Retry</button></div> : <>
-        <label>Find a person<input aria-label="Find a person to trust" value={trustQuery} onChange={event => setTrustQuery(event.target.value)} placeholder="Search by name or GitHub handle" /></label>
+        <label>Find a person<input aria-label="Find a person to trust" value={trustQuery} onChange={event => setTrustQuery(event.target.value)} placeholder="Search by name or verified GitHub login" /></label>
         {profileResults.length > 0 && <ul className="bot-trust-search-results" aria-label="Matching people">
           {profileResults.filter(profile => !Object.hasOwn(ownerNames, profile.id) && !trustedUsers.some(user => user.profileId === profile.id)).map(profile => <li key={profile.id}>
             <a href={`/profile/${encodeURIComponent(profile.id)}`}>{profile.display_name}</a><button type="button" disabled={trustBusy} onClick={() => addTrustedUser(profile)}>Trust</button>

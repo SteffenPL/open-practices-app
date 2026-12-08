@@ -9,7 +9,6 @@ from typing import Mapping
 _PUBLIC_COLUMNS = "id, display_name, github_handle, picture_url"
 _PATCH_COLUMNS = {
     "displayName": ("display_name", 80),
-    "githubHandle": ("github_handle", 39),
     "pictureUrl": ("picture_url", 2048),
 }
 
@@ -26,26 +25,33 @@ def get_profile(conn: sqlite3.Connection, profile_id: str) -> dict | None:
     return dict(zip(("id", "display_name", "github_handle", "picture_url"), row))
 
 
+def verified_github_login(conn: sqlite3.Connection, profile_id: str) -> str | None:
+    """Return a public GitHub login only while its OAuth claim is active."""
+    row = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (profile_id,)).fetchone()
+    return row[0] if row else None
+
+
 def search_public_profiles(conn: sqlite3.Connection, term: str) -> list[dict]:
-    """Find a mention destination by its visible name or public GitHub handle."""
+    """Find a mention destination by its visible name or verified GitHub login."""
     query = term.strip().removeprefix("@")
     if not query or len(query) > 80:
         return []
     conn.create_function("casefold", 1, lambda value: value.casefold() if value else "", deterministic=True)
     rows = conn.execute("""
         WITH visible AS (
-            SELECT p.id, p.github_handle,
+            SELECT p.id, gc.github_login,
                    CASE WHEN pref.custom_display_name THEN pref.display_name
                         ELSE p.display_name END AS display_name
             FROM profiles p
             LEFT JOIN profile_group_members m ON m.profile_id = p.id
             LEFT JOIN profile_identity_preferences pref ON pref.profile_id = p.id
+            LEFT JOIN github_account_claims gc ON gc.profile_id = p.id
             WHERE m.primary_profile_id IS NULL OR m.primary_profile_id = p.id
         )
-        SELECT id, COALESCE(NULLIF(display_name, ''), github_handle) AS display_name
+        SELECT id, COALESCE(NULLIF(display_name, ''), github_login) AS display_name
         FROM visible
         WHERE instr(casefold(display_name), ?) > 0
-           OR instr(casefold(github_handle), ?) > 0
+           OR instr(casefold(github_login), ?) > 0
         ORDER BY display_name COLLATE NOCASE, id LIMIT 10
     """, (query.casefold(), query.casefold()))
     return [{"id": row[0], "display_name": row[1]} for row in rows]
@@ -119,15 +125,11 @@ def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[s
             raise ValueError(f"{key} must be text")
         else:
             normalized = value.strip()
-            if key == "githubHandle":
-                normalized = normalized.removeprefix("@").strip()
             if len(normalized) > limit:
                 raise ValueError(f"{key} is too long")
             if key == "displayName" and not normalized:
                 raise ValueError("displayName cannot be empty")
             if key == "pictureUrl" and normalized == "":
-                normalized = None
-            if key == "githubHandle" and normalized == "":
                 normalized = None
         normalized_changes[key] = normalized
         if grouped_primary and key in ("displayName", "pictureUrl"):

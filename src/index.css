@@ -17,7 +17,7 @@ body { min-width: 320px; min-height: 100vh; margin: 0; }
 .site-header { position: sticky; z-index: 20; top: 0; border-bottom: 1px solid var(--app-rule); background: var(--app-paper); }
 .site-header-inner { position: relative; display: flex; align-items: center; gap: clamp(.35rem, 1.2vw, 1rem); max-width: 1240px; min-width: 0; margin: 0 auto; padding: .55rem 1rem; }
 .brand { display: inline-flex; flex: 0 0 auto; align-items: center; gap: .48rem; width: max-content; color: inherit; text-decoration: none; }
-.brand-mark { display: grid; place-items: center; inline-size: 2rem; block-size: 2rem; border-radius: 3px; background: var(--app-accent); color: var(--app-paper); font-size: .94rem; font-weight: 750; letter-spacing: -.08em; line-height: 1; }
+.brand-mark { display: block; inline-size: 2rem; block-size: 2rem; border-radius: 8px; }
 .brand-name { font-size: 1.05rem; font-weight: 750; letter-spacing: -.035em; }
 .section-nav { display: flex; flex: 0 0 auto; align-items: center; gap: clamp(.4rem, 1.2vw, 1rem); white-space: nowrap; }
 .section-nav a { padding: .4rem 0; font-size: clamp(.74rem, .9vw, .91rem); color: var(--app-muted); text-decoration: none; }
@@ -60,8 +60,11 @@ body { min-width: 320px; min-height: 100vh; margin: 0; }
   .site-login { min-height: 1.8rem; padding: .2rem .3rem; font-size: .75rem; }
 }
 @media (max-width: 360px) {
-  .site-header-inner { gap: .25rem; padding-inline: .25rem; font-family: 'Source Sans 3 Variable', Arial, sans-serif; }
-  .section-nav { gap: .2rem; }
-  .site-login { padding-inline: .15rem; white-space: nowrap; }
+  .site-header-inner { gap: .15rem; padding-inline: .2rem; font-family: 'Source Sans 3 Variable', Arial, sans-serif; }
+  .brand-mark { inline-size: 1.7rem; block-size: 1.7rem; }
+  .section-nav { gap: .16rem; }
+  .section-nav a { font-size: .73rem; }
+  .site-header-inner > .global-search { flex-basis: 2rem; width: 2rem; min-width: 2rem; }
+  .site-login { padding-inline: .08rem; font-size: .7rem; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { .app-shell *, .app-shell *::before, .app-shell *::after { transition-duration: .01ms !important; } }

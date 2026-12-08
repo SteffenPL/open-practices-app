@@ -9,7 +9,7 @@ from server.listings import add_listing, list_profile_listings
 from server.reactions import decorate_practices, list_used, set_reaction
 from server.profiles import ensure_profile, get_group_profile, get_profile, update_profile
 from server.profiles import list_profile_activity, list_profile_practices, search_public_profiles
-from server.api import _profile_for, _profile_for_actor
+from server.api import _profile_dto, _profile_for, _profile_for_actor
 
 
 class GroupTests(unittest.TestCase):
@@ -26,12 +26,23 @@ class GroupTests(unittest.TestCase):
 
     def test_mentions_find_the_public_group_identity_once(self):
         link_profiles(self.conn, self.a["id"], self.b["id"])
-        update_profile(self.conn, self.a["id"], {"displayName": "Élodie Writer", "githubHandle": "writer-dev"})
+        update_profile(self.conn, self.a["id"], {"displayName": "Élodie Writer"})
         expected = [{"id": self.a["id"], "display_name": "Élodie Writer"}]
         self.assertEqual(search_public_profiles(self.conn, "élo"), expected)
-        self.assertEqual(search_public_profiles(self.conn, "@writer-dev"), expected)
+        self.conn.execute("UPDATE profiles SET github_handle='writer-dev' WHERE id=?", (self.a["id"],))
+        self.assertEqual(search_public_profiles(self.conn, "@writer-dev"), [])
+        self.conn.execute("INSERT INTO github_account_claims(profile_id, github_user_id, github_login) VALUES (?, '42', 'verified-login')", (self.a["id"],))
+        self.assertEqual(search_public_profiles(self.conn, "@verified-login"), expected)
         self.assertEqual(search_public_profiles(self.conn, "%"), [])
         self.assertEqual(search_public_profiles(self.conn, ""), [])
+
+    def test_public_profile_dto_uses_only_an_active_github_claim(self):
+        self.conn.execute("UPDATE profiles SET github_handle='legacy-login' WHERE id=?", (self.a["id"],))
+        self.assertIsNone(_profile_dto(self.conn, get_profile(self.conn, self.a["id"]))["githubHandle"])
+        self.conn.execute("INSERT INTO github_account_claims(profile_id, github_user_id, github_login) VALUES (?, '43', 'verified-login')", (self.a["id"],))
+        self.assertEqual(_profile_dto(self.conn, get_profile(self.conn, self.a["id"]))["githubHandle"], "verified-login")
+        self.conn.execute("DELETE FROM github_account_claims WHERE profile_id=?", (self.a["id"],))
+        self.assertIsNone(_profile_dto(self.conn, get_profile(self.conn, self.a["id"]))["githubHandle"])
 
     def test_original_admin_cannot_replace_the_groups_chosen_identity(self):
         link_profiles(self.conn, self.a["id"], self.b["id"])

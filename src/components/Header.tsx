@@ -54,7 +54,7 @@ export function Header(_props?: Record<string, never>) {
     <header className="site-header">
       <div className="site-header-inner">
         <Link to="/" className="brand" aria-label="Open Practices home">
-          <span className="brand-mark" aria-hidden="true">OP</span>
+          <img className="brand-mark" src="/favicon.svg" alt="" aria-hidden="true" />
           <span className="brand-name">Open Practices</span>
         </Link>
         <nav className="section-nav" aria-label="Open Practices">

@@ -45,7 +45,7 @@ export function createPreviewDataSource(): AppDataSource {
   const artifactComments = new Map<string, ReplyItem[]>(previewArtifacts.map(artifact => [artifact.id, []]))
   const publishedIds: string[] = []
   const profileId = previewWriter.id
-  const profileRecords = new Map(previewProfiles.map(person => [person.id, { id: person.id, displayName: person.display_name, githubHandle: person.id === 'preview-responder' ? 'julespark' : null, pictureUrl: null as string | null }]))
+  const profileRecords = new Map(previewProfiles.map(person => [person.id, { id: person.id, displayName: person.display_name, githubHandle: null as string | null, pictureUrl: null as string | null }]))
   const profileRecord = (id: string) => profileRecords.get(id) ?? null
   const ownProfile = () => profileRecord(profileId)!
   const linkedProfiles = () => [
@@ -153,7 +153,7 @@ export function createPreviewDataSource(): AppDataSource {
     if (path === '/api/profile' && method === 'GET') return jsonResponse(ownProfile())
     if (path === '/api/profile' && method === 'PATCH') {
       const body = parsedBody(init)
-      Object.assign(ownProfile(), { displayName: body.displayName ?? ownProfile().displayName, pictureUrl: body.pictureUrl ?? ownProfile().pictureUrl, githubHandle: body.githubHandle ?? ownProfile().githubHandle })
+      Object.assign(ownProfile(), { displayName: body.displayName ?? ownProfile().displayName, pictureUrl: body.pictureUrl ?? ownProfile().pictureUrl })
       return jsonResponse(ownProfile())
     }
     if (path === '/api/artifact-address' && method === 'GET') return jsonResponse({ path: '/artifacts/preview' })

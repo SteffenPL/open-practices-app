@@ -162,8 +162,9 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
     conn.commit()
     primary = primary_id(conn, current_id)
     primary_profile = get_group_profile(conn, current_id)
+    from server.profiles import verified_github_login
     handler.send_json(200, {"primaryId": primary, "profile": {
         "id": primary_profile["id"], "displayName": primary_profile["display_name"],
-        "pictureUrl": primary_profile["picture_url"], "githubHandle": primary_profile["github_handle"],
+        "pictureUrl": primary_profile["picture_url"], "githubHandle": verified_github_login(conn, primary_profile["id"]),
     }, "members": group_members(conn, current_id)})
     return True
