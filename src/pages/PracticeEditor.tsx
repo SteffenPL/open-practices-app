@@ -245,7 +245,8 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
   const [editing, setEditing] = useState(false)
   useEffect(() => setItem(original), [original])
   useEffect(() => {
-    setEditing(initialEditing && editableOwner && Date.now() < Date.parse(item.edit_until ?? ''))
+    const canStartEdit = Date.now() < Date.parse(item.edit_until ?? '')
+    setEditing(alreadyEditing => initialEditing && editableOwner && (alreadyEditing || canStartEdit))
   }, [initialEditing, editableOwner, item.edit_until])
   async function remove() {
     if (!window.confirm('Delete this Practice? Its public text and images will be removed.')) return

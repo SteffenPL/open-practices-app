@@ -49,6 +49,7 @@ test('the original edit deadline applies to open cards and direct edit links', a
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(2)
   await expect(page.getByText('Mentioning a tool? Paste its URL.')).toBeVisible()
   await page.locator('.practice-card').getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled()
   await page.clock.fastForward(30000)
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
