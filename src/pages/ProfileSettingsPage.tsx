@@ -207,7 +207,11 @@ export function ProfileSettingsPage() {
   }
 
   if (sessionLoading || loading) return <main className="mx-auto grid max-w-5xl justify-items-start gap-4 px-4 py-8 sm:px-6"><p role="status">Loading settings…</p></main>
-  if (!session?.signedIn) return <main className="mx-auto grid max-w-5xl justify-items-start gap-4 px-4 py-8 sm:px-6"><h1>Profile settings</h1><p>Sign in to manage your profile.</p><Button asChild><a href="/auth/google/start">Sign in</a></Button></main>
+  if (!session?.signedIn) return <main className="mx-auto grid max-w-5xl justify-items-start gap-4 px-4 py-8 sm:px-6">
+    <h1>Settings</h1>
+    <p className="text-muted-foreground">Manage your profile, bots, and access tokens.</p>
+    <Button asChild><a href="/auth/google/start">Sign in with Google</a></Button>
+  </main>
   if (!profile && error) return <main className="mx-auto grid max-w-5xl justify-items-start gap-4 px-4 py-8 sm:px-6"><h1>Profile settings</h1><p role="alert">{error}</p></main>
 
   const ownerNames = Object.fromEntries([

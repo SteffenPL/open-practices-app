@@ -34,3 +34,12 @@ test('issue a token with the defaults and open agent setup directly', async ({ p
   await expect(page.getByLabel('New access token')).toHaveCount(0)
   await expect(page.getByRole('tablist', { name: 'Operating system' })).toBeVisible()
 })
+
+test('signed-out settings offers a single Google sign-in action', async ({ page }) => {
+  await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: false } }))
+  await page.goto('/#/settings?tab=setup')
+  await expect(page.getByRole('main').getByRole('link', { name: 'Sign in with Google' })).toBeVisible()
+  await expect(page.locator('a[href^="/auth/google/start"]')).toHaveCount(1)
+  await page.getByRole('link', { name: 'API', exact: true }).click()
+  await expect(page.getByRole('navigation', { name: 'Account' }).getByRole('link', { name: 'Sign in' })).toBeVisible()
+})

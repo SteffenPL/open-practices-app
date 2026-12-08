@@ -1,7 +1,7 @@
 import { Avatar } from './ui/avatar'
 import { Button } from './ui/button'
 import { useEffect, useRef } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation, useMatch } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
 import { GlobalSearch } from './GlobalSearch'
@@ -47,6 +47,7 @@ export function Header(_props?: Record<string, never>) {
   const { session } = usePublicSession()
   const isPreview = useAppDataSource().mode === 'preview'
   const location = useLocation()
+  const onSettings = useMatch('/settings')
   const routeParams = new URLSearchParams(location.search)
   const about = routeParams.get('about')
   const signInHref = about && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(about)
@@ -67,10 +68,10 @@ export function Header(_props?: Record<string, never>) {
           <NavLink to="/api">API</NavLink>
         </nav>
         <GlobalSearch initialQuery={routeParams.get('q') || routeParams.get('url') || ''} />
-        <nav className="site-nav" aria-label="Account">
+        {(isPreview || session?.signedIn || !onSettings) && <nav className="site-nav" aria-label="Account">
           {isPreview ? <><span className="site-login muted">Preview</span><NavLink className="site-login" to="/settings">Settings</NavLink></> : !session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
           {!isPreview && session?.signedIn && <AccountMenu />}
-        </nav>
+        </nav>}
       </div>
     </header>
   )
