@@ -49,6 +49,28 @@ class PracticesApiTests(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read())
 
+    def test_feed_pages_through_1000_practices_with_tied_timestamps(self):
+        from server.db import get_db
+        from urllib.parse import urlencode
+
+        ids = [f"12345678-1234-4234-8234-{i:012d}" for i in reversed(range(1000))]
+        timestamp = "2026-12-07T10:00:00Z"
+        with get_db() as conn:
+            conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES('writer','writer','Ada')")
+            conn.executemany(
+                "INSERT INTO practices(id,author_profile_id,body,published_at,updated_at) VALUES(?,'writer',?,?,?)",
+                [(practice_id, '{"root":{"children":[]}}', timestamp, timestamp) for practice_id in ids],
+            )
+
+        path = "/api/practices"
+        for start in range(0, len(ids), 20):
+            status, page = self.request("GET", path)
+            self.assertEqual(status, 200)
+            self.assertEqual([item["id"] for item in page["items"]], ids[start:start + 20])
+            self.assertEqual(page["has_more"], start + 20 < len(ids))
+            last = page["items"][-1]
+            path = "/api/practices?" + urlencode({"before": last["published_at"], "before_id": last["id"]})
+
     def test_publish_persists_author_and_time_and_public_read(self):
         from server import google_login
         cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "practice-author", 3600)
