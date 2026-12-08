@@ -91,12 +91,10 @@ describe('profile identity', () => {
     })
     window.location.hash = '#/settings'
     render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Profile settings' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy()
     expect(await screen.findByLabelText('Display name')).toBeTruthy()
     expect(screen.getByLabelText('Profile picture URL')).toBeTruthy()
     expect(screen.getByLabelText('GitHub handle')).toBeTruthy()
-    expect(screen.getByText(/not verified/i)).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Verify with GitHub' }).getAttribute('href')).toBe('/auth/github/claim/start')
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
     fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Ada Lovelace' } })
     fireEvent.change(screen.getByLabelText('Profile picture URL'), { target: { value: 'https://images.example/ada.png' } })
@@ -106,5 +104,32 @@ describe('profile identity', () => {
     const save = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')
     expect(JSON.parse(String(save?.[1]?.body))).toEqual({ displayName: 'Ada Lovelace', pictureUrl: 'https://images.example/ada.png', githubHandle: 'ada-dev' })
     expect(await screen.findByText('Profile updated.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Accounts' }))
+    expect(await screen.findByText(/not verified/i)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Verify with GitHub' }).getAttribute('href')).toBe('/auth/github/claim/start')
+  })
+
+  it('routes settings tabs, keeps OAuth return messages in Accounts, and reads the verified GitHub login from the API', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = String(input)
+      if (url === '/auth/session') return new Response(JSON.stringify({ signedIn: true, profileId: 'profile-123', displayName: 'Ada' }), { status: 200 })
+      if (url === '/api/profile') return new Response(JSON.stringify({ id: 'profile-123', displayName: 'Ada', githubHandle: '', pictureUrl: '' }), { status: 200 })
+      if (url === '/api/profile/github-claim') return new Response(JSON.stringify({ verifiedLogin: 'trusted-login' }), { status: 200 })
+      if (url === '/api/profile/groups') return new Response(JSON.stringify({ members: [{ id: 'profile-123', displayName: 'Ada', primary: true }] }), { status: 200 })
+      return new Response('{}', { status: 404 })
+    })
+    window.location.hash = '#/settings?githubClaim=untrusted-login'
+    render(<App />)
+
+    expect((await screen.findByRole('tab', { name: 'Accounts' })).getAttribute('aria-selected')).toBe('true')
+    await waitFor(() => expect(document.querySelector('.github-verification p')?.textContent).toContain('Connected as @trusted-login.'))
+    expect(screen.getByText(/verification completed/i)).toBeTruthy()
+    await waitFor(() => expect(window.location.hash).toBe('#/settings?tab=accounts'))
+
+    fireEvent.click(screen.getByRole('tab', { name: 'API access' }))
+    await waitFor(() => expect(window.location.hash).toBe('#/settings?tab=api'))
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'API access' }), { key: 'ArrowLeft' })
+    expect(screen.getByRole('tab', { name: 'Bots' }).getAttribute('aria-selected')).toBe('true')
+    await waitFor(() => expect(window.location.hash).toBe('#/settings?tab=bots'))
   })
 })

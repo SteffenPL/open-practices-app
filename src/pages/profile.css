@@ -25,18 +25,7 @@
 .profile-settings-form input { min-height: 2.7rem; width: 100%; padding: .55rem .65rem; border: 1px solid var(--app-rule); border-radius: 3px; color: var(--app-ink); background: var(--app-surface); }
 .profile-note { font-size: .92rem; }
 .profile-error { color: var(--app-error); }
-.bot-token-settings { display: grid; gap: 1.5rem; border-top: 1px solid var(--app-rule); padding-top: 1.75rem; }
-.bot-token-settings > header { display: grid; gap: .4rem; }
-.bot-token-settings h2, .bot-token-settings h3 { margin: 0; }
-.bot-token-settings h3 { margin-bottom: .7rem; }
-.bot-settings-list, .bot-settings-form { display: grid; gap: 1rem; max-width: 36rem; }
-.bot-settings-form { padding: 1rem; border: 1px solid var(--app-rule); }
-.bot-settings-form label { display: grid; gap: .4rem; font-weight: 650; }
-.bot-settings-form input, .bot-settings-form select { min-height: 2.7rem; width: 100%; padding: .55rem .65rem; border: 1px solid var(--app-rule); border-radius: 3px; color: var(--app-ink); background: var(--app-surface); }
-.token-list { display: grid; gap: .8rem; padding: 0; list-style: none; }
-.token-list li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem; border: 1px solid var(--app-rule); }
 .issued-token { display: grid; gap: .7rem; padding: 1rem; border: 2px solid var(--app-rule); overflow-wrap: anywhere; }
-.issued-token code { font-size: .9rem; }
 .listing-collection { display: grid; gap: 1rem; margin-top: 0; }
 .listing-heading:empty { display: none; }
 .listing-heading .create-button { margin-inline-start: auto; }

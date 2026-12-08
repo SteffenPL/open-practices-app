@@ -24,7 +24,8 @@ test('profile owner can reach GitHub verification and disconnect it without mobi
   })
 
   await page.goto('/#/settings')
-  await expect(page.getByRole('heading', { name: 'Profile settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Accounts' }).click()
   await expect(page.getByText('Connected as @ada-github.')).toBeVisible()
   await expect(page.getByText(/does not list repositories or imply repository ownership/i)).toBeVisible()
   await page.getByRole('button', { name: 'Disconnect GitHub' }).click()

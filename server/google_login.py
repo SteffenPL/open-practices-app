@@ -316,7 +316,7 @@ def handle_google(handler, path):
                 return True
             finally:
                 conn.close()
-            reply(handler, 303, location="/#/settings", cookies=[clear_link])
+            reply(handler, 303, location="/#/settings?tab=accounts", cookies=[clear_link])
             return True
         from server.db import get_db
         from server.profiles import ensure_profile

@@ -96,7 +96,7 @@ class GoogleLoginTests(unittest.TestCase):
         with patch.object(login, "google_subject", return_value={"subject": "target-subject", "display_name": "Target Person", "picture_url": "https://example.test/target.png"}), patch("server.db.get_db", return_value=SharedConnection()):
             self.assertTrue(login.handle_google(callback, "/auth/google/callback"))
         self.assertEqual(callback.status, 303)
-        self.assertEqual(dict(callback.response_headers)["Location"], "/#/settings")
+        self.assertEqual(dict(callback.response_headers)["Location"], "/#/settings?tab=accounts")
         self.assertFalse(any(name == "Set-Cookie" and value.startswith(login.SESSION + "=") for name, value in callback.response_headers))
         target = conn.execute("SELECT id FROM profiles WHERE google_subject='target-subject'").fetchone()[0]
         self.assertEqual(member_ids(conn, source["id"]), sorted([source["id"], target]))

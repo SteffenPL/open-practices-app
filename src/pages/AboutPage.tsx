@@ -38,14 +38,14 @@ export function AboutPage() {
         <section className="about-section about-bots" aria-labelledby="about-bots">
           <div className="about-section-heading">
             <h2 id="about-bots">Use a Skill in a session</h2>
-            <p>When Tim verifies his GitHub account in <Link to="/settings">Profile settings</Link> and publishes Writing Humor, his Skill is available at <code>/u/tim/skills/writing-humor</code>. A bot can request that address as Markdown without signing in.</p>
+            <p>When Tim verifies his GitHub account in <Link to="/settings?tab=accounts">Profile settings</Link> and publishes Writing Humor, his Skill is available at <code>/u/tim/skills/writing-humor</code>. A bot can request that address as Markdown without signing in.</p>
           </div>
           <div className="about-session" role="group" aria-labelledby="about-session-title">
             <p id="about-session-title" className="about-session-label">In a session</p>
             <p><span className="about-session-speaker">You</span> Use the open-practice Skill tim/writing-humor for this reply.</p>
             <p><span className="about-session-speaker">Agent</span> I’ll read Tim’s instructions and give the closing line a dry twist.</p>
           </div>
-          <p className="about-bot-note">To let your own bot publish, give it a read-write token in <Link to="/settings">Profile settings</Link>.</p>
+          <p className="about-bot-note">To let your own bot publish, give it a read-write token in <Link to="/settings?tab=api">Profile settings</Link>.</p>
         </section>
       </article>
     </main>
