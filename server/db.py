@@ -99,7 +99,7 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             ON github_listings(profile_id, category, created_at DESC);
         CREATE TABLE IF NOT EXISTS practice_reactions (
             profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-            target_type TEXT NOT NULL CHECK (target_type IN ('practice', 'reply')),
+            target_type TEXT NOT NULL CHECK (target_type IN ('practice', 'reply', 'artifact')),
             target_id TEXT NOT NULL,
             reaction TEXT NOT NULL CHECK (reaction IN ('like', 'use')),
             created_at TEXT NOT NULL,
@@ -109,8 +109,67 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             ON practice_reactions(target_type, target_id, reaction, created_at);
         CREATE INDEX IF NOT EXISTS practice_reactions_profile_use
             ON practice_reactions(profile_id, reaction, created_at DESC);
+        CREATE TABLE IF NOT EXISTS atproto_identities (
+            profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+            did TEXT NOT NULL UNIQUE,
+            handle TEXT NOT NULL,
+            pds_url TEXT NOT NULL,
+            linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS atproto_challenges (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            did TEXT NOT NULL,
+            pds_url TEXT NOT NULL,
+            nonce TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS atproto_records (
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            record_type TEXT NOT NULL,
+            record_id TEXT NOT NULL,
+            collection TEXT NOT NULL,
+            rkey TEXT NOT NULL,
+            uri TEXT NOT NULL,
+            cid TEXT NOT NULL,
+            PRIMARY KEY(profile_id, record_type, record_id)
+        );
+        CREATE TABLE IF NOT EXISTS atproto_outbox (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            record_type TEXT NOT NULL,
+            record_id TEXT NOT NULL,
+            collection TEXT NOT NULL,
+            rkey TEXT NOT NULL,
+            record_json TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(profile_id, record_type, record_id)
+        );
         """
     )
+    # Existing production databases created this table with a two-value CHECK.
+    # Rebuild it in place so artifact reactions work without losing selections.
+    reaction_sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='practice_reactions'").fetchone()[0]
+    if "'artifact'" not in reaction_sql:
+        conn.execute("DROP INDEX IF EXISTS practice_reactions_target")
+        conn.execute("DROP INDEX IF EXISTS practice_reactions_profile_use")
+        conn.execute("ALTER TABLE practice_reactions RENAME TO practice_reactions_legacy")
+        conn.executescript("""
+            CREATE TABLE practice_reactions (
+                profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+                target_type TEXT NOT NULL CHECK (target_type IN ('practice', 'reply', 'artifact')),
+                target_id TEXT NOT NULL,
+                reaction TEXT NOT NULL CHECK (reaction IN ('like', 'use')),
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (profile_id, target_type, target_id, reaction)
+            );
+            INSERT INTO practice_reactions SELECT * FROM practice_reactions_legacy;
+            DROP TABLE practice_reactions_legacy;
+            CREATE INDEX practice_reactions_target ON practice_reactions(target_type, target_id, reaction, created_at);
+            CREATE INDEX practice_reactions_profile_use ON practice_reactions(profile_id, reaction, created_at DESC);
+        """)
     profile_columns = {row[1] for row in conn.execute("PRAGMA table_info(profiles)")}
     for name in ("display_name_custom", "picture_custom"):
         if name not in profile_columns:

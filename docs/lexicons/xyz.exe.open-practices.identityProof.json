@@ -1,0 +1,20 @@
+{
+  "lexicon": 1,
+  "id": "xyz.exe.open-practices.identityProof",
+  "defs": {
+    "record": {
+      "type": "record",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": ["did", "handle", "challenge", "createdAt"],
+        "properties": {
+          "did": { "type": "string" },
+          "handle": { "type": "string", "maxLength": 253 },
+          "challenge": { "type": "string", "maxLength": 100 },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

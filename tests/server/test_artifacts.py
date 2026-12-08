@@ -27,6 +27,7 @@ class ArtifactApiTests(unittest.TestCase):
         self.conn.row_factory = sqlite3.Row
         initialize_schema(self.conn)
         self.conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES ('profile-1','subject-1','Author')")
+        self.conn.execute("INSERT INTO atproto_identities(profile_id,did,handle,pds_url) VALUES ('profile-1','did:plc:testfixture','fixture.example','https://pds.example')")
         self.conn.commit()
 
     def tearDown(self): self.conn.close()
@@ -263,7 +264,8 @@ class ArtifactApiTests(unittest.TestCase):
         self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug) VALUES(?,?,?,?,?)",(artifact,"profile-1","skill","Review","review")); self.conn.commit()
         handler=Handler("GET")
         handle_routes(handler,self.conn,f"/api/artifacts/{artifact}")
-        self.assertEqual(handler.response[1]["item"],{"id":artifact,"title":"Review","permalink":f"/artifacts/{artifact}","removed":False})
+        item=handler.response[1]["item"]
+        self.assertEqual({key:item[key] for key in ("id","title","permalink","removed")},{"id":artifact,"title":"Review","permalink":f"/artifacts/{artifact}","removed":False})
 
     def test_human_create_from_linked_alias_belongs_to_current_primary(self):
         from server.groups import link_profiles

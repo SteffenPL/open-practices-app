@@ -1,5 +1,5 @@
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { useState } from 'react'
+import { HashRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { useContext, useEffect, useState } from 'react'
 import { Header } from './components/Header'
 import { TimelineFeed } from './pages/TimelineFeed'
 import { PracticePage } from './pages/PracticePage'
@@ -11,15 +11,21 @@ import { ProfilePage } from './pages/ProfilePage'
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
 import { SearchPage } from './pages/SearchPage'
 import { previewWriter } from './pages/feed-preview-fixtures'
+import { ArtifactLibrary, ArtifactPage } from './pages/ArtifactLibrary'
+import { clearAtprotoOAuthState, finishAtprotoLink, getAtprotoOAuthState, getAtprotoSession, isAtprotoLinkState, syncAtprotoOutbox } from './atproto/client'
 
 function Shell() {
   return (
     <div className="app-shell">
       <Header />
+      <AtprotoBootstrap />
       <Routes>
         <Route path="/" element={<TimelineFeed />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/search" element={<SearchPage />} />
+        <Route path="/skills" element={<ArtifactLibrary category="skill" />} />
+        <Route path="/bundles" element={<ArtifactLibrary category="bundle" />} />
+        <Route path="/artifacts/:id" element={<ArtifactPage />} />
         <Route path="/profile/:profileId" element={<ProfilePage />} />
         <Route path="/settings" element={<ProfileSettingsPage />} />
         <Route path="/practices/:id" element={<PracticePage />} />
@@ -27,6 +33,37 @@ function Shell() {
       </Routes>
     </div>
   )
+}
+
+function AtprotoBootstrap() {
+  const navigate = useNavigate()
+  const { session, loading } = useContext(PublicSessionContext)!
+  useEffect(() => {
+    if (loading || !session?.signedIn) return
+    let active = true
+    void (async () => {
+      if (isAtprotoLinkState(getAtprotoOAuthState())) {
+        clearAtprotoOAuthState()
+        try {
+          await finishAtprotoLink()
+          if (active) navigate('/settings?atproto=connected', { replace:true })
+        } catch {
+          if (active) navigate('/settings?atprotoError=verify', { replace:true })
+          return
+        }
+      }
+      const atSession = getAtprotoSession()
+      if (atSession) void syncAtprotoOutbox()
+    })()
+    return () => { active = false }
+  }, [loading, navigate, session?.signedIn, session?.profileId])
+  useEffect(() => {
+    if (loading || !session?.signedIn) return
+    const sync = () => { if (getAtprotoSession()) void syncAtprotoOutbox() }
+    window.addEventListener('open-practices:atproto-sync', sync)
+    return () => window.removeEventListener('open-practices:atproto-sync', sync)
+  }, [loading, session?.signedIn])
+  return null
 }
 
 function SessionShell() {

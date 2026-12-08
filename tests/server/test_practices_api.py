@@ -31,6 +31,22 @@ class PracticesApiTests(unittest.TestCase):
         os.environ.pop("OPEN_PRACTICES_DB", None)
 
     def request(self, method, path, data=None, cookie=None, bearer=None, auth_header=None):
+        # API behavior tests use fixture DIDs; remote publication is covered by
+        # the explicit outbox test below and never depends on a live PDS.
+        if method in ("POST", "PATCH", "DELETE"):
+            from server.db import get_db
+            subject = None
+            if cookie:
+                from server import google_login
+                from server.profiles import ensure_profile
+                subject = google_login.verified(cookie.split("=",1)[1].split(";",1)[0], google_login.SESSION)
+            conn = get_db()
+            if cookie and subject:
+                ensure_profile(conn, subject)
+            conn.execute("INSERT OR IGNORE INTO atproto_identities(profile_id,did,handle,pds_url) "
+                         "SELECT id,'did:plc:testfixture' || replace(id,'-',''),'fixture.example','https://pds.example' FROM profiles")
+            conn.commit()
+            conn.close()
         raw = None if data is None else json.dumps(data).encode()
         headers = {"Origin": self.base}
         if cookie:
@@ -55,7 +71,7 @@ class PracticesApiTests(unittest.TestCase):
         body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "A useful practice."}]}]}}
         status, result = self.request("POST", "/api/practices", {"body": body}, cookie)
         self.assertNotEqual(status, 400, result)
-        self.assertEqual(status, 201)
+        self.assertEqual(status, 201, result)
         item = result["item"]
         self.assertEqual(item["body"]["root"]["type"], "root")
         self.assertEqual(item["body"]["root"]["children"][0]["children"][0]["text"], "A useful practice.")

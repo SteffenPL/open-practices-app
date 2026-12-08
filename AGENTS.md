@@ -23,3 +23,9 @@ Default triage label vocabulary: needs-triage, needs-info, ready-for-agent, read
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
+
+## Rebuild architecture
+
+The Python HTTP server and SQLite provide the website API/read index. Google OAuth authenticates a site profile; AT Protocol identity is linked separately through browser OAuth and an ownership proof. New public records are written to a contributor's PDS by the browser client through a durable server outbox. Never describe SQLite storage as AT Protocol publication. Custom schemas live in `docs/lexicons/`; they are not publicly published and need an AppView for generic AT clients. See `docs/api.md` and the AT Protocol limitations in `README.md`.
+
+Local preview: `npm ci && npm run dev:local` enables persistent local data and loopback-only local sign-in. Validate UI and API changes with `npm test`, `npm run build -- --base=/`, `npm run lint`, and both Python unittest commands in the README. Do not deploy automatically or point local development at production data.

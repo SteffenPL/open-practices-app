@@ -3,6 +3,7 @@ import { createContext } from 'react'
 export interface PublicSession {
   signedIn: boolean
   loginAvailable: boolean
+  localLoginAvailable?: boolean
   displayName?: string | null
   avatarUrl?: string | null
   ownedProfileIds?: string[]

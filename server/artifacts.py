@@ -103,6 +103,38 @@ def _validate(data, category=None, *, verify_source=True):
     return category, title, description, instructions, parsed
 
 def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> bool:
+    global_collection = re.fullmatch(r"/api/(skills|bundles)", path)
+    if global_collection:
+        if handler.command not in ("GET", "HEAD"):
+            handler.send_response(405); handler.send_header("Allow", "GET, HEAD"); handler.end_headers(); return True
+        category = "skill" if global_collection.group(1) == "skills" else "bundle"
+        rows = conn.execute("SELECT a.*,p.display_name,p.picture_url FROM artifacts a JOIN profiles p ON p.id=a.profile_id WHERE a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC,a.id DESC LIMIT 60", (category,)).fetchall()
+        items = [{"id":r["id"],"profileId":r["profile_id"],"category":r["category"],"title":r["title"],"description":r["description"],"instructions":r["instructions"],"sourceUrl":r["source_url"],"githubRef":r["github_ref"],"createdAt":r["created_at"],"displayName":r["display_name"] or "Open Practices contributor","pictureUrl":r["picture_url"]} for r in rows]
+        from server.api import _viewer_scope
+        from server.reactions import decorate_artifacts
+        viewer_id, viewer_grouped = _viewer_scope(handler, conn)
+        decorate_artifacts(conn, items, viewer_id, viewer_grouped=viewer_grouped)
+        handler.send_json(200, {"items":items})
+        return True
+    source_match = re.fullmatch(r"/api/artifacts/([0-9a-fA-F-]{36})/source", path)
+    if source_match:
+        if handler.command not in ("GET", "HEAD"):
+            handler.send_response(405); handler.send_header("Allow", "GET, HEAD"); handler.end_headers(); return True
+        row = conn.execute("SELECT github_owner,github_repo,github_folder,github_ref,source_url FROM artifacts WHERE id=? AND deleted_at IS NULL", (source_match.group(1),)).fetchone()
+        if not row:
+            handler.send_json(404, {"error":"Artifact not found."}); return True
+        docs, inaccessible = ([], False)
+        if row["source_url"]:
+            from server.listings import read_public_documents
+            docs, inaccessible = read_public_documents(row["github_owner"],row["github_repo"],row["github_folder"],row["github_ref"])
+        handler.send_json(200, {"documents":docs,"inaccessible":inaccessible,"version":row["github_ref"] or "default branch","sourceUrl":row["source_url"]})
+        return True
+    if path == "/api/artifacts" and handler.command in ("GET", "HEAD"):
+        category = (query or {}).get("category", [""])[0]
+        if category not in ("skill", "bundle"):
+            handler.send_json(400, {"error":"Choose category=skill or category=bundle."}); return True
+        path = "/api/skills" if category == "skill" else "/api/bundles"
+        return handle_routes(handler, conn, path, query)
     if path == "/api/artifact-address":
         if handler.command not in ("GET", "HEAD"):
             handler.send_response(405); handler.send_header("Allow", "GET, HEAD"); handler.end_headers(); return True
@@ -133,7 +165,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         else:
             # The composer needs only this compact subject reference. Avoid
             # computing a collection address or returning editing metadata.
-            handler.send_json(200, {"item": {"id": artifact_id, "title": row["title"], "permalink": f"/artifacts/{artifact_id}", "removed": bool(row["deleted_at"])}})
+            handler.send_json(200, {"item": {"id": artifact_id, "profileId": row["profile_id"], "category":row["category"], "title": row["title"], "description":row["description"], "instructions":row["instructions"], "sourceUrl":row["source_url"], "githubRef":row["github_ref"], "displayName":row["display_name"] or "Open Practices contributor", "permalink": f"/artifacts/{artifact_id}", "removed": bool(row["deleted_at"])}})
         return True
     if ((handler.command == "POST" and path != "/api/artifacts")
             or (handler.command in ("PATCH", "DELETE") and path == "/api/artifacts")):
@@ -164,6 +196,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         profile_id = ensure_profile(conn, subject)["id"]
         from server.groups import primary_id
         profile_id = primary_id(conn, profile_id)
+    from server.atproto import ATProtoError, require_ready, stage, status as atproto_status
     # Profile/token resolution can open an implicit transaction. End it before
     # validating a submitted GitHub source, which may make anonymous network calls.
     if conn.in_transaction:
@@ -182,6 +215,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
 
     if handler.command == "POST":
         try:
+            require_ready(conn, profile_id)
             category,title,description,instructions,parsed=_validate(_body(handler, MAX_CONTRIBUTION_REQUEST_BYTES))
             conn.execute("BEGIN IMMEDIATE")
             fields=parsed[:4] if parsed else (None,None,"","")
@@ -189,7 +223,15 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
             aid=str(uuid.uuid4()); slug=_allocate(conn,member_ids(conn,profile_id),category,title)
             created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
             conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,description,instructions,source_url,github_owner,github_repo,github_folder,github_ref,actor_type,actor_bot_id,editor_actor_type,editor_bot_id,editor_profile_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,profile_id,category,title,slug,description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,created_at))
-            conn.commit(); handler.send_json(201,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"}})
+            record={"$type":"xyz.exe.open-practices.artifact","id":aid,"category":category,"title":title,"whenToUse":description,"content":instructions,"createdAt":created_at}
+            if parsed:
+                record["sourceUrl"] = parsed[4]
+                if parsed[3]: record["version"] = parsed[3]
+            stage(conn,profile_id,"artifact",aid,"xyz.exe.open-practices.artifact",record)
+            conn.commit(); handler.send_json(201,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"},"atproto":atproto_status(conn,profile_id)})
+        except ATProtoError as e:
+            if conn.in_transaction: conn.rollback()
+            handler.send_json(428,{"error":str(e)})
         except (ValueError,UnicodeError,json.JSONDecodeError) as e:
             if conn.in_transaction: conn.rollback()
             handler.send_json(400,{"error":str(e)})
@@ -198,13 +240,18 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
     row=conn.execute("SELECT * FROM artifacts WHERE id=? AND deleted_at IS NULL",(aid,)).fetchone()
     if not may_maintain(row):
         handler.send_json(404,{"error":"Artifact not found."}); return True
+    try:
+        require_ready(conn, profile_id)
+    except ATProtoError as error:
+        handler.send_json(428,{"error":str(error)}); return True
     if handler.command=="DELETE":
         conn.execute("BEGIN IMMEDIATE")
         # Recheck after obtaining the write lock in case ownership changed.
         current=conn.execute("SELECT * FROM artifacts WHERE id=? AND deleted_at IS NULL",(aid,)).fetchone()
         if not may_maintain(current):
             conn.rollback(); handler.send_json(404,{"error":"Artifact not found."}); return True
-        conn.execute("UPDATE artifacts SET deleted_at=?,instructions='',description='',slug='!deleted-' || id WHERE id=?",(datetime.now(timezone.utc).isoformat(),aid)); conn.commit(); handler.send_json(200,{"deleted":True}); return True
+        deleted_at=datetime.now(timezone.utc).isoformat()
+        conn.execute("UPDATE artifacts SET deleted_at=?,instructions='',description='',slug='!deleted-' || id WHERE id=?",(deleted_at,aid)); stage(conn,profile_id,"artifact",aid,"xyz.exe.open-practices.artifact",{"$type":"xyz.exe.open-practices.artifact","id":aid,"category":current["category"],"title":current["title"],"whenToUse":"","content":"","createdAt":current["created_at"],"updatedAt":deleted_at,"deleted":True}); conn.commit(); handler.send_json(200,{"deleted":True,"atproto":atproto_status(conn,profile_id)}); return True
     try:
         payload = _body(handler, MAX_CONTRIBUTION_REQUEST_BYTES)
         candidate_source = payload.get("sourceUrl")
@@ -218,7 +265,15 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
             conn.rollback(); handler.send_json(404,{"error":"Artifact not found."}); return True
         fields=parsed[:4] if parsed else (None,None,"",""); slug=_allocate(conn,current["profile_id"],category,title,aid)
         conn.execute("UPDATE artifacts SET title=?,slug=?,description=?,instructions=?,source_url=?,github_owner=?,github_repo=?,github_folder=?,github_ref=?,editor_actor_type=?,editor_bot_id=?,editor_profile_id=? WHERE id=?",(title,slug,description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,aid))
-        conn.commit(); handler.send_json(200,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"}})
+        record={"$type":"xyz.exe.open-practices.artifact","id":aid,"category":category,"title":title,"whenToUse":description,"content":instructions,"createdAt":current["created_at"],"updatedAt":datetime.now(timezone.utc).isoformat()}
+        if parsed:
+            record["sourceUrl"] = parsed[4]
+            if parsed[3]: record["version"] = parsed[3]
+        stage(conn,profile_id,"artifact",aid,"xyz.exe.open-practices.artifact",record)
+        conn.commit(); handler.send_json(200,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"},"atproto":atproto_status(conn,profile_id)})
+    except ATProtoError as e:
+        if conn.in_transaction: conn.rollback()
+        handler.send_json(428,{"error":str(e)})
     except (ValueError,UnicodeError,json.JSONDecodeError) as e:
         if conn.in_transaction: conn.rollback()
         handler.send_json(400,{"error":str(e)})

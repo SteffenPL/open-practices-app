@@ -152,6 +152,41 @@ def read_public_documentation(owner: str, repo: str, folder: str, ref: str) -> t
     return None
 
 
+def read_public_documents(owner: str, repo: str, folder: str, ref: str) -> tuple[list[dict], bool]:
+    """Read supported upstream files in explicit preference order, as plain text."""
+    documents: list[dict] = []
+    inaccessible = False
+    try:
+        repository = _github_json(f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}")
+        if not isinstance(repository, dict):
+            return documents, True
+        if folder:
+            directory = _github_json(_source_api_path(owner, repo, folder, ref))
+            if not isinstance(directory, list):
+                return documents, True
+    except SourceVerificationError:
+        return documents, True
+    for filename in ("README.md", "AGENTS.md", "SKILL.md"):
+        try:
+            data = _github_json(_source_api_path(owner, repo, folder, ref, filename))
+        except SourceVerificationError as error:
+            if "missing or not publicly accessible" in str(error):
+                continue
+            inaccessible = True
+            continue
+        if not isinstance(data, dict) or data.get("encoding") != "base64" or not isinstance(data.get("content"), str):
+            continue
+        try:
+            content = base64.b64decode(data["content"], validate=True).decode("utf-8", errors="replace")
+        except (ValueError, UnicodeError):
+            continue
+        source = data.get("html_url")
+        if not isinstance(source, str) or urlsplit(source).hostname != "github.com" or urlsplit(source).scheme != "https":
+            source = None
+        documents.append({"name": filename, "content": content[:100_000], "sourceUrl": source})
+    return documents, inaccessible
+
+
 def _readme(owner: str, repo: str, folder: str, ref: str) -> str | None:
     # Compatibility reader; use the same anonymous, hostname-checked API reader.
     try:

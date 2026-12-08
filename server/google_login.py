@@ -175,7 +175,10 @@ def sign_out(handler):
     origin = handler.headers.get("Origin")
     # With Referrer-Policy: no-referrer, browsers send Origin: null on a form POST.
     same_site_form = origin == "null" and handler.headers.get("Sec-Fetch-Site") == "same-origin"
-    if origin != "https://" + urlsplit(CALLBACK).netloc and not same_site_form:
+    host = handler.headers.get("Host", "").split(":", 1)[0].lower()
+    local_dev = os.environ.get("OPEN_PRACTICES_DEV_AUTH") == "1" and host in ("127.0.0.1", "localhost", "::1")
+    local_origin = origin == "http://" + handler.headers.get("Host", "")
+    if origin != "https://" + urlsplit(CALLBACK).netloc and not same_site_form and not (local_dev and (local_origin or handler.headers.get("Sec-Fetch-Site") == "same-origin") ):
         reply(handler, 403, "Open the site to sign out.")
         return
     reply(handler, 303, location="/", cookies=[cookie(SESSION, "", 0), cookie(FLOW, "", 0), cookie(LINK_FLOW, "", 0), cookie(ABOUT_FLOW, "", 0)])
@@ -191,13 +194,32 @@ def _same_site_navigation(handler) -> bool:
 
 
 def handle_google(handler, path):
+    if path == "/auth/local/sign-in":
+        host = handler.headers.get("Host", "").split(":", 1)[0].lower()
+        if os.environ.get("OPEN_PRACTICES_DEV_AUTH") != "1" or host not in ("127.0.0.1", "localhost", "::1"):
+            reply(handler, 404, "Not found.")
+            return True
+        if handler.command != "GET" or handler.headers.get("Sec-Fetch-Site") not in ("same-origin", "none"):
+            reply(handler, 403, "Open local sign-in from the local site.")
+            return True
+        from server.db import get_db
+        from server.profiles import ensure_profile
+        conn = get_db()
+        try:
+            ensure_profile(conn, "open-practices-local-account", "Local contributor")
+            conn.commit()
+        finally:
+            conn.close()
+        reply(handler, 303, location="/", cookies=[cookie(SESSION, sign(SESSION, "open-practices-local-account", 3600), 3600)])
+        return True
     if _handle_github_claim(handler, path):
         return True
     if path == "/auth/session":
         owner = session_owner(handler)
         response = {
             "signedIn": owner is not None,
-            "loginAvailable": bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")),
+            "loginAvailable": bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET")) or os.environ.get("OPEN_PRACTICES_DEV_AUTH") == "1",
+            "localLoginAvailable": os.environ.get("OPEN_PRACTICES_DEV_AUTH") == "1",
             "displayName": None,
         }
         if owner is not None:

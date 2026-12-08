@@ -4,6 +4,7 @@ import { usePublicSession } from '../auth/usePublicSession'
 import './profile.css'
 import { BotTokenSettings } from './BotTokenSettings'
 import { useAppDataSource } from '../data/app-data-source'
+import { AtprotoSettings } from './AtprotoSettings'
 
 interface ProfileIdentity {
   id: string
@@ -169,6 +170,8 @@ export function ProfileSettingsPage() {
       {saved && <p role="status">Profile updated.</p>}
       <button className="primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
     </form>
+    <AtprotoSettings />
+    <AtprotoSettings />
     <section aria-labelledby="linked-profiles-title" className="linked-profiles">
       <h2 id="linked-profiles-title">Linked profiles</h2>
       <p>Link another Google account after signing in to that account. Both identities must be verified with Google.</p>

@@ -1,5 +1,5 @@
 import './timeline.css'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAppDataSource, useFeedPreviewScenario } from '../data/app-data-source'
 import { PracticeCard, PracticeEditor, type ArtifactSubject, type PracticeItem, type ReplyItem } from './PracticeEditor'
@@ -48,7 +48,7 @@ export function TimelineFeed() {
       if (!controller.signal.aborted && discussionRef.current?.id === id) updateDiscussion({ id, item: null, replies: [], loading: false, error: cause instanceof Error ? cause.message : 'Could not load replies.' })
     }
   }
-  async function load(last?: PracticeItem) {
+  const load = useCallback(async (last?: PracticeItem) => {
     if (last) setLoadingMore(true)
     const suffix = last ? '?' + new URLSearchParams({ before: last.published_at, before_id: last.id }) : ''
     try {
@@ -64,8 +64,8 @@ export function TimelineFeed() {
     } catch {
       setError('Practices could not be loaded. Try again in a moment.')
     } finally { setLoading(false); setLoadingMore(false) }
-  }
-  useEffect(() => { setLoading(true); void load(); updateDiscussion(null) }, [dataSource, scenario])
+  }, [dataSource])
+  useEffect(() => { setLoading(true); void load(); updateDiscussion(null) }, [dataSource, scenario, load])
   useEffect(() => {
     let active = true
     setSubjectArtifact(null)
@@ -88,10 +88,14 @@ export function TimelineFeed() {
     setItems(nextItems)
   }
   useEffect(() => () => discussionRequest.current?.abort(), [])
-  return <main className="timeline-page">
+  return <main className="timeline-page home-page">
+    <section className="home-intro page-wrap">
+      <div><p className="eyebrow">A shared notebook for working with AI</p><h1>What’s working for you?</h1><p>Small discoveries, thoughtful skills, and useful setups. Shared by people who tried them.</p></div>
+      <a className="intro-aside" href="/about"><span className="intro-aside-mark" aria-hidden="true">↗</span><span>Good work travels<br />when we share it.</span></a>
+    </section>
     <div className={`timeline-shell${discussion ? ' has-discussion' : ''}`}>
       <div className="timeline-main">
-      <header className="feed-heading"><h1>Feed</h1>{dataSource.mode === 'preview' && <label className="preview-scenario-picker">Example state<select aria-label="Feed example state" value={scenario} onChange={event => dataSource.setScenario(event.target.value as FeedPreviewScenario)}><option value="typical">Typical feed</option><option value="long">Long content</option><option value="empty">Empty feed</option><option value="linked-parent">Practice responding to a Skill</option></select></label>}</header>
+      <header className="feed-heading"><div><p className="eyebrow">From the community</p><h2>Recent practices</h2></div>{dataSource.mode === 'preview' && <label className="preview-scenario-picker">Example state<select aria-label="Feed example state" value={scenario} onChange={event => dataSource.setScenario(event.target.value as FeedPreviewScenario)}><option value="typical">Typical feed</option><option value="long">Long content</option><option value="empty">Empty feed</option><option value="linked-parent">Practice responding to a Skill</option></select></label>}</header>
       {aboutId && !subjectArtifact ? <p role={subjectError ? 'alert' : 'status'}>{subjectError || 'Loading artifact…'}</p> : <PracticeEditor key={subjectArtifact?.id || sourceUrl || 'blank'} onPublished={addPublished} subjectArtifact={subjectArtifact} sourceUrl={sourceUrl} />}
       <section className="timeline-feed" aria-label="Practices">
         {loading && <p className="timeline-empty" role="status">Loading practices…</p>}

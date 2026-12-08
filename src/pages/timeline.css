@@ -2,6 +2,12 @@
   padding: 0 1.25rem 3rem;
   color: var(--app-ink);
 }
+.home-intro { display:flex; align-items:flex-end; justify-content:space-between; gap:2rem; padding-block:clamp(3.5rem,9vw,7.3rem) 3rem; border-bottom:1px solid var(--app-rule); }
+.home-intro > div { max-width:730px; }
+.home-intro h1 { max-width:700px; margin:0; font-size:clamp(3.4rem,8vw,6.6rem); line-height:.94; }
+.home-intro > div > p:last-child { max-width:570px; margin:1.2rem 0 0; color:#696c62; font-size:clamp(1rem,2vw,1.2rem); }
+.intro-aside { display:flex; align-items:center; gap:.7rem; flex:none; padding-bottom:.3rem; color:#66796a!important; font-family:Georgia,serif; font-size:1rem; line-height:1.35; text-decoration:none; }
+.intro-aside-mark { display:grid; place-items:center; width:2.2rem; height:2.2rem; border:1px solid #9ba99c; border-radius:50%; font-family:system-ui,sans-serif; }
 .timeline-shell { max-width: 680px; margin: 0 auto; }
 .timeline-shell.has-discussion { display: grid; grid-template-columns: minmax(0, 680px) minmax(18rem, 1fr); gap: clamp(2rem, 5vw, 4rem); align-items: start; max-width: 1150px; }
 .timeline-main { min-width: 0; }
@@ -17,6 +23,18 @@
   border-bottom: 1px solid var(--app-rule);
   background: var(--app-paper);
 }
+.feed-heading { align-items:flex-end; justify-content:space-between; min-height:0; padding:2.3rem 0 1rem; border-bottom:1px solid #d7d7cc; }
+.feed-heading .eyebrow { margin-bottom:.35rem; }
+.feed-heading h2 { margin:0; font-size:1.75rem; font-weight:400; }
+.timeline-main > .practice-composer { margin-top:1rem; padding:1.25rem 1.3rem 1.3rem; border:1px solid #e0dfd5; border-radius:.8rem; background:#fffefa; }
+.practice-composer > h2 { font-family:Georgia,serif; font-size:1.2rem; font-weight:400; }
+.practice-editor-wrap { border-color:#d6d8cd; border-radius:.55rem; background:#fffefa; }
+.practice-format-toolbar { border-radius:.55rem .55rem 0 0; background:#f4f4ee; }
+.practice-card { padding:1.6rem 0 1.25rem; border-color:#deded4; }
+.practice-byline { margin-bottom:.75rem; }
+.practice-body { font-size:1.02rem; line-height:1.68; }
+.practice-actions { padding-top:.8rem; }
+.app-shell .composer-actions button { min-height:2.4rem; padding:.6rem 1.05rem; border-radius:2rem; color:#fffefa; background:#405a49; font-size:.82rem; }
 .feed-heading h1 { margin: 0; font-size: 1.5rem; }
 .preview-scenario-picker { display: flex; align-items: center; gap: .5rem; color: var(--app-muted); font-size: .82rem; }
 .preview-scenario-picker select { min-height: 2rem; max-width: 15rem; padding: .3rem .5rem; border: 1px solid var(--app-rule); border-radius: 3px; color: var(--app-ink); background: var(--app-paper); font: inherit; }
@@ -152,6 +170,8 @@
 .discussion-panel .practice-composer { border: 0; }
 .discussion-panel .discussion-reply .practice-byline { margin-bottom: .45rem; }
 @media (max-width: 760px) {
+  .home-intro { align-items:flex-start; padding-block:3.2rem 2rem; }
+  .intro-aside { display:none; }
   .timeline-page { padding: 0 .85rem 2rem; }
   .timeline-shell { max-width: none; }
   .timeline-shell.has-discussion { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
@@ -159,6 +179,7 @@
   .practice-detail-layout { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
   .discussion-panel { position: static; max-height: none; overflow: visible; padding-top: 1rem; border-top: 1px solid var(--app-rule); }
 }
+@media(max-width:480px) { .home-intro { width:calc(100% - 2rem); } .home-intro h1 { font-size:3.35rem; } .timeline-main > .practice-composer { padding:1rem; } }
 
 :is(.practice-editor, .practice-body) blockquote {
   margin: .35rem 0;

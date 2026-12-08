@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from urllib.parse import parse_qs
 
 from server import google_login
@@ -123,11 +124,83 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
     if path != "/api" and not path.startswith("/api/"):
         return False
     query = parse_qs(query_string)
+    if path == "/api/atproto/xrpc/com.atproto.identity.resolveHandle":
+        if handler.command not in ("GET","HEAD"):
+            _method_not_allowed(handler,"GET, HEAD")
+            return True
+        from server.atproto import ATProtoError, resolve_handle
+        try:
+            handler.send_json(200,resolve_handle(query.get("handle",[""])[0]))
+        except ATProtoError as error:
+            handler.send_json(400,{"error":str(error)})
+        return True
     from server.preview import handle_routes as handle_preview_routes
     if handle_preview_routes(handler, path, query):
         return True
     conn = get_db()
     try:
+        atproto_route = re.fullmatch(r"/api/atproto/(status|link|verify|unlink|retry|outbox|ack)", path)
+        if atproto_route:
+            from server.atproto import ATProtoError, acknowledge, pending, start_link, status, unlink, verify_link
+            if not _same_origin(handler):
+                handler.send_json(403, {"error": "Requests must come from this site."})
+                return True
+            if handler.headers.get("Authorization") is not None:
+                handler.send_json(403, {"error": "AT Protocol identity linking is managed by the signed-in person."})
+                return True
+            subject = google_login.session_owner(handler)
+            if subject is None:
+                handler.send_json(401, {"error": "Sign in with Google first."})
+                return True
+            from server.profiles import ensure_profile
+            from server.groups import primary_id
+            profile = ensure_profile(conn, subject)
+            owner_id = primary_id(conn, profile["id"])
+            action = atproto_route.group(1)
+            if action == "status" and handler.command in ("GET", "HEAD"):
+                handler.send_json(200, status(conn, owner_id))
+                return True
+            if action == "outbox" and handler.command in ("GET", "HEAD"):
+                handler.send_json(200, {"items":pending(conn,owner_id)})
+                return True
+            if handler.command != "POST":
+                _method_not_allowed(handler, "GET, POST")
+                return True
+            if action == "link":
+                try:
+                    payload = _body(handler)
+                    challenge = start_link(conn, owner_id, payload.get("did"))
+                    handler.send_json(200, challenge)
+                except (ValueError, UnicodeError, json.JSONDecodeError, ATProtoError) as error:
+                    conn.rollback()
+                    handler.send_json(400, {"error": str(error)})
+                return True
+            if action == "verify":
+                try:
+                    payload = _body(handler)
+                    result = verify_link(conn, owner_id, payload.get("challengeId"))
+                    handler.send_json(200,result)
+                except (ValueError, UnicodeError, json.JSONDecodeError, ATProtoError) as error:
+                    conn.rollback()
+                    handler.send_json(400,{"error":str(error)})
+                return True
+            if action == "unlink":
+                unlink(conn, owner_id)
+                handler.send_json(200, {"linked": False, "ready": False})
+                return True
+            if action == "retry":
+                handler.send_json(200, status(conn, owner_id))
+                return True
+            if action == "ack":
+                try:
+                    payload = _body(handler)
+                    result = acknowledge(conn,owner_id,payload.get("id"),payload.get("uri"),payload.get("cid"))
+                    handler.send_json(200,result)
+                except (ValueError,TypeError,UnicodeError,json.JSONDecodeError,ATProtoError) as error:
+                    conn.rollback()
+                    handler.send_json(400,{"error":str(error)})
+                return True
+        from server.atproto import ATProtoError
         if path == "/api/profile/github-claim":
             if handler.command == "GET":
                 if handler.headers.get("Authorization") is not None:
@@ -238,6 +311,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     handler.send_json(401, {"error": "Sign in to publish a Practice."})
                     return True
                 try:
+                    from server.atproto import record_for, require_ready, stage
+                    require_ready(conn, profile["id"])
                     parent_id = data.get("parent_practice_id")
                     if parent_id is not None:
                         parent = get_practice(conn, parent_id) if isinstance(parent_id, str) and PRACTICE_ID.fullmatch(parent_id) else None
@@ -251,6 +326,22 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         if subject is None:
                             raise ValueError("Artifact subject not found.")
                     item = create_practice(conn, profile, data.get("body"), parent_id, actor, subject_id)
+                    record = {"$type": "xyz.exe.open-practices.post", "id": item["id"], "kind": "practice",
+                              "body": item["body"], "createdAt": item["published_at"],
+                              "appUrl": _absolute_public_url(handler, item["permalink"])}
+                    if parent_id:
+                        record["parentId"] = parent_id
+                        parent_author = get_practice(conn, parent_id)["author"]["id"]
+                        parent_ref = record_for(conn, parent_author, "practice", parent_id)
+                        if parent_ref:
+                            record["reply"] = {"uri": parent_ref["uri"], "cid": parent_ref["cid"]}
+                    if subject_id:
+                        record["subject"] = {"appUrl": _absolute_public_url(handler, f"/artifacts/{subject_id}")}
+                    stage(conn, profile["id"], "practice", item["id"], "xyz.exe.open-practices.post", record)
+                except ATProtoError as exc:
+                    conn.rollback()
+                    handler.send_json(428, {"error": str(exc)})
+                    return True
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     conn.rollback()
                     handler.send_json(400, {"error": str(exc)})
@@ -258,7 +349,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 from server.reactions import decorate_practices
                 decorate_practices(conn, [item], profile["id"], viewer_grouped=actor is None)
                 conn.commit()
-                handler.send_json(201, {"item": item})
+                from server.atproto import status
+                handler.send_json(201, {"item": item, "atproto": status(conn, profile["id"])})
                 return True
             _method_not_allowed(handler, "GET, HEAD, POST")
             return True
@@ -336,11 +428,28 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     handler.send_json(404, {"error": "Reply not found in this discussion."})
                     return True
                 try:
+                    from server.atproto import ATProtoError, record_for, require_ready, stage
+                    require_ready(conn, profile["id"])
+                    content_row = conn.execute("SELECT published_at FROM practices WHERE id=?", (item_id,)).fetchone() if kind == "practice" else conn.execute("SELECT published_at FROM practice_replies WHERE id=?", (item_id,)).fetchone()
+                    created_at = content_row["published_at"] if content_row else ""
+                    record_type = "practice" if kind == "practice" else "reply"
+                    record_kind = "practice" if kind == "practice" else "comment"
+                    app_url = _absolute_public_url(handler, f"/#/practices/{practice_id}" + (f"?reply={reply_id}" if reply_id else ""))
                     if handler.command == "PATCH":
                         if set(data) != {"body"}:
                             raise ValueError("Only the body can be changed.")
                         status, item = update_contribution(conn, kind, item_id, profile["id"], data["body"], actor)
                         if status == 200:
+                            record={"$type":"xyz.exe.open-practices.post","id":item_id,"kind":record_kind,"body":item["body"],"createdAt":created_at,"updatedAt":item["updated_at"],"appUrl":app_url}
+                            if kind == "reply":
+                                record["parentId"] = practice_id
+                                parent_author = get_practice(conn,practice_id)["author"]["id"]
+                                target_ref = record_for(conn,parent_author,"practice",practice_id)
+                                if target_ref: record["reply"] = {"uri":target_ref["uri"],"cid":target_ref["cid"]}
+                            else:
+                                parent_id = item.get("parent_practice_id")
+                                if parent_id: record["parentId"] = parent_id
+                            stage(conn, profile["id"], record_type, item_id, "xyz.exe.open-practices.post", record)
                             conn.commit()
                             handler.send_json(200, {"item": item})
                         elif status == 409:
@@ -350,10 +459,19 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     else:
                         status = delete_contribution(conn, kind, item_id, profile["id"], actor)
                         if status == 204:
+                            record={"$type":"xyz.exe.open-practices.post","id":item_id,"kind":record_kind,"body":None,"createdAt":created_at,"updatedAt":datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z"),"appUrl":app_url,"deleted":True}
+                            if kind == "reply": record["parentId"] = practice_id
+                            else:
+                                parent_id = conn.execute("SELECT parent_practice_id FROM practices WHERE id=?",(item_id,)).fetchone()[0]
+                                if parent_id: record["parentId"] = parent_id
+                            stage(conn, profile["id"], record_type, item_id, "xyz.exe.open-practices.post", record)
                             conn.commit()
                             handler.send_response(204); handler.end_headers()
                         else:
                             handler.send_json(404, {"error": "Contribution not found or not owned by this profile."})
+                except ATProtoError as exc:
+                    conn.rollback()
+                    handler.send_json(428, {"error":str(exc)})
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     conn.rollback()
                     handler.send_json(400, {"error": str(exc)})
@@ -395,12 +513,25 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         handler.send_json(404, {"error": "Practice not found."})
                         return True
                     try:
+                        from server.atproto import record_for, require_ready, stage
+                        require_ready(conn, profile["id"])
                         reply_to = data.get("reply_to_id")
                         if reply_to is not None:
                             target = next((item for item in list_replies(conn, practice_id) if item["id"] == reply_to), None)
                             if target is None:
                                 raise ValueError("Reply target not found in this discussion.")
                         item = create_reply(conn, profile, practice_id, data.get("body"), reply_to, actor)
+                        target = record_for(conn, parent["author"]["id"], "practice", practice_id)
+                        record = {"$type": "xyz.exe.open-practices.post", "id": item["id"], "kind": "comment",
+                                  "body": item["body"], "createdAt": item["published_at"],
+                                  "appUrl": _absolute_public_url(handler, item["permalink"]), "parentId":practice_id}
+                        if target:
+                            record["reply"] = {"uri": target["uri"], "cid": target["cid"]}
+                        stage(conn, profile["id"], "reply", item["id"], "xyz.exe.open-practices.post", record)
+                    except ATProtoError as exc:
+                        conn.rollback()
+                        handler.send_json(428, {"error": str(exc)})
+                        return True
                     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                         conn.rollback()
                         handler.send_json(400, {"error": str(exc)})
@@ -408,7 +539,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     from server.reactions import decorate_replies
                     decorate_replies(conn, [item], profile["id"], viewer_grouped=actor is None)
                     conn.commit()
-                    handler.send_json(201, {"item": item})
+                    from server.atproto import status
+                    handler.send_json(201, {"item": item, "atproto": status(conn, profile["id"])})
                     return True
                 _method_not_allowed(handler, "GET, POST")
                 return True

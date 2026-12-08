@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import os
 import shutil
 import signal
@@ -28,6 +29,8 @@ def choose_api_port() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--editor", action="store_true", help="Open the signed-in editor preview")
+    parser.add_argument("--local-account", action="store_true", help="Enable a loopback-only local development session")
+    parser.add_argument("--persistent", action="store_true", help="Keep the development SQLite database between runs")
     options = parser.parse_args()
     npm = shutil.which("npm")
     if not npm:
@@ -38,13 +41,21 @@ def main() -> int:
     env["HOST"] = "127.0.0.1"
     env["PORT"] = str(api_port)
     env["VITE_API_PORT"] = str(api_port)
-    with tempfile.TemporaryDirectory(prefix="open-practices-examples-") as temporary_data:
-        env["OPEN_PRACTICES_DB"] = str(Path(temporary_data) / "examples.sqlite")
+    if options.local_account:
+        env["OPEN_PRACTICES_DEV_AUTH"] = "1"
+    if options.persistent:
+        env["OPEN_PRACTICES_DB"] = env.get("OPEN_PRACTICES_DB") or str(ROOT / "data" / "local-open-practices.sqlite")
+        context = nullcontext(None)
+    else:
+        context = tempfile.TemporaryDirectory(prefix="open-practices-examples-")
+    with context as temporary_data:
+        if temporary_data is not None:
+            env["OPEN_PRACTICES_DB"] = str(Path(temporary_data) / "examples.sqlite")
         frontend = ["node", "scripts/dev/open-editor.mjs"] if options.editor else [npm, "run", "dev", "--", "--host", "127.0.0.1"]
-        return run_servers(env, api_port, sys.executable, frontend)
+        return run_servers(env, api_port, sys.executable, frontend, persistent=options.persistent)
 
 
-def run_servers(env: dict[str, str], api_port: int, python: str, frontend: list[str]) -> int:
+def run_servers(env: dict[str, str], api_port: int, python: str, frontend: list[str], *, persistent: bool = False) -> int:
     def handle_sigterm(*_):
         raise KeyboardInterrupt
 
@@ -66,7 +77,8 @@ def run_servers(env: dict[str, str], api_port: int, python: str, frontend: list[
             frontend,
             cwd=ROOT, env=env, start_new_session=True,
         )
-        print("The development API uses disposable empty state; no imported database is needed.")
+        state = "persistent local SQLite data" if persistent else "disposable empty state"
+        print(f"The development API uses {state}; no production data is used.")
         print("Open the Vite URL shown above. Stop both local servers with Ctrl+C.", flush=True)
         return vite.wait()
     except KeyboardInterrupt:

@@ -13,7 +13,14 @@ export interface AppDataSource {
 
 export const apiDataSource: AppDataSource = {
   mode: 'api',
-  request: (input, init) => fetch(input, init),
+  request: async (input, init) => {
+    const response = await fetch(input, init)
+    const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url
+    if (response.ok && (init?.method ?? 'GET').toUpperCase() !== 'GET' && !path.startsWith('/api/atproto/')) {
+      window.dispatchEvent(new Event('open-practices:atproto-sync'))
+    }
+    return response
+  },
   getScenario: () => 'typical',
   setScenario: () => {},
   subscribe: () => () => {},

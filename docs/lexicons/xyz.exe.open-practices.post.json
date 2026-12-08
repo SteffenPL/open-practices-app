@@ -1,0 +1,26 @@
+{
+  "lexicon": 1,
+  "id": "xyz.exe.open-practices.post",
+  "defs": {
+    "record": {
+      "type": "record",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": ["id", "kind", "body", "createdAt", "appUrl"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "kind": { "type": "string", "knownValues": ["practice", "comment"] },
+          "body": { "type": "unknown" },
+          "createdAt": { "type": "string", "format": "datetime" },
+          "appUrl": { "type": "string", "format": "uri" },
+          "reply": { "type": "ref", "ref": "com.atproto.repo.strongRef" },
+          "parentId": { "type": "string", "format": "uuid" },
+          "subject": { "type": "unknown" },
+          "deleted": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

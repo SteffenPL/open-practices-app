@@ -21,6 +21,7 @@ import { ArtifactCitationPlugin } from '../rich/ArtifactCitationPlugin'
 import { artifactCitationId, ARTIFACT_CITATION_TITLE, PENDING_ARTIFACT_CITATION_TITLE, isGeneratedArtifactLabel, preserveAuthoredCitationLabels } from '../rich/artifactCitationLabels'
 import { $isLinkNode } from '@lexical/link'
 import { richNodes, richTheme } from '../rich/nodes'
+import { syncAtprotoOutbox } from '../atproto/client'
 
 const config = { namespace: 'OpenPractices', theme: richTheme, nodes: [...richNodes, CodeNode, HorizontalRuleNode, ListNode, ListItemNode, QuoteNode], onError(error: Error) { console.error('Could not render Practice content', error) } }
 
@@ -74,6 +75,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
   const [state, setState] = useState<EditorState | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const editorRef = useRef<LexicalEditor | null>(null)
   const initialCitationLabels = useRef(new Map<string, {id:string;label:string;fragments:Array<{text:string;format:number}>}>())
   const saveInitialCitations = useCallback((labels: Map<string, {id:string;label:string;fragments:Array<{text:string;format:number}>}>) => { initialCitationLabels.current = labels }, [])
@@ -111,7 +113,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
       return links
     })
     const persistedBody = !artifactCategory && editUrl && initialBody ? preserveAuthoredCitationLabels(body as unknown as Record<string, unknown>, editorLinks) : body
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setNotice('')
     try {
       const response = await dataSource.request(artifactCategory ? (editUrl || '/api/artifacts') : editUrl || (replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
         method: editUrl ? 'PATCH' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -121,6 +123,9 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
       if (!response.ok) throw new Error(payload.error || 'Could not publish this Practice.')
       if (artifactCategory) onArtifactSaved?.(payload.item)
       else onPublished(payload.item as PracticeItem | ReplyItem)
+      const sync = await syncAtprotoOutbox(dataSource.request)
+      if (sync.pending > 0) setNotice(`Saved in Open Practices; ${sync.pending} record${sync.pending === 1 ? '' : 's'} waiting to publish to your AT repository${sync.error ? ` (${sync.error})` : '.'}`)
+      else if (sync.synced > 0) setNotice('Published to your AT Protocol repository.')
       setState(null)
       editorRef.current?.update(() => $getRoot().clear())
     } catch (cause) {
@@ -146,6 +151,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, parentPra
       {artifactSourceControl}
       <div className="composer-actions"><span>{pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : replying ? 'Replies appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy || pendingArtifactCitation}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Publish reply' : 'Publish practice'}</button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
+      {notice && <p className="composer-note" role="status">{notice}</p>}
     </>}
   </section>
 }
@@ -256,7 +262,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
   </article>
 }
 
-export function ReactionActions({ target, id, likeCount, liked, useCount, used }: { target: 'practices' | 'replies'; id: string; likeCount: number; liked: boolean; useCount?: number; used?: boolean }) {
+export function ReactionActions({ target, id, likeCount, liked, useCount, used }: { target: 'practices' | 'replies' | 'artifacts'; id: string; likeCount: number; liked: boolean; useCount?: number; used?: boolean }) {
   const { session } = usePublicSession()
   const dataSource = useAppDataSource()
   const unavailable = dataSource.mode === 'preview'
@@ -279,6 +285,8 @@ export function ReactionActions({ target, id, likeCount, liked, useCount, used }
         setUseReactionState({ count: payload.count, active: payload.active })
         notifyProfileActivity()
       }
+      const sync = await syncAtprotoOutbox(dataSource.request)
+      if (sync.pending > 0) setError(`Saved here; waiting to publish ${sync.pending === 1 ? 'a record' : `${sync.pending} records`} to AT Protocol.`)
     } catch (cause) {
       setLikeState(oldLike); setUseReactionState(oldUse)
       setError(cause instanceof Error ? cause.message : 'Could not update reaction.')
@@ -286,7 +294,7 @@ export function ReactionActions({ target, id, likeCount, liked, useCount, used }
   }
   return <span className="reaction-actions">
     <button type="button" className="heart-action" aria-label={`Like · ${likeState.count}`} title={unavailable ? 'Reactions are unavailable in preview' : 'Like'} aria-pressed={likeState.active} disabled={!session?.signedIn || busy || unavailable} onClick={() => void toggle('like')}><span aria-hidden="true">♥</span><span aria-hidden="true">{likeState.count}</span></button>
-    {target === 'practices' && <button type="button" className="use-action" aria-label={`I use it · ${useReactionState.count}`} title={unavailable ? 'Reactions are unavailable in preview' : 'I use it'} aria-pressed={useReactionState.active} disabled={!session?.signedIn || busy || unavailable} onClick={() => void toggle('use')}><span aria-hidden="true">＋</span><span aria-hidden="true">{useReactionState.count}</span></button>}
+    {target !== 'replies' && <button type="button" className="use-action" aria-label={`I use it · ${useReactionState.count}`} title={unavailable ? 'Reactions are unavailable in preview' : 'I use it'} aria-pressed={useReactionState.active} disabled={!session?.signedIn || busy || unavailable} onClick={() => void toggle('use')}><span aria-hidden="true">＋</span><span aria-hidden="true">{useReactionState.count}</span></button>}
     {!session?.signedIn && <a href="/auth/google/start">Sign in to react</a>}
     {error && <span role="alert" className="reaction-error">{error}</span>}
   </span>

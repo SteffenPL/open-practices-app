@@ -27,7 +27,7 @@ describe('public About page', () => {
 
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('link', { name: 'About' }))
+    fireEvent.click(await screen.findByRole('link', { name: 'Why share' }))
 
     expect(await screen.findByRole('heading', { name: 'Tools have a README. Good practice has a story.' })).toBeTruthy()
     expect(window.location.hash).toBe('#/about')

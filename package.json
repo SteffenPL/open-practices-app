@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:examples": "python3 scripts/dev/start-examples.py",
+    "dev:local": "python3 scripts/dev/start-examples.py --local-account --persistent",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "vitest run",
@@ -16,6 +17,8 @@
     "dev:preview": "VITE_PREVIEW_MODE=1 vite --host 127.0.0.1"
   },
   "dependencies": {
+    "@atproto/api": "^0.33.2",
+    "@atproto/oauth-client-browser": "^0.5.22",
     "@fontsource-variable/source-sans-3": "^5.3.1",
     "@lexical/code": "^0.54.0",
     "@lexical/history": "^0.54.0",

@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "xyz.exe.open-practices.reaction",
+  "defs": {
+    "record": {
+      "type": "record",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": ["id", "targetType", "targetId", "reaction", "active", "updatedAt", "appUrl"],
+        "properties": {
+          "id": { "type": "string", "maxLength": 300 },
+          "targetType": { "type": "string", "knownValues": ["practice", "reply", "artifact"] },
+          "targetId": { "type": "string", "format": "uuid" },
+          "reaction": { "type": "string", "knownValues": ["like", "use"] },
+          "active": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "datetime" },
+          "appUrl": { "type": "string", "format": "uri" }
+        }
+      }
+    }
+  }
+}

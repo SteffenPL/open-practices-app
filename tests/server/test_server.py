@@ -376,7 +376,7 @@ class MinimalServerTests(unittest.TestCase):
         with patch.dict(os.environ, GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret"):
             _, headers, body = self.get("/auth/session")
             self.assertEqual(headers["Cache-Control"], "no-store")
-            self.assertEqual(json.loads(body), {"signedIn": False, "loginAvailable": True, "displayName": None})
+            self.assertEqual(json.loads(body), {"signedIn": False, "loginAvailable": True, "localLoginAvailable": False, "displayName": None})
             token = google_login.sign(google_login.SESSION, "google-subject", 60)
             request = urllib.request.Request(self.base + "/auth/session", headers={"Cookie": google_login.SESSION + "=" + token})
             with urllib.request.urlopen(request) as response:
@@ -436,6 +436,94 @@ class MinimalServerTests(unittest.TestCase):
                     self.assertEqual(subject_callback.getheader("Location"), "/#/?about=" + artifact_id)
             finally:
                 client.close()
+
+    def test_local_atproto_publication_flow_persists_site_and_repository_records(self):
+        import http.client
+        from server import atproto
+
+        did = "did:plc:abcdefghijklmnopqrstuvwxyz123456"
+        pds = "https://pds.example.test"
+        with patch.dict(os.environ, OPEN_PRACTICES_DEV_AUTH="1"):
+            client = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port)
+            try:
+                client.request("GET", "/auth/local/sign-in", headers={"Sec-Fetch-Site":"none"})
+                signin = client.getresponse()
+                self.assertEqual(signin.status, 303)
+                cookie = next(value.split(";", 1)[0] for value in signin.msg.get_all("Set-Cookie") if value.startswith("__Host-op-session="))
+            finally:
+                client.close()
+
+            def api(method, path, payload=None):
+                headers = {"Cookie":cookie,"Origin":self.base,"Content-Type":"application/json","Accept":"application/json"}
+                request = urllib.request.Request(self.base + path, method=method, headers=headers,
+                    data=json.dumps(payload).encode() if payload is not None else None)
+                try:
+                    with urllib.request.urlopen(request) as response:
+                        return response.status, json.loads(response.read()) if response.status != 204 else {}
+                except urllib.error.HTTPError as response:
+                    return response.code, json.loads(response.read())
+
+            _, _, session = self.get("/auth/session", {"Cookie":cookie})
+            profile_id = json.loads(session)["profileId"]
+            proof = {}
+            def fake_request(url, method, payload=None):
+                if url.endswith("/com.atproto.repo.getRecord") and method == "GET":
+                    if payload.get("collection") == atproto.IDENTITY_PROOF:
+                        return {"value": proof}
+                    return {"uri":f"at://{did}/{payload['collection']}/{payload['rkey']}","cid":"b"+"a"*30,"value":queued[payload['rkey']]}
+                raise AssertionError(f"Unexpected AT Protocol request: {url}")
+            queued = {}
+            with patch.object(atproto, "resolve_did", return_value=(did,pds)), patch.object(atproto, "resolve_handle", return_value={"did":did}), patch.object(atproto, "_request", side_effect=fake_request):
+                status, challenge = api("POST", "/api/atproto/link", {"did":did})
+                self.assertEqual(status, 200)
+                proof.update({"$type":atproto.IDENTITY_PROOF,"did":did,"handle":"writer.example","challenge":challenge["challenge"],"createdAt":"2026-12-07T00:00:00Z"})
+                self.assertEqual(api("POST", "/api/atproto/verify", {"challengeId":challenge["challengeId"]})[0], 200)
+
+                paragraph = {"root":{"type":"root","version":1,"children":[{"type":"paragraph","version":1,"children":[{"type":"text","version":1,"text":"I give the model one small example."}]}]}}
+                status, post = api("POST", "/api/practices", {"body":paragraph})
+                self.assertEqual(status, 201)
+                post_id = post["item"]["id"]
+                self.assertEqual(post["atproto"]["pending"], 1)
+                status, comment = api("POST", f"/api/practices/{post_id}/replies", {"body":paragraph})
+                self.assertEqual(status, 201)
+                self.assertEqual(comment["item"]["practice_id"], post_id)
+                status, _ = api("POST", f"/api/practices/{post_id}/like")
+                self.assertEqual(status, 200)
+
+                status, skill = api("POST", "/api/artifacts", {"category":"skill","title":"Show a small example","description":"Use when the request is ambiguous.","instructions":json.dumps(paragraph)})
+                self.assertEqual(status, 201)
+                skill_id = skill["item"]["id"]
+                status, bundle = api("POST", "/api/artifacts", {"category":"bundle","title":"Research setup","instructions":json.dumps(paragraph)})
+                self.assertEqual(status, 201)
+                bundle_id = bundle["item"]["id"]
+                self.assertEqual(api("POST", f"/api/artifacts/{skill_id}/use")[0], 200)
+
+                status, _, catalog = self.get("/api/skills")
+                self.assertEqual(status, 200)
+                catalog = json.loads(catalog)
+                self.assertEqual(catalog["items"][0]["id"], skill_id)
+                status, _, detail = self.get(f"/api/artifacts/{bundle_id}")
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(detail)["item"]["category"], "bundle")
+
+                conn = atproto_db = None
+                from server.db import get_db
+                atproto_db = get_db()
+                try:
+                    pending = atproto_db.execute("SELECT id,collection,rkey,record_json FROM atproto_outbox WHERE profile_id=?", (profile_id,)).fetchall()
+                    self.assertEqual(len(pending), 6)
+                    for row in pending:
+                        queued[row["rkey"]] = json.loads(row["record_json"])
+                        uri = f"at://{did}/{row['collection']}/{row['rkey']}"
+                        result = api("POST", "/api/atproto/ack", {"id":row["id"],"uri":uri,"cid":"b"+"a"*30})
+                        self.assertEqual(result[0], 200, result[1])
+                    records = atproto_db.execute("SELECT record_type,collection,uri FROM atproto_records WHERE profile_id=?", (profile_id,)).fetchall()
+                    self.assertEqual(len(records), 6)
+                    values = atproto_db.execute("SELECT COUNT(*) FROM atproto_outbox WHERE profile_id=?", (profile_id,)).fetchone()[0]
+                    self.assertEqual(values, 0)
+                    self.assertEqual({row["collection"] for row in records}, {"xyz.exe.open-practices.post","xyz.exe.open-practices.artifact","xyz.exe.open-practices.reaction"})
+                finally:
+                    atproto_db.close()
 
     def test_static_files_and_traversal_boundary(self):
         self.assertEqual(self.get("/")[0], 200)

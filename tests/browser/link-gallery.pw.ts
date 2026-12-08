@@ -20,6 +20,7 @@ test('published links keep their destinations and the image carousel cycles in b
   await expect(body.getByRole('link', { name: 'My notes' })).toHaveAttribute('href', urls[2])
   const cards = page.locator('.link-gallery-card:visible')
   await expect(cards).toHaveCount(testInfo.project.name === 'phone' ? 1 : 3)
+  await cards.first().scrollIntoViewIfNeeded()
   await expect(cards.first().locator('img')).toBeVisible()
   await page.getByRole('button', { name: 'Previous link previews' }).click()
   await expect(cards.first().locator('a')).toHaveAttribute('href', urls[3])

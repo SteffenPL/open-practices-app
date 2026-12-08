@@ -1,4 +1,7 @@
 .profile-page { max-width: 800px; margin: 0 auto; padding: 2.5rem 1.25rem 5rem; }
+.profile-page { width:min(100% - 3rem, 800px); }
+.profile-page > header h1 { font-size:clamp(2.3rem,5vw,3.4rem); }
+.settings-page { padding-top:3rem; }
 .profile-page > header { display: grid; gap: .45rem; margin-bottom: 1.5rem; }
 .profile-identity { display: flex; align-items: center; gap: 1.2rem; min-height: 8rem; }
 .profile-identity > div { display: grid; gap: .25rem; }
@@ -21,6 +24,21 @@
 .profile-settings-form { display: grid; gap: 1.15rem; max-width: 36rem; }
 .profile-settings-form label { display: grid; gap: .4rem; font-weight: 650; }
 .profile-settings-form input { min-height: 2.7rem; width: 100%; padding: .55rem .65rem; border: 1px solid var(--app-rule); border-radius: 3px; color: var(--app-ink); background: var(--app-surface); }
+.profile-settings-form input { border-radius:.45rem; }
+.atproto-settings { display:grid; gap:1rem; margin-block:1.25rem; padding:1.4rem 0; border-block:1px solid var(--app-rule); }
+.atproto-settings > header { display:grid; gap:.35rem; }
+.atproto-settings > header h2 { margin:0; font-family:Georgia,serif; font-size:1.9rem; font-weight:400; }
+.atproto-settings > header p:last-child { max-width:39rem; margin:0; color:var(--app-muted); }
+.atproto-status { display:flex; align-items:center; gap:.8rem; padding:.75rem 0; }
+.status-dot { width:.62rem; height:.62rem; flex:none; border-radius:50%; background:#b8754e; }
+.status-dot.is-ready { background:#4e785a; box-shadow:0 0 0 4px #4e785a1c; }
+.atproto-status code { color:var(--app-muted); font-size:.75rem; overflow-wrap:anywhere; }
+.atproto-link-form { display:grid; gap:.8rem; max-width:36rem; }
+.atproto-link-form label { display:grid; gap:.35rem; font-weight:600; }
+.atproto-link-form input { min-height:2.7rem; padding:.55rem .65rem; border:1px solid var(--app-rule); border-radius:.4rem; background:var(--app-surface); }
+.atproto-link-form .profile-note { margin:0; }
+.atproto-actions { display:flex; flex-wrap:wrap; gap:.65rem; }
+.saved-message { color:#3d6449; }
 .profile-note { font-size: .92rem; }
 .profile-error { color: var(--app-error); }
 .bot-token-settings { display: grid; gap: 1.5rem; border-top: 1px solid var(--app-rule); padding-top: 1.75rem; }
