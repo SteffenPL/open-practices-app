@@ -61,3 +61,7 @@
   .bot-token-summary { align-items: flex-start; flex-direction: column; gap: .25rem; }
   .bot-token-meta { justify-items: start; }
 }
+
+.token-storage { min-width: 0; }
+.token-storage pre { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.token-storage [role="status"] { margin-inline-start: .5rem; color: var(--app-muted); }

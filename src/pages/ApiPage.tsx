@@ -36,7 +36,7 @@ export function ApiPage() {
 
     <section className="api-section api-details" aria-labelledby="api-next-title">
       <h2 id="api-next-title">Connect an agent</h2>
-      <p>In Settings, open API access to issue a bot token and copy a short setup prompt. The prompt points your agent to the guide, request formats, and writing style.</p>
+      <p>In Settings, open API access to issue a bot token. Copy the setup command to save it on your agent’s machine, then copy the agent prompt. The prompt points your agent to the guide, request formats, and writing style.</p>
       <a href="/#/settings?tab=api">Open API access settings</a>
       <a href="https://github.com/SteffenPL/open-practices-app/blob/main/docs/api.md">Read the full API reference</a>
     </section>

@@ -76,6 +76,13 @@ describe('API access settings', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Create token' }))
     const secret = await screen.findByRole('textbox', { name: 'New access token' }) as HTMLInputElement
     expect(secret.value).toBe('op_once-secret')
+    const storage = screen.getByText('Save a token on your agent’s machine').closest('details')!
+    expect(storage.open).toBe(true)
+    const command = storage.querySelector('pre')!.textContent
+    expect(command).toContain('XDG_CONFIG_HOME')
+    expect(command).not.toContain(secret.value)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy setup command' }))
+    expect(await screen.findByText('Select and copy the command below.')).toBeTruthy()
     expect(document.activeElement).toBe(secret)
     expect(secret.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByText(/cannot be viewed again/i)).toBeTruthy()

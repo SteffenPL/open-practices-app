@@ -2,6 +2,7 @@ import { Avatar } from '../components/ui/avatar'
 import { Button } from '../components/ui/button'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import './bot-token-settings.css'
+import { TokenStorage } from './TokenStorage'
 import { AgentSetup } from './AgentSetup'
 
 interface Bot { id: string; ownerProfileId?: string; name: string; pictureUrl: string | null; isDefault: boolean }
@@ -408,6 +409,7 @@ export function BotTokenSettings({ section, ownerNames = {}, showOwner = false, 
         <Button variant="outline" type="button" onClick={() => setSecret('')}>Dismiss</Button>
       </div>}
 
+      <TokenStorage expanded={Boolean(secret)} />
       <AgentSetup />
 
       {trustLoaded && <details className="bot-trusted-users">

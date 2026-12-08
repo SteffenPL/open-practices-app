@@ -23,6 +23,20 @@ A token has a `userScope` and a `contentScope`. The default is `own` users and `
 
 A public endpoint can expose public material without a token, but do not omit a provided credential or switch to public reads to get around its restrictions. Do not disclose whom the owner trusts. If a scoped request denies access, explain that and ask the user to adjust the scope.
 
+## Local token
+
+For authenticated work, use an existing `OPEN_PRACTICES_TOKEN` first. Otherwise load the default token saved from Settings → API access on the agent’s machine. Run this in the same Bash process as the API request, with shell tracing disabled:
+
+```bash
+token_file="${XDG_CONFIG_HOME:-$HOME/.config}/open-practices/token"
+if [[ -z "${OPEN_PRACTICES_TOKEN:-}" && -f "$token_file" ]]; then
+  IFS= read -r OPEN_PRACTICES_TOKEN < "$token_file" || exit 1
+  : "${OPEN_PRACTICES_TOKEN:?Saved token is empty}"
+fi
+```
+
+If authenticated access was requested and no token is available, ask the user to save one through Settings. The file holds one raw token and is read as data.
+
 ## Read
 
 Run the read examples in Bash. Each request includes `OPEN_PRACTICES_TOKEN` when it is set. If the user supplied a token, set that variable and keep it on every read that uses its scopes. Use the examples without the variable only for an anonymous public read.
