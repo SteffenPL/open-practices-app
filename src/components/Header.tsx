@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
+import { GlobalSearch } from './GlobalSearch'
 
 function AccountMenu() {
   const { session } = usePublicSession()
@@ -44,7 +45,8 @@ export function Header(_props?: Record<string, never>) {
   const { session } = usePublicSession()
   const isPreview = useAppDataSource().mode === 'preview'
   const location = useLocation()
-  const about = new URLSearchParams(location.search).get('about')
+  const routeParams = new URLSearchParams(location.search)
+  const about = routeParams.get('about')
   const signInHref = about && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(about)
     ? `/auth/google/start?about=${encodeURIComponent(about)}`
     : '/auth/google/start'
@@ -55,9 +57,11 @@ export function Header(_props?: Record<string, never>) {
           <span className="brand-mark" aria-hidden="true">OP</span>
           <span className="brand-name">Open Practices</span>
         </Link>
+        <GlobalSearch initialQuery={routeParams.get('q') || routeParams.get('url') || ''} />
         <nav className="section-nav" aria-label="Open Practices">
           <NavLink to="/" end>Practices</NavLink>
-          <NavLink to="/search">Search</NavLink>
+          <NavLink to="/skills">Skills</NavLink>
+          <NavLink to="/bundles">Bundles</NavLink>
           <NavLink to="/about">About</NavLink>
         </nav>
         <nav className="site-nav" aria-label="Account">

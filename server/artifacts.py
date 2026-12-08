@@ -132,6 +132,22 @@ def _validate(data, category=None, *, verify_source=True):
     return category, title, description, instructions, parsed
 
 def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> bool:
+    if path == "/api/artifacts" and handler.command in ("GET", "HEAD"):
+        category = (query or {}).get("category", [None])[0]
+        if category not in ("skill", "bundle"):
+            handler.send_json(400, {"error": "Choose Skill or Bundle."})
+            return True
+        from server.api import _viewer_scope
+        viewer, grouped = _viewer_scope(handler, conn)
+        items = read_artifacts(
+            conn,
+            "a.category=? AND a.deleted_at IS NULL",
+            (category,),
+            viewer,
+            viewer_grouped=grouped,
+        )
+        handler.send_json(200, {"items": items})
+        return True
     if path == "/api/artifact-address":
         if handler.command not in ("GET", "HEAD"):
             handler.send_response(405); handler.send_header("Allow", "GET, HEAD"); handler.end_headers(); return True

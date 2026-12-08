@@ -6,7 +6,7 @@
 .profile-tabs button { padding: .7rem .9rem; border: 0; border-bottom: 2px solid transparent; color: var(--app-muted); background: transparent; cursor: pointer; }
 .profile-tabs button[aria-selected="true"] { border-color: var(--app-ink); color: var(--app-ink); font-weight: 700; }
 .profile-tabpanel { min-height: 12rem; }
-.profile-activity, .profile-practices { display: grid; gap: 1rem; }
+.profile-activity, .profile-practices, .profile-artifacts, .profile-artifacts-list { display: grid; gap: 1rem; }
 .profile-section-heading, .listing-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .profile-section-heading h2, .listing-heading h2 { margin: 0; }
 .profile-activity-entry { display: grid; gap: .5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--app-rule); }
@@ -92,4 +92,6 @@
   .profile-picture { width: 4rem; height: 4rem; }
   .profile-tabs { gap: 0; margin: 1rem 0; }
   .profile-tabs button { padding: .5rem clamp(.25rem, 1.25vw, .75rem); }
+  .profile-tabs { overflow-x: auto; flex-wrap: nowrap; }
+  .profile-tabs button { flex: none; }
 }

@@ -6,7 +6,9 @@ export default defineConfig({
   base: '/',
   build: {
     rolldownOptions: {
+      input: ['index.html', 'src/public-search.js'],
       output: {
+        entryFileNames: chunk => chunk.name === 'public-search' ? 'src/public-search.js' : 'assets/[name]-[hash].js',
         codeSplitting: { groups: [
           { name: 'lexical', test: /node_modules\/(?:@lexical\/|lexical\/)/ },
           { name: 'react', test: /node_modules\/(?:react|react-dom|scheduler)\// },

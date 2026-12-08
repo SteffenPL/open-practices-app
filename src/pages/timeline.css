@@ -145,11 +145,8 @@
 .practice-actions { display: flex; align-items: center; gap: .8rem; padding-top: .55rem; font-size: .85rem; }
 .practice-actions-primary { display: flex; align-items: center; gap: .8rem; min-width: 0; }
 .practice-actions .practice-write-about { display: inline-flex; align-items: center; gap: .3rem; min-height: 2rem; padding: .2rem .25rem; color: var(--app-muted); font: inherit; text-decoration: none; }
-.practice-actions .practice-write-about > span { color: #26824b; font-size: 1.25rem; line-height: 1; }
+.practice-actions .practice-write-about > svg { color: #1769aa; }
 .practice-actions .practice-write-about:hover { color: var(--app-ink); text-decoration: underline; text-underline-offset: .15em; }
-.practice-actions .practice-write-about { min-height: 2rem; padding: .25rem .75rem; border-radius: 999px; color: #fff; background: #1769aa; font-weight: 600; }
-.practice-actions .practice-write-about > svg { color: currentColor; }
-.practice-actions .practice-write-about:hover { color: #fff; background: #125b94; text-decoration: none; }
 .practice-actions button, .practice-replies-link, .discussion-reply footer button, .practice-response-action button { min-height: 2rem; padding: .2rem .25rem; border: 0; border-radius: 0; color: var(--app-muted); background: transparent; font: inherit; text-decoration: none; cursor: pointer; }
 .practice-actions button:hover, .practice-replies-link:hover, .discussion-reply footer button:hover, .practice-response-action button:hover { color: var(--app-ink); text-decoration: underline; text-underline-offset: .15em; }
 .practice-replies-link { margin-inline-start: auto; white-space: nowrap; }

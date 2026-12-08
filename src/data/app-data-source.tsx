@@ -56,6 +56,34 @@ export function createPreviewDataSource(): AppDataSource {
     const ids = [...publishedIds, ...feedPreviewData(scenario).items.map(item => item.id)]
     return [...new Set(ids)].flatMap(id => { const item = items.get(id); return item ? [item] : [] })
   }
+  const artifactCard = (artifact: typeof previewArtifacts[number]) => {
+    const profileId = 'preview-responder'
+    const identity = profileRecord(profileId)!
+    const repo = artifact.category === 'skill' ? 'skills' : 'bundles'
+    const folder = artifact.category === 'skill' ? 'review-small-pull-request' : 'review-toolkit'
+    const sourceUrl = `https://github.com/adachen/${repo}/tree/main/${folder}`
+    return { id: artifact.id, profileId, category: artifact.category, name: artifact.title, title: artifact.title,
+      permalink: artifact.permalink, sourceUrl, githubOwner: 'adachen', githubRepo: repo, githubFolder: folder,
+      description: artifact.category === 'skill' ? 'Use for focused pull request reviews.' : 'A compact review setup.',
+      instructions: JSON.stringify(artifact.instructions),
+      author: { id: profileId, display_name: identity.displayName },
+      comment_count: artifactComments.get(artifact.id)?.filter(comment => !comment.deleted).length ?? 0,
+      like_count: 0, liked_by_me: false, use_count: 0, used_by_me: false }
+  }
+  const searchableText = (body: unknown) => {
+    if (!body || typeof body !== 'object') return ''
+    const parts: string[] = []
+    const visit = (node: unknown) => {
+      if (!node || typeof node !== 'object') return
+      const value = node as Record<string, unknown>
+      if (typeof value.text === 'string') parts.push(value.text)
+      if (typeof value.url === 'string') parts.push(value.url)
+      if (value.root) visit(value.root)
+      if (Array.isArray(value.children)) value.children.forEach(visit)
+    }
+    visit(body)
+    return parts.join(' ')
+  }
   const scenarioListeners = () => listeners.forEach(listener => listener())
   function getPractice(id: string) {
     const item = items.get(id)
@@ -70,6 +98,41 @@ export function createPreviewDataSource(): AppDataSource {
       const feed = scenarioItems().filter(item => !about || item.subject?.id === about)
       return jsonResponse({ items: feed, has_more: false, ...(about ? { about } : {}) })
     }
+    if (method === 'GET' && path === '/api/artifacts') {
+      const category = url.searchParams.get('category')
+      if (category !== 'skill' && category !== 'bundle') return jsonResponse({ error: 'Choose Skill or Bundle.' }, 400)
+      return jsonResponse({ items: previewArtifacts.filter(artifact => artifact.category === category).map(artifactCard) })
+    }
+    if (method === 'GET' && path === '/api/search') {
+      const query = (url.searchParams.get('q') ?? '').trim().replace(/\s+/g, ' ')
+      if (url.searchParams.has('url')) {
+        const value = url.searchParams.get('url') ?? ''
+        const normalizeUrl = (raw: string) => {
+          try {
+            const parsed = new URL(raw)
+            if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) return null
+            const port = parsed.port && !((parsed.protocol === 'http:' && parsed.port === '80') || (parsed.protocol === 'https:' && parsed.port === '443')) ? `:${parsed.port}` : ''
+            return `${parsed.protocol}//${parsed.hostname.toLowerCase()}${port}${parsed.pathname || '/'}${parsed.search}${parsed.hash}`
+          } catch { return null }
+        }
+        const wanted = normalizeUrl(value)
+        const practices = wanted ? [...items.values()].filter(item => searchableText(item.body).split(/\s+/).some(part => normalizeUrl(part.replace(/[),.;]+$/, '')) === wanted)) : []
+        const comments = [...replies.values()].flat().concat(...artifactComments.values())
+          .filter(comment => wanted && searchableText(comment.body).split(/\s+/).some(part => normalizeUrl(part.replace(/[),.;]+$/, '')) === wanted))
+        const matchingArtifacts = previewArtifacts.filter(artifact => value.includes(artifact.permalink) || Boolean(wanted && normalizeUrl(artifactCard(artifact).sourceUrl) === wanted))
+        return jsonResponse({ practices, replies: comments, listings: matchingArtifacts.map(artifactCard) })
+      }
+      if (query.length < 2) return jsonResponse({ practices: [], replies: [], listings: [] })
+      const needle = query.toLocaleLowerCase()
+      const practices = [...items.values()].filter(item => !item.deleted && searchableText(item.body).toLocaleLowerCase().includes(needle))
+      const comments = [...replies.values()].flat().concat(...artifactComments.values())
+        .filter(comment => !comment.deleted && searchableText(comment.body).toLocaleLowerCase().includes(needle))
+      const listings = previewArtifacts.filter(artifact => {
+        const card = artifactCard(artifact)
+        return `${card.title} ${card.description} ${searchableText(artifact.instructions)} ${card.sourceUrl} ${card.githubOwner} ${card.githubRepo} ${card.githubFolder}`.toLocaleLowerCase().includes(needle)
+      }).map(artifactCard)
+      return jsonResponse({ practices: practices.slice(0, 20), replies: comments.slice(0, 20), listings: listings.slice(0, 20) })
+    }
     if (path === '/api/profile/github-claim' && method === 'GET') return jsonResponse({ verifiedLogin: null })
     if (path === '/api/profile/groups' && method === 'GET') return jsonResponse({ members: linkedProfiles() })
     const profileMatch = path.match(/^\/api\/profile\/([^/]+)(?:\/(activity|practices|used|artifacts))?$/)
@@ -82,7 +145,7 @@ export function createPreviewDataSource(): AppDataSource {
       const authored = [...items.values()].filter(item => item.author.id === requestedId)
       if (section === 'practices') return jsonResponse({ items: authored })
       if (section === 'used') return jsonResponse({ items: requestedId === 'preview-responder' ? [{ ...items.get('preview-parent')!, used_at: '2026-12-05T10:24:00.000Z' }] : [] })
-      if (section === 'artifacts') return jsonResponse({ items: (requestedId === 'preview-responder' ? previewArtifacts : []).map(artifact => ({ id: artifact.id, profileId: requestedId, category: artifact.category, name: artifact.title, title: artifact.title, permalink: artifact.permalink, sourceUrl: `https://github.com/adachen/${artifact.category === 'skill' ? 'skills' : 'bundles'}`, githubOwner: 'adachen', githubRepo: artifact.category === 'skill' ? 'skills' : 'bundles', githubFolder: artifact.category, description: artifact.category === 'skill' ? 'Use for focused pull request reviews.' : 'A compact review setup.', author: { id: requestedId, display_name: identity.displayName }, comment_count: artifactComments.get(artifact.id)?.filter(comment => !comment.deleted).length ?? 0 })), examples: { skill: [], bundle: [] } })
+      if (section === 'artifacts') return jsonResponse({ items: (requestedId === 'preview-responder' ? previewArtifacts : []).map(artifactCard), examples: { skill: [], bundle: [] } })
       const entries: { type: string; at: string; item: unknown }[] = authored.map(item => ({ type: 'practice', at: item.published_at, item }))
       if (requestedId === 'preview-responder') entries.push({ type: 'listing', at: '2026-12-06T10:24:00.000Z', item: { id: previewArtifacts[0].id, category: 'skill', name: 'Reviewing a small pull request', title: 'Reviewing a small pull request', permalink: previewArtifacts[0].permalink, githubOwner: 'adachen', githubRepo: 'skills', githubFolder: 'review-small-pull-request', sourceUrl: 'https://github.com/adachen/skills/tree/main/review-small-pull-request' } })
       return jsonResponse({ items: entries.sort((a, b) => b.at.localeCompare(a.at)) })
@@ -127,7 +190,7 @@ export function createPreviewDataSource(): AppDataSource {
       if (!artifact) return jsonResponse({ error: 'Artifact not found' }, 404)
       if (url.searchParams.get('detail') === '1') {
         const comments = artifactComments.get(artifact.id) ?? []
-        return jsonResponse({ item: { ...artifact, profileId: 'preview-responder', author: { id: 'preview-responder', display_name: 'Jules Park' }, createdAt: '2026-12-05T10:24:00.000Z', like_count: 0, liked_by_me: false, use_count: 0, used_by_me: false, comment_count: comments.filter(comment => !comment.deleted).length }, replies: comments })
+        return jsonResponse({ item: { ...artifactCard(artifact), createdAt: '2026-12-05T10:24:00.000Z', like_count: 0, liked_by_me: false, use_count: 0, used_by_me: false, comment_count: comments.filter(comment => !comment.deleted).length }, replies: comments })
       }
       return jsonResponse({ item: { id: artifact.id, title: artifact.title, permalink: artifact.permalink, removed: false, category: artifact.category } satisfies ArtifactSubject })
     }

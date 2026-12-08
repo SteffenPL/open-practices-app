@@ -11,15 +11,16 @@ function artifactBody(value?: string): Record<string, unknown> | undefined {
   try { return JSON.parse(value) as Record<string, unknown> } catch { return undefined }
 }
 
-export function ArtifactAuthoring({ profileId, artifact, onSaved }: { profileId: string; artifact?: ArtifactCardItem; onSaved?: () => void }) {
+export function ArtifactAuthoring({ profileId, artifact, category: fixedCategory, onSaved }: { profileId: string; artifact?: ArtifactCardItem; category?: ListingCategory; onSaved?: () => void }) {
   const dataSource = useAppDataSource()
-  const [category, setCategory] = useState<ListingCategory>(artifact?.category || 'skill')
+  const [category, setCategory] = useState<ListingCategory>(artifact?.category || fixedCategory || 'skill')
   const [composing, setComposing] = useState(Boolean(artifact))
   const [title, setTitle] = useState(artifact?.title || '')
   const [description, setDescription] = useState(artifact?.description || '')
   const [source, setSource] = useState(artifact?.sourceUrl || '')
   const [sharePath, setSharePath] = useState('')
   const [error, setError] = useState('')
+  const createCategories: ListingCategory[] = fixedCategory ? [fixedCategory] : ['skill', 'bundle']
   const [examples, setExamples] = useState<Record<ListingCategory, Example[]>>({ skill: [], bundle: [] })
   const [hasCategoryItems, setHasCategoryItems] = useState<Record<ListingCategory, boolean>>({ skill: false, bundle: false })
 
@@ -64,7 +65,7 @@ export function ArtifactAuthoring({ profileId, artifact, onSaved }: { profileId:
   }
 
   return <section className="artifact-authoring-section" aria-label="Create a Skill or Bundle">
-    {!artifact && !composing && <div className="artifact-create-actions"><button className="create-button" type="button" disabled={dataSource.mode === 'preview'} onClick={() => start('skill')}>＋ New Skill</button><button className="create-button" type="button" disabled={dataSource.mode === 'preview'} onClick={() => start('bundle')}>＋ New Bundle</button></div>}
+    {!artifact && !composing && <div className="artifact-create-actions">{createCategories.map(value => <button key={value} className="create-button" type="button" disabled={dataSource.mode === 'preview'} onClick={() => start(value)}>＋ New {value === 'skill' ? 'Skill' : 'Bundle'}</button>)}</div>}
     {composing && <div className="artifact-authoring">
       <label>Title<input required value={title} onChange={event => setTitle(event.target.value)} /></label>
       <p>Short address: {sharePath || '…'}</p>

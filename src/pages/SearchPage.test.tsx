@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import App from '../App'
 
 afterEach(() => { cleanup(); window.location.hash = ''; vi.restoreAllMocks() })
@@ -18,11 +18,11 @@ describe('public URL search', () => {
       }), { status: 200 })
       return new Response('{}', { status: 404 })
     })
-    window.location.hash = '#/search'
+    window.location.hash = '#/search?url=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Ftree%2Fmain%2Ftools%2Falpha'
     render(<App />)
 
-    fireEvent.change(await screen.findByLabelText('Tool, repository, or folder URL'), { target: { value: 'https://github.com/owner/repo/tree/main/tools/alpha' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    const searchInput = await screen.findByRole('searchbox', { name: 'Search Practices, Skills and Bundles' }) as HTMLInputElement
+    expect(searchInput.value).toBe('https://github.com/owner/repo/tree/main/tools/alpha')
 
     expect((await screen.findByRole('link', { name: 'Link to comment' })).getAttribute('href')).toBe(`#/practices/${practiceId}?reply=${replyId}`)
     expect(screen.getByRole('heading', { name: 'Practices' })).toBeTruthy()

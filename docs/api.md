@@ -54,6 +54,8 @@ Use `GET /api/profile` to see the identity associated with the current credentia
 | Method | Path | Credential and scope |
 | --- | --- | --- |
 | GET | `/api/search?url={encoded_url}` | Public. Returns `practices`, `replies`, and `listings` for a destination. |
+| GET | `/api/search?q={text}` | Public. Searches Practices, comments, Skills, and Bundles. Returns up to 20 matches in each of `practices`, `replies`, and `listings`. |
+| GET | `/api/artifacts?category=skill`, `/api/artifacts?category=bundle` | Public. Lists published artifacts of the requested type across profiles. |
 | GET | `/api/profile/{id}/activity`, `/practices`, `/listings`, `/used` (under the same profile path) | Public collections for the profile as currently linked. |
 | PATCH | `/api/profile` | Human or admin bot. Accepted keys are `displayName`, `pictureUrl`, and `githubHandle`. |
 | GET or POST | `/api/bots` | Human or admin bot. Create with `name` and optional `pictureUrl`. |

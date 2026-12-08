@@ -50,7 +50,7 @@ test('in-profile artifact entries use simple rows and retain the needed actions'
   }], examples: { skill: [], bundle: [] } } }))
 
   await page.goto(`/#/profile/${profileId}`)
-  await page.getByRole('tab', { name: 'Practices', exact: true }).click()
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click()
   const entry = page.locator('.artifact-card')
   await expect(entry.getByRole('link', { name: 'Review a patch' })).toHaveAttribute('href', `/artifacts/${artifactId}`)
   await expect(entry.getByText('Skill', { exact: true })).toBeVisible()
@@ -90,4 +90,53 @@ test('in-profile artifact entries use simple rows and retain the needed actions'
   expect(style.border).toBe('0px')
   expect(style.radius).toBe('0px')
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('global Skills and Bundles directories show shared artifact cards responsively', async ({ page }) => {
+  await page.route('**/api/artifacts?category=skill', route => route.fulfill({ json: { items: [{
+    id: artifactId, profileId, category: 'skill', title: 'Review a patch', name: 'Review a patch', slug: 'review-a-patch',
+    sourceUrl: 'https://github.com/ada/skills', githubOwner: 'ada', githubRepo: 'skills', githubFolder: '',
+    description: 'Review code changes carefully.', instructions: '', author: { id: profileId, display_name: 'Ada' },
+  }] } }))
+  await page.route('**/api/artifacts?category=bundle', route => route.fulfill({ json: { items: [{
+    id: artifactId, profileId, category: 'bundle', title: 'Release workflow', name: 'Release workflow', slug: 'release-workflow',
+    author: { id: profileId, display_name: 'Ada' },
+  }] } }))
+
+  await page.goto('/#/skills')
+  await expect(page.getByRole('heading', { name: 'Skills' })).toBeVisible()
+  const skill = page.locator('.artifact-card')
+  await expect(skill.getByText('Skill', { exact: true })).toBeVisible()
+  await expect(skill.getByRole('link', { name: 'Review a patch' })).toHaveAttribute('href', `/artifacts/${artifactId}`)
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  }
+
+  await page.goto('/#/bundles')
+  await expect(page.getByRole('heading', { name: 'Bundles' })).toBeVisible()
+  await expect(page.locator('.artifact-card').getByText('Bundle', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Release workflow' })).toHaveAttribute('href', `/artifacts/${artifactId}`)
+})
+
+test('global directory refreshes its empty state after the last artifact is deleted', async ({ page }) => {
+  let items: Array<Record<string, unknown>> = [{
+    id: artifactId, profileId, category: 'skill', title: 'Review a patch', name: 'Review a patch',
+    author: { id: profileId, display_name: 'Ada' },
+  }]
+  await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId } }))
+  await page.route('**/api/artifacts?category=skill', route => route.fulfill({ json: { items } }))
+  await page.route(`**/api/artifacts/${artifactId}`, async route => {
+    if (route.request().method() === 'DELETE') {
+      items = []
+      await route.fulfill({ json: { deleted: true } })
+    } else await route.fulfill({ json: { item: items[0] || null } })
+  })
+  page.on('dialog', dialog => dialog.accept())
+
+  await page.goto('/#/skills')
+  await expect(page.locator('.artifact-card')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText('No skills published yet.')).toBeVisible()
+  await expect(page.locator('.artifact-card')).toHaveCount(0)
 })

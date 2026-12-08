@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -6,7 +7,7 @@ from server.db import initialize_schema
 from server.api import handle_api
 from server.listings import add_listing
 from server.practices import create_practice, create_reply, delete_contribution
-from server.search import search_destination
+from server.search import search_destination, search_text
 
 
 def body(*nodes):
@@ -101,6 +102,75 @@ class SearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             search_destination(self.conn, "javascript:alert(1)")
 
+    def test_text_search_returns_practices_comments_and_artifacts(self):
+        practice = create_practice(self.conn, self.profile, body(text("Use a focused review checklist")))
+        comment = create_reply(self.conn, self.profile, practice["id"], body(text("The checklist catches missing cases")))
+        self.conn.execute(
+            """INSERT INTO artifacts(id,profile_id,category,title,slug,description,source_url,github_owner,github_repo,github_folder)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            ("33333333-3333-4333-8333-333333333333", "profile-1", "skill", "Checklist Skill", "checklist-skill",
+             "Use this during review", "https://github.com/example/skills/tree/main/checklist", "example", "skills", "checklist"),
+        )
+        self.conn.commit()
+
+        practice_results = search_text(self.conn, "FOCUSED REVIEW")
+        self.assertEqual([item["id"] for item in practice_results["practices"]], [practice["id"]])
+        self.assertEqual(practice_results["replies"], [])
+        self.assertEqual(practice_results["listings"], [])
+
+        comment_results = search_text(self.conn, "missing cases")
+        self.assertEqual([item["id"] for item in comment_results["replies"]], [comment["id"]])
+        self.assertEqual(comment_results["replies"][0]["permalink"], comment["permalink"])
+
+        artifact_results = search_text(self.conn, "github.com/example/skills/tree/main/checklist")
+        self.assertEqual([item["id"] for item in artifact_results["listings"]], ["33333333-3333-4333-8333-333333333333"])
+        self.assertEqual(artifact_results["listings"][0]["profileName"], "Contributor")
+
+    def test_text_search_matches_authored_skill_and_bundle_instructions(self):
+        skill_id = "44444444-4444-4444-8444-444444444444"
+        bundle_id = "55555555-5555-4555-8555-555555555555"
+        for artifact_id, category, title, term in (
+            (skill_id, "skill", "Review Skill", "distinctive skill instruction"),
+            (bundle_id, "bundle", "Review Bundle", "distinctive bundle instruction"),
+        ):
+            self.conn.execute(
+                """INSERT INTO artifacts(id,profile_id,category,title,slug,instructions,source_url,github_owner,github_repo)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                (artifact_id, "profile-1", category, title, title.lower().replace(" ", "-"), json.dumps(body(text(term))),
+                 f"https://github.com/example/{category}", "example", category + "s"),
+            )
+        self.conn.commit()
+        self.assertEqual([item["id"] for item in search_text(self.conn, "skill instruction")["listings"]], [skill_id])
+        self.assertEqual([item["id"] for item in search_text(self.conn, "bundle instruction")["listings"]], [bundle_id])
+
+    def test_text_search_ignores_deleted_items_and_short_queries(self):
+        practice = create_practice(self.conn, self.profile, body(text("Deleted checklist")))
+        delete_contribution(self.conn, "practice", practice["id"], "profile-1")
+        self.assertEqual(search_text(self.conn, "c"), {"practices": [], "replies": [], "listings": []})
+        self.assertEqual(search_text(self.conn, "deleted checklist")["practices"], [])
+
+    def test_text_search_scans_practices_and_artifacts_beyond_recent_hundred(self):
+        for index in range(105):
+            create_practice(self.conn, self.profile, body(text(f"Routine contribution {index}")))
+        older = create_practice(self.conn, self.profile, body(text("Distinctive historical workflow")))
+        for index in range(105):
+            self.conn.execute(
+                """INSERT INTO artifacts(id,profile_id,category,title,slug,description,source_url,github_owner,github_repo,github_folder)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (f"{index + 1:08d}-0000-4000-8000-000000000000", "profile-1", "skill", f"Routine Skill {index}", f"routine-skill-{index}", "Common guidance", f"https://example.com/skill-{index}", "example", "skills", f"routine-{index}"),
+            )
+        old_artifact_id = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+        self.conn.execute(
+            """INSERT INTO artifacts(id,profile_id,category,title,slug,description,source_url,github_owner,github_repo,github_folder)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (old_artifact_id, "profile-1", "bundle", "Historical Bundle", "historical-bundle", "A distinctive archive", "https://example.com/archive", "example", "bundles", "archive"),
+        )
+        self.conn.commit()
+
+        results = search_text(self.conn, "historical")
+        self.assertEqual([item["id"] for item in results["practices"]], [older["id"]])
+        self.assertEqual([item["id"] for item in results["listings"]], [old_artifact_id])
+
     def test_public_api_search_route_returns_results(self):
         practice = create_practice(self.conn, self.profile, body(link("https://offline.invalid/tool")))
 
@@ -113,6 +183,21 @@ class SearchTests(unittest.TestCase):
         handler = Handler()
         with patch("server.api.get_db", return_value=self.conn):
             self.assertTrue(handle_api(handler, "/api/search", "url=https%3A%2F%2Foffline.invalid%2Ftool"))
+        self.assertEqual(handler.response[0], 200)
+        self.assertEqual([item["id"] for item in handler.response[1]["practices"]], [practice["id"]])
+
+    def test_public_api_search_route_keeps_url_mode_and_accepts_text_mode(self):
+        practice = create_practice(self.conn, self.profile, body(text("A searchable workflow")))
+
+        class Handler:
+            command = "GET"
+            headers = {}
+            response = None
+            def send_json(self, status, data): self.response = status, data
+
+        handler = Handler()
+        with patch("server.api.get_db", return_value=self.conn):
+            self.assertTrue(handle_api(handler, "/api/search", "q=searchable"))
         self.assertEqual(handler.response[0], 200)
         self.assertEqual([item["id"] for item in handler.response[1]["practices"]], [practice["id"]])
 

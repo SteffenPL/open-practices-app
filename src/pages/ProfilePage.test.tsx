@@ -22,15 +22,18 @@ describe('profile identity', () => {
     expect(await screen.findByRole('heading', { name: 'Ada Lovelace' })).toBeTruthy()
     expect(screen.getByText('@ada-dev')).toBeTruthy()
     expect(screen.getByRole('img', { name: 'Ada Lovelace' }).getAttribute('src')).toBe('https://images.example/ada.png')
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Feed', 'Practices', 'Used Practices'])
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Feed', 'Practices', 'Skills', 'Bundles', 'Used Practices'])
     fireEvent.click(screen.getByRole('tab', { name: 'Practices' }))
+    expect(await screen.findByText('No Practices published yet.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Skills' }))
     expect(await screen.findByText('Example skill one')).toBeTruthy()
-    expect(screen.getByText('Example bundle one')).toBeTruthy()
-    expect(screen.getByText('Skill', { exact: true })).toBeTruthy()
-    expect(screen.getByText('Bundle', { exact: true })).toBeTruthy()
+    expect(screen.queryByText('Example bundle one')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Bundles' }))
+    expect(await screen.findByText('Example bundle one')).toBeTruthy()
+    expect(screen.queryByText('Example skill one')).toBeNull()
   })
 
-  it('shows profile artifacts in the unified Practices collection', async () => {
+  it('shows profile artifacts in their separate category collections', async () => {
     const sourceUrl = 'https://github.com/owner/repo/tree/main/skills'
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -43,7 +46,7 @@ describe('profile identity', () => {
     })
     window.location.hash = '#/profile/profile-123'
     render(<App />)
-    fireEvent.click(await screen.findByRole('tab', { name: 'Practices' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Skills' }))
     expect(await screen.findByText('Repo skill')).toBeTruthy()
     expect(screen.getByText('Skill', { exact: true })).toBeTruthy()
     expect(screen.getAllByRole('link', { name: 'Reply' }).some(link => link.getAttribute('href') === '#/?about=listing-1')).toBe(true)

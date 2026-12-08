@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('reply to an artifact with a Practice from the unified profile collection', async ({ page }) => {
+test('reply to an artifact with a Practice from the Skills profile tab', async ({ page }) => {
   const artifactId = '81818181-8181-4181-8181-818181818181'
   let publishedBody: Record<string, unknown> | undefined
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer' } }))
@@ -24,7 +24,7 @@ test('reply to an artifact with a Practice from the unified profile collection',
   })
 
   await page.goto('/#/profile/writer')
-  await page.getByRole('tab', { name: 'Practices', exact: true }).click()
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click()
   await page.getByRole('link', { name: 'Reply' }).click()
   const aboutLink = page.getByRole('link', { name: 'Review a patch' })
   await expect(aboutLink).toBeVisible()

@@ -12,11 +12,11 @@ Authors can edit a Practice or comment for one hour after first publication. Edi
 
 Use Lexical for rich-text editing. Support images in Practices and comments. Inline links stay compact. Linked destinations appear in a gallery below the post. Authors can dismiss individual cards while keeping their inline links. Galleries with more than three destinations have previous and next controls. Preview failure leaves the link usable. Authors are responsible for their destinations. Publishing does not require a successful URL lookup. In feeds, collapse posts and comments longer than six rendered lines and provide “Read more” to expand them in place.
 
-Search by tool URL shows matching Practices first, followed by separately labeled comment and profile listing results. A comment result opens the discussion at that comment. Inline links and preview cards match the same destination. Search preserves meaningful URL paths so two tools in different folders of the same repository remain distinguishable.
+Site navigation opens the global Practices, Skills, and Bundles collections. The central search field shows matching results as readers type text or paste a URL. A comment result opens the discussion at that comment. Inline links and preview cards match the same destination. Search preserves meaningful URL paths so two tools in different folders of the same repository remain distinguishable.
 
 ## Profiles
 
-The profile has Feed, Practices, and Used Practices tabs. Practices includes published Skills and Bundles, each identified by a badge before its title. Feed shows publications and uses in time order. Describe the action in each entry so readers can tell who published a Practice and who uses it. Marking a Practice as used adds it to the person's profile activity.
+The profile has separate Practices, Skills, and Bundles tabs alongside Feed and Used Practices. Skill and Bundle badges appear before item titles. Feed shows publications and uses in time order. Describe the action in each entry so readers can tell who published a Practice and who uses it. Marking a Practice as used adds it to the person's profile activity.
 
 Skills and Bundles are maintained artifacts. Each has a title and local content, a public GitHub source, or both. Use the Practice writing surface for local Skill instructions or the prompt that recreates a Bundle. GitHub takes priority for agents. People see authored text first, then documentation from the selected repository or folder. The detailed authoring, reading, migration and acceptance criteria are in [the artifact spec](https://github.com/SteffenPL/open-practices-app/issues/41).
 

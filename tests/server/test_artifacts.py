@@ -31,6 +31,34 @@ class ArtifactApiTests(unittest.TestCase):
 
     def tearDown(self): self.conn.close()
 
+    @patch("server.google_login.session_owner", return_value=None)
+    def test_global_category_endpoint_returns_cards_across_profiles(self, _session):
+        self.conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES ('profile-2','subject-2','Second')")
+        skill_id = "44444444-4444-4444-8444-444444444444"
+        bundle_id = "55555555-5555-4555-8555-555555555555"
+        self.conn.executemany(
+            "INSERT INTO artifacts(id,profile_id,category,title,slug,description,source_url,github_owner,github_repo) VALUES(?,?,?,?,?,?,?,?,?)",
+            [
+                (skill_id, "profile-1", "skill", "Review code", "review-code", "Use for reviews", "https://github.com/a/skills", "a", "skills"),
+                (bundle_id, "profile-2", "bundle", "Release kit", "release-kit", "Prepare releases", None, None, None),
+            ],
+        )
+        self.conn.commit()
+        handler = Handler("GET")
+        self.assertTrue(handle_routes(handler, self.conn, "/api/artifacts", {"category": ["skill"]}))
+        self.assertEqual(handler.response[0], 200)
+        self.assertEqual([item["id"] for item in handler.response[1]["items"]], [skill_id])
+        self.assertEqual(handler.response[1]["items"][0]["description"], "Use for reviews")
+
+        handler = Handler("GET")
+        self.assertTrue(handle_routes(handler, self.conn, "/api/artifacts", {"category": ["bundle"]}))
+        self.assertEqual([item["id"] for item in handler.response[1]["items"]], [bundle_id])
+
+    def test_global_category_endpoint_rejects_unknown_category(self):
+        handler = Handler("GET")
+        self.assertTrue(handle_routes(handler, self.conn, "/api/artifacts", {"category": ["practice"]}))
+        self.assertEqual(handler.response[0], 400)
+
     @patch("server.artifacts.verify_public_source")
     @patch("server.google_login.session_owner", return_value="subject-1")
     def test_create_edit_delete_and_reuse_short_address_keeps_permanent_identity(self, _verify, _session):

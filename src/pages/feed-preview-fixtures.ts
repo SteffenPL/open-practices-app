@@ -7,8 +7,8 @@ const publishedAt = '2026-12-07T10:24:00.000Z'
 export const previewBody = (text: string) => ({ root: { type: 'root', version: 1, direction: null, format: '', indent: 0, children: [{ type: 'paragraph', version: 1, direction: null, format: '', indent: 0, children: [{ type: 'text', version: 1, text, detail: 0, format: 0, mode: 'normal', style: '' }] }] } })
 
 export const previewArtifacts = [
-  { id: '00000000-0000-4000-8000-000000000001', title: 'Reviewing a small pull request', category: 'skill' as const, label: '@adachen/skills/review-small-pull-request', permalink: '/artifacts/00000000-0000-4000-8000-000000000001' },
-  { id: '00000000-0000-4000-8000-000000000002', title: 'Review toolkit', category: 'bundle' as const, label: '@adachen/bundles/review-toolkit', permalink: '/artifacts/00000000-0000-4000-8000-000000000002' },
+  { id: '00000000-0000-4000-8000-000000000001', title: 'Reviewing a small pull request', category: 'skill' as const, label: '@adachen/skills/review-small-pull-request', permalink: '/artifacts/00000000-0000-4000-8000-000000000001', instructions: previewBody('Check behavior, edge cases, and clarity before approving.') },
+  { id: '00000000-0000-4000-8000-000000000002', title: 'Review toolkit', category: 'bundle' as const, label: '@adachen/bundles/review-toolkit', permalink: '/artifacts/00000000-0000-4000-8000-000000000002', instructions: previewBody('Combine focused review, test planning, and clear communication.') },
 ]
 const parent: PracticeItem = {
   id: 'preview-parent', body: previewBody('Use a short checklist to keep review focused on correctness and clarity.'), published_at: publishedAt,

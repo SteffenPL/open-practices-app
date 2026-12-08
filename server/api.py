@@ -194,10 +194,13 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             if handler.command not in ("GET", "HEAD"):
                 _method_not_allowed(handler, "GET, HEAD")
                 return True
-            from server.search import search_destination
+            from server.search import search_destination, search_text
             try:
                 viewer, grouped = _viewer_scope(handler, conn)
-                results = search_destination(conn, query.get("url", [None])[0], viewer, viewer_grouped=grouped)
+                if query.get("url"):
+                    results = search_destination(conn, query["url"][0], viewer, viewer_grouped=grouped)
+                else:
+                    results = search_text(conn, query.get("q", [""])[0], viewer, viewer_grouped=grouped)
             except ValueError as exc:
                 handler.send_json(400, {"error": str(exc)})
                 return True

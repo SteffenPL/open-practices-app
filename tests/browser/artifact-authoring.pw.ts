@@ -38,6 +38,7 @@ test('Skill and Bundle composers keep only the fields needed to publish', async 
 
   await page.getByRole('tab', { name: 'Practices', exact: true }).click()
   await expect(page.getByText('Write reusable instructions for an agent, with an optional public source repository.')).toBeHidden()
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click()
   await page.getByRole('button', { name: 'New skill' }).click()
   await expect(page.getByRole('heading', { name: 'Instructions for the agent' })).toHaveCount(1)
   await expect(page.getByRole('heading', { name: 'New Skill' })).toHaveCount(0)
@@ -47,6 +48,8 @@ test('Skill and Bundle composers keep only the fields needed to publish', async 
   await expect(page.getByText('Link GitHub (optional)')).toBeVisible()
 
   await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('button', { name: 'New bundle' })).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Bundles', exact: true }).click()
   await page.getByRole('button', { name: 'New bundle' }).click()
   await expect(page.getByRole('heading', { name: 'How should an agent recreate this bundle?' })).toHaveCount(1)
   await expect(page.getByRole('heading', { name: 'New Bundle' })).toHaveCount(0)
@@ -58,7 +61,7 @@ test('Skill and Bundle composers keep only the fields needed to publish', async 
 test('author can create and edit a Bundle', async ({ page }) => {
   await installAuthoringMocks(page)
   await page.goto('/#/profile/writer')
-  await page.getByRole('tab', { name: 'Practices', exact: true }).click()
+  await page.getByRole('tab', { name: 'Bundles', exact: true }).click()
   await page.getByRole('button', { name: 'New bundle' }).click()
   await page.getByLabel('Title').fill('Prepare a release')
   await page.getByRole('textbox', { name: 'Bundle creation prompt' }).fill('Check the changelog and publish notes.')
@@ -73,7 +76,7 @@ test('author can create and edit a Bundle', async ({ page }) => {
 test('authoring keeps a GitHub source draft after temporary verification failure', async ({ page }) => {
   await installAuthoringMocks(page, true)
   await page.goto('/#/profile/writer')
-  await page.getByRole('tab', { name: 'Practices', exact: true }).click()
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click()
   await page.getByRole('button', { name: 'New skill' }).click()
   await page.getByLabel('Title').fill('Review a patch')
   await expect(page.getByText('Link GitHub (optional)')).toBeVisible()
@@ -103,7 +106,7 @@ test('authoring keeps a GitHub source draft after temporary verification failure
 test('author can download a text-only Skill as SKILL.md', async ({ page }) => {
   await installAuthoringMocks(page)
   await page.goto('/#/profile/writer')
-  await page.getByRole('tab', { name: 'Practices', exact: true }).click()
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click()
   await page.getByRole('button', { name: 'New skill' }).click()
   await page.getByLabel('Title').fill('Review a patch')
   await page.getByLabel('When should an agent use this skill?').fill('When reviewing code changes')

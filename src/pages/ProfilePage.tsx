@@ -16,7 +16,7 @@ interface ProfileIdentity {
   pictureUrl: string | null
 }
 
-type ProfileTab = 'feed' | 'practices' | 'used'
+type ProfileTab = 'feed' | 'practices' | 'skills' | 'bundles' | 'used'
 interface ProfileActivity {
   type: 'practice' | 'listing' | 'use'
   at: string
@@ -31,7 +31,7 @@ interface ProfileActivity {
 
 const tabs: { id: ProfileTab; label: string }[] = [
   { id: 'feed', label: 'Feed' }, { id: 'practices', label: 'Practices' },
-  { id: 'used', label: 'Used Practices' },
+  { id: 'skills', label: 'Skills' }, { id: 'bundles', label: 'Bundles' }, { id: 'used', label: 'Used Practices' },
 ]
 
 export function ProfilePage() {
@@ -69,6 +69,8 @@ export function ProfilePage() {
       <section id="profile-tabpanel" className="profile-tabpanel" role="tabpanel" aria-labelledby={`profile-tab-${tab}`}>
         {tab === 'feed' && <ProfileFeed profileId={profile.id} />}
         {tab === 'practices' && <ProfilePractices profileId={profile.id} />}
+        {tab === 'skills' && <ProfileArtifacts profileId={profile.id} category="skill" />}
+        {tab === 'bundles' && <ProfileArtifacts profileId={profile.id} category="bundle" />}
         {tab === 'used' && <UsedPractices profileId={profile.id} />}
       </section>
     </> : <p role="status">Profile not found.</p>}
@@ -122,24 +124,18 @@ function ProfilePractices({ profileId }: { profileId: string }) {
   const { session } = usePublicSession()
   const revision = useProfileRevision()
   const [items, setItems] = useState<PracticeItem[]>([])
-  const [artifacts, setArtifacts] = useState<ArtifactCardItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [composing, setComposing] = useState(false)
   useEffect(() => {
     let active = true
     setLoading(true); setError('')
-    Promise.all([
-      dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/practices`, { cache: 'no-store', headers: { Accept: 'application/json' } }),
-      dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/artifacts`, { cache: 'no-store', headers: { Accept: 'application/json' } }),
-    ])
-      .then(async ([practiceResponse, artifactResponse]) => {
-        const [practicePayload, artifactPayload] = await Promise.all([practiceResponse.json(), artifactResponse.json()])
+    dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/practices`, { cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(async practiceResponse => {
+        const practicePayload = await practiceResponse.json()
         if (!practiceResponse.ok) throw new Error(practicePayload.error || 'Could not load Practices.')
-        if (!artifactResponse.ok) throw new Error(artifactPayload.error || 'Could not load Skills and Bundles.')
         if (active) {
           setItems(Array.isArray(practicePayload.items) ? practicePayload.items as PracticeItem[] : [])
-          setArtifacts(Array.isArray(artifactPayload.items) ? artifactPayload.items as ArtifactCardItem[] : [])
         }
       })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load Practices.') })
@@ -149,7 +145,39 @@ function ProfilePractices({ profileId }: { profileId: string }) {
   return <section className="profile-practices" aria-label="Published Practices">
     <header className="profile-section-heading"><h2>Practices</h2>{session?.signedIn && session.profileId === profileId && (composing ? <button className="create-button" type="button" onClick={() => setComposing(false)}>Cancel</button> : <button className="create-button" type="button" onClick={() => setComposing(true)}><span aria-hidden="true">＋</span> New post</button>)}</header>
     {composing && <PracticeEditor onPublished={() => { setComposing(false); void dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/practices`, { cache: 'no-store', headers: { Accept: 'application/json' } }).then(response => response.json()).then(payload => setItems(Array.isArray(payload.items) ? payload.items as PracticeItem[] : [])) }} />}
-    {session?.signedIn && session.profileId === profileId && <ArtifactAuthoring profileId={profileId} />}
-    {loading ? <p role="status">Loading Practices…</p> : error ? <p role="alert">{error}</p> : items.length || artifacts.length ? [...items.map(item => ({ kind: 'practice' as const, at: item.published_at, item })), ...artifacts.map(item => ({ kind: 'artifact' as const, at: item.createdAt || item.published_at || '', item }))].sort((a, b) => b.at.localeCompare(a.at)).map(entry => entry.kind === 'practice' ? <PracticeCard key={`practice-${entry.item.id}`} item={entry.item} /> : <ArtifactCard key={`artifact-${entry.item.id}`} artifact={{ ...entry.item, author: entry.item.author || { id: profileId, display_name: 'Open Practices contributor' } }} />) : <p className="profile-empty">No Practices, Skills or Bundles published yet.</p>}
+    {loading ? <p role="status">Loading Practices…</p> : error ? <p role="alert">{error}</p> : items.length ? items.map(item => <PracticeCard key={item.id} item={item} />) : <p className="profile-empty">No Practices published yet.</p>}
+  </section>
+}
+
+
+function ProfileArtifacts({ profileId, category }: { profileId: string; category: 'skill' | 'bundle' }) {
+  const dataSource = useAppDataSource()
+  const { session } = usePublicSession()
+  const revision = useProfileRevision()
+  const [items, setItems] = useState<ArtifactCardItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError('')
+    dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/artifacts`, { cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(async response => {
+        const payload = await response.json()
+        if (!response.ok) throw new Error(payload.error || `Could not load ${category === 'skill' ? 'Skills' : 'Bundles'}.`)
+        if (active) setItems(Array.isArray(payload.items) ? (payload.items as ArtifactCardItem[]).filter(item => item.category === category) : [])
+      })
+      .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load artifacts.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [dataSource, profileId, category, revision])
+
+  const label = category === 'skill' ? 'Skills' : 'Bundles'
+  return <section className="profile-artifacts" aria-label={label}>
+    {session?.signedIn && (session.profileId === profileId || session.ownedProfileIds?.includes(profileId)) && <ArtifactAuthoring key={category} profileId={profileId} category={category} />}
+    {loading ? <p role="status">Loading {label.toLowerCase()}…</p> : error ? <p role="alert">{error}</p> : items.length
+      ? <div className="listing-grid">{items.map(item => <ArtifactCard key={item.id} artifact={{ ...item, author: item.author || { id: profileId, display_name: 'Open Practices contributor' } }} />)}</div>
+      : <p className="profile-empty">No {label} published yet.</p>}
   </section>
 }

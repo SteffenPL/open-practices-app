@@ -1,5 +1,5 @@
 import { type ContributorIdentity } from './PracticeEditor'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ArtifactCard, PracticeCard, type ArtifactCardItem, type PracticeItem, type ReplyItem } from './PracticeEditor'
 import { CommentCard } from './PracticePage'
@@ -34,20 +34,20 @@ interface SearchResults {
 
 export function SearchPage() {
   const dataSource = useAppDataSource()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const url = searchParams.get('url') || ''
-  const [input, setInput] = useState(url)
+  const query = searchParams.get('q') || ''
   const [results, setResults] = useState<SearchResults | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    setInput(url)
-    if (!url) { setResults(null); setError(''); return }
+    if (!url && !query) { setResults(null); setError(''); return }
     let active = true
     setLoading(true)
     setError('')
-    dataSource.request(`/api/search?${new URLSearchParams({ url })}`, { headers: { Accept: 'application/json' } })
+    const params = new URLSearchParams(url ? { url } : { q: query })
+    dataSource.request(`/api/search?${params}`, { headers: { Accept: 'application/json' } })
       .then(async response => {
         const payload = await response.json()
         if (!response.ok) throw new Error(payload.error || 'Search could not be completed.')
@@ -56,21 +56,11 @@ export function SearchPage() {
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Search could not be completed.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [url, dataSource])
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    const value = input.trim()
-    setSearchParams(value ? { url: value } : {})
-  }
+  }, [url, query, dataSource])
 
   return <main className="timeline-page"><div className="timeline-shell search-page">
-    <header className="feed-heading"><h1>Search by URL</h1></header>
-    <form className="destination-search" onSubmit={submit}>
-      <label htmlFor="destination-url">Tool, repository, or folder URL</label>
-      <div><input id="destination-url" type="url" required value={input} onChange={event => setInput(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" /><button type="submit">Search</button></div>
-      <p>Searches published Practices, comments, and Skills or Bundles that reference this destination.</p>
-    </form>
+    <header className="feed-heading"><h1>{query || url ? `Search results for “${query || url}”` : 'Search'}</h1></header>
+    {query && <p className="search-result-limit">Showing up to 20 of the most recent matches in each section.</p>}
     {loading && <p role="status" className="timeline-empty">Searching…</p>}
     {error && <p role="alert" className="timeline-error">{error}</p>}
     {results && !loading && <>
