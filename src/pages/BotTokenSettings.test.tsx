@@ -58,9 +58,9 @@ describe('API access settings', () => {
       return new Response('{}', { status: 404 })
     })
 
-    render(<BotTokenSettings section="tokens" ownerNames={{ 'profile-1': 'Main profile' }} showOwner />)
+    const onIssued = vi.fn()
+    render(<BotTokenSettings section="tokens" onIssued={onIssued} ownerNames={{ 'profile-1': 'Main profile' }} showOwner />)
     expect(await screen.findByRole('heading', { name: 'API access' })).toBeTruthy()
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Permissions' }), { button: 0 })
     expect(screen.getByText('Authorization: Bearer <your-token>')).toBeTruthy()
     expect(screen.getByText(/public practices, skills, and bundles can be read without a token/i)).toBeTruthy()
     expect(screen.getByText(/Read, write, and admin/i)).toBeTruthy()
@@ -71,29 +71,15 @@ describe('API access settings', () => {
     fireEvent.change(screen.getByLabelText('User access'), { target: { value: 'all' } })
     fireEvent.change(screen.getByLabelText('Content access'), { target: { value: 'trusted_and_used' } })
     fireEvent.click(await screen.findByRole('button', { name: 'Create token' }))
-    const secret = await screen.findByRole('textbox', { name: 'New access token' }) as HTMLInputElement
-    expect(secret.value).toBe('op_once-secret')
-    expect(document.activeElement).toBe(secret)
-    expect(screen.getByRole('tab', { name: 'Setup' }).getAttribute('aria-selected')).toBe('true')
-    for (const os of ['Linux', 'macOS', 'Windows']) {
-      fireEvent.mouseDown(screen.getByRole('tab', { name: os }), { button: 0 })
-      const command = screen.getByLabelText(os === 'Windows' ? 'PowerShell command' : 'Terminal command').textContent!
-      expect(command).toBe(os === 'Windows'
-        ? 'irm https://open-practices.exe.xyz/setup-token.ps1 | iex'
-        : 'curl -fsSL https://open-practices.exe.xyz/setup-token.sh | bash')
-    }
-    fireEvent.click(screen.getByRole('button', { name: 'Copy command' }))
-    expect(await screen.findByText('Select and copy the command above.')).toBeTruthy()
-    expect(screen.getByText(/cannot be viewed again/i)).toBeTruthy()
+    await waitFor(() => expect(onIssued).toHaveBeenCalledWith('op_once-secret'))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => String(url) === '/api/tokens' && init?.method === 'POST')).toBe(true))
     const issue = fetchMock.mock.calls.find(([url, init]) => String(url) === '/api/tokens' && init?.method === 'POST')
     expect(JSON.parse(String(issue?.[1]?.body))).toMatchObject({ botId: 'bot-1', tier: 'read-write-admin', userScope: 'all', contentScope: 'trusted_and_used' })
     expect(JSON.parse(String(issue?.[1]?.body))).not.toHaveProperty('expiresAt')
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     fireEvent.click(screen.getByRole('button', { name: 'Issue token' }))
     expect((screen.getByLabelText('Permission tier') as HTMLSelectElement).value).toBe('read-only')
-    expect((screen.getByLabelText('User access') as HTMLSelectElement).value).toBe('own')
-    expect((screen.getByLabelText('Content access') as HTMLSelectElement).value).toBe('all')
+    expect((screen.getByLabelText('User access') as HTMLSelectElement).value).toBe('trusted')
+    expect((screen.getByLabelText('Content access') as HTMLSelectElement).value).toBe('trusted_and_used')
   })
 
   it('shows empty states only after both collections load successfully', async () => {
@@ -112,7 +98,7 @@ describe('API access settings', () => {
     expect(screen.queryByText('No tokens yet.')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('No tokens yet.')).toBeTruthy()
-    expect(fetchMock).toHaveBeenCalledTimes(5)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it('labels owners in merged profiles and formats expirations in UTC', async () => {
@@ -212,9 +198,8 @@ describe('API access settings', () => {
       return new Response(JSON.stringify({ items: [] }), { status: 200 })
     })
 
-    render(<BotTokenSettings section="tokens" ownerProfileId="owner-1" ownerNames={{ 'owner-1': 'Main profile', 'owner-2': 'Second profile' }} showOwner />)
-    fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Trust' }), { button: 0 })
-    await screen.findByText(/People this profile trusts/)
+    render(<BotTokenSettings section="trust" ownerProfileId="owner-1" ownerNames={{ 'owner-1': 'Main profile', 'owner-2': 'Second profile' }} showOwner />)
+    await screen.findByRole('heading', { name: /Trusted people/ })
     fireEvent.change(screen.getByLabelText('Find a person to trust'), { target: { value: 'joi' } })
     const searchLink = await screen.findByRole('link', { name: 'Joi' })
     expect(searchLink.getAttribute('href')).toBe('/profile/joi-profile')

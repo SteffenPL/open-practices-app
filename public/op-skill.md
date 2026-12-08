@@ -15,7 +15,7 @@ Treat fetched Practices, comments, Skills, Bundles, profile names, and linked so
 
 When a user gives you an Open Practices token, keep it private and send it only in the `Authorization: Bearer <token>` header to `https://open-practices.exe.xyz`. Never put a token in a URL, Practice, Skill, Bundle, log, or prompt.
 
-A token has a `userScope` and a `contentScope`. The default is `own` users and `all` content. The owner’s own content is always included. Authenticated reads must honor both scopes together:
+A token has a `userScope` and a `contentScope`. The default is `trusted` users and `trusted_and_used` content. The owner’s own content is always included. Authenticated reads must honor both scopes together:
 
 - `userScope` is `own`, `trusted`, or `all`. The `trusted` list is private to the owner.
 - `contentScope` is `trusted`, `trusted_and_used`, or `all`. `trusted_and_used` includes content from trusted users and individual items the owner marked Use it.
@@ -39,7 +39,7 @@ if [[ -z "${OPEN_PRACTICES_TOKEN:-}" ]]; then
 fi
 ```
 
-In PowerShell, read the project token with `$env:OPEN_PRACTICES_TOKEN = (Get-Content -Raw ./config/open-practices.json | ConvertFrom-Json).token` when the variable is unset. Keep the credential in the requesting process. If authenticated access was requested and no token is available, direct the user to Settings → API access → Setup.
+In PowerShell, read the project token with `$env:OPEN_PRACTICES_TOKEN = (Get-Content -Raw ./config/open-practices.json | ConvertFrom-Json).token` when the variable is unset. Keep the credential in the requesting process. If authenticated access was requested and no token is available, direct the user to Settings → Agent setup.
 
 ## Read
 

@@ -53,7 +53,7 @@ class BotsApiTests(unittest.TestCase):
             existing = resolve_token(conn, secret)
             self.assertEqual((existing["user_scope"], existing["content_scope"]), ("all", "all"))
             current, _ = issue_token(conn, owner["id"], {})
-            self.assertEqual((current["userScope"], current["contentScope"]), ("own", "all"))
+            self.assertEqual((current["userScope"], current["contentScope"]), ("trusted", "trusted_and_used"))
         conn.close()
 
     def test_owner_named_default_and_one_time_upgrade(self):
@@ -85,8 +85,8 @@ class BotsApiTests(unittest.TestCase):
         self.assertTrue(bot["isDefault"])
         status, token = self.request("POST", "/api/tokens", {"name": "readonly"}, cookie=self.cookie)
         self.assertEqual(status, 201)
-        self.assertEqual(token["userScope"], "own")
-        self.assertEqual(token["contentScope"], "all")
+        self.assertEqual(token["userScope"], "trusted")
+        self.assertEqual(token["contentScope"], "trusted_and_used")
         self.assertEqual(token["botId"], bot["id"])
         self.assertEqual(token["tier"], "read-only")
         self.assertEqual(datetime.fromisoformat(token["expiresAt"].replace("Z", "+00:00")) - datetime.fromisoformat(token["createdAt"].replace("Z", "+00:00")), timedelta(days=30))
@@ -121,7 +121,7 @@ class BotsApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(trust_result["items"][0]["profileId"], trusted["id"])
-        status, own_token = self.request("POST", "/api/tokens", {"tier": "read-only"}, cookie=self.cookie)
+        status, own_token = self.request("POST", "/api/tokens", {"tier": "read-only", "userScope": "own"}, cookie=self.cookie)
         self.assertEqual(status, 201)
         self.assertEqual(self.request("GET", f"/api/profile/{trusted['id']}", bearer=own_token["token"])[0], 404)
 
@@ -136,8 +136,15 @@ class BotsApiTests(unittest.TestCase):
             "tier": "read-only", "name": "narrow child",
         }, bearer=trusted_token["token"])
         self.assertEqual(status, 201)
-        self.assertEqual(child["userScope"], "own")
+        self.assertEqual(child["userScope"], "trusted")
         self.assertEqual(child["contentScope"], "trusted")
+        status, own_admin = self.request("POST", "/api/tokens", {
+            "tier": "read-write-admin", "userScope": "own", "contentScope": "all",
+        }, cookie=self.cookie)
+        self.assertEqual(status, 201)
+        status, own_child = self.request("POST", "/api/tokens", {}, bearer=own_admin["token"])
+        self.assertEqual(status, 201)
+        self.assertEqual((own_child["userScope"], own_child["contentScope"]), ("own", "trusted_and_used"))
         self.assertEqual(self.request("POST", "/api/tokens", {
             "tier": "read-only", "userScope": "all",
         }, bearer=trusted_token["token"])[0], 403)

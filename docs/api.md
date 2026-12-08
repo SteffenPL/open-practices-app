@@ -20,8 +20,8 @@ The tier controls which actions a bot can take. Two additional settings narrow w
 
 | Token field | Choices | Default for new tokens |
 | --- | --- | --- |
-| `userScope` | `own`, `trusted` (owner and trusted members), `all` | `own` |
-| `contentScope` | `trusted`, `trusted_and_used` (also include individual items the owner marked **Use it**), `all` | `all` |
+| `userScope` | `own`, `trusted` (owner and trusted members), `all` | `trusted` |
+| `contentScope` | `trusted`, `trusted_and_used` (also include individual items the owner marked **Use it**), `all` | `trusted_and_used` |
 
 For example, to read a Skill by Joi, trust Joi and choose a user scope that includes trusted members. To allow a single used Skill from an otherwise untrusted author, choose `all` users and `trusted_and_used` content. Other work by that author stays outside the token’s scope. The Use it exception follows the owner’s selections. Earlier selections are retained. New selections made solely by a bot do not grant another token access. Trust choices are private to each original profile. Linking another login does not add its profile to someone else’s trusted list. Existing tokens retain their previous reach. A delegated token must fit within its issuer’s scopes.
 

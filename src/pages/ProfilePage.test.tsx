@@ -106,7 +106,7 @@ describe('profile identity', () => {
     const save = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')
     expect(JSON.parse(String(save?.[1]?.body))).toEqual({ displayName: 'Ada Lovelace', pictureUrl: 'https://images.example/ada.png' })
     expect(await screen.findByText('Profile updated.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: 'Accounts' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Accounts' }))
     expect(await screen.findByText(/GitHub is optional\. The shared profile shows its primary profile’s verified login/i)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Verify with GitHub' }).getAttribute('href')).toBe('/auth/github/claim/start')
   })
@@ -123,15 +123,15 @@ describe('profile identity', () => {
     window.location.hash = '#/settings?githubClaim=untrusted-login'
     render(<App />)
 
-    expect((await screen.findByRole('tab', { name: 'Accounts' })).getAttribute('aria-selected')).toBe('true')
+    expect((await screen.findByRole('link', { name: 'Accounts' })).getAttribute('aria-current')).toBe('page')
     await waitFor(() => expect(document.querySelector('.github-verification p')?.textContent).toContain('Connected as @trusted-login.'))
     expect(screen.getByText(/verification completed/i)).toBeTruthy()
     await waitFor(() => expect(window.location.hash).toBe('#/settings?tab=accounts'))
 
-    fireEvent.click(screen.getByRole('tab', { name: 'API access' }))
+    fireEvent.click(screen.getByRole('link', { name: 'API access' }))
     await waitFor(() => expect(window.location.hash).toBe('#/settings?tab=api'))
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'API access' }), { key: 'ArrowLeft' })
-    expect(screen.getByRole('tab', { name: 'Bots' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('link', { name: 'Bots' }))
+    expect(screen.getByRole('link', { name: 'Bots' }).getAttribute('aria-current')).toBe('page')
     await waitFor(() => expect(window.location.hash).toBe('#/settings?tab=bots'))
   })
 })

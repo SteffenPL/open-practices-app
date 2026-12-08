@@ -238,8 +238,10 @@ def issue_token(conn: sqlite3.Connection, profile_id: str, data: dict, *, parent
         raise PermissionError("Only read-write-admin tokens can issue tokens.")
     if parent and parent.get("delegation_depth", 0) >= 63:
         raise ValueError("Delegation chains cannot be longer than 64 tokens.")
-    user_scope = data.get("userScope", "own")
-    content_scope = data.get("contentScope", parent.get("content_scope", "all") if parent else "all")
+    default_user_scope = "own" if parent and parent.get("user_scope") == "own" else "trusted"
+    default_content_scope = "trusted" if parent and parent.get("content_scope") == "trusted" else "trusted_and_used"
+    user_scope = data.get("userScope", default_user_scope)
+    content_scope = data.get("contentScope", default_content_scope)
     if user_scope not in USER_SCOPES or content_scope not in CONTENT_SCOPES:
         raise ValueError("Choose a valid user and content access scope.")
     if parent:

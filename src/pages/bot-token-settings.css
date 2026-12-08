@@ -58,9 +58,7 @@
   .bot-token-meta { justify-items: start; }
 }
 
-.api-tab-panel, .token-storage { display: grid; min-width: 0; gap: .85rem; }
-.api-tab-panel { margin-top: 1rem; }
-.api-tab-panel[hidden], .api-section[hidden] { display: none; }
+.token-storage { display: grid; min-width: 0; gap: .85rem; }
 .token-storage .agent-setup-prompt { margin-top: .65rem; padding: .65rem; border: 1px solid var(--app-rule); }
 .token-storage h3 { margin: 0; }
 .token-storage p { color: var(--app-muted); }

@@ -24,31 +24,19 @@
 }
 .settings-owner-initial { color: var(--app-paper); font-size: 1.15rem; font-weight: 700; }
 .settings-public-link { flex: 0 0 auto; color: var(--app-muted); font-size: .9rem; }
-.settings-tabs {
-  display: flex;
-  gap: clamp(.25rem, 1.2vw, .8rem);
-  margin-bottom: 1.25rem;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--app-rule);
-  scrollbar-width: thin;
+.profile-page.settings-page { max-width: 66rem; }
+.settings-layout { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 2rem; align-items: start; }
+.settings-nav { display: grid; gap: .2rem; }
+.settings-nav a { padding: .5rem .75rem; border-radius: .3rem; color: var(--app-muted); }
+.settings-nav a:hover, .settings-nav a[aria-current="page"] { background: #f3f3f3; color: var(--app-ink); }
+.settings-nav a[aria-current="page"] { font-weight: 650; }
+.settings-content { min-width: 0; }
+.settings-panel > .token-storage { margin-block: 1rem; }
+@media (max-width: 700px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .settings-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--app-rule); padding-bottom: .65rem; }
+  .settings-nav a { font-size: .9rem; padding: .45rem .35rem; }
 }
-.settings-tabs button {
-  flex: 0 0 auto;
-  min-height: 2.7rem;
-  padding: .6rem clamp(.4rem, 1.5vw, .9rem);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  color: var(--app-muted);
-  background: transparent;
-  font: inherit;
-  font-size: .92rem;
-  cursor: pointer;
-  transition: none;
-}
-.settings-tabs button:focus-visible { outline-offset: -3px; }
-.settings-tabs button:hover { color: var(--app-ink); }
-.settings-tabs button[aria-selected="true"] { border-bottom-color: var(--app-ink); color: var(--app-ink); font-weight: 700; }
 .settings-panel { min-width: 0; }
 .settings-panel[hidden] { display: none !important; }
 #settings-panel-profile > h2,
@@ -77,7 +65,5 @@
 @media (max-width: 540px) {
   .settings-page > .settings-heading { align-items: flex-start; flex-direction: column; gap: .55rem; }
   .settings-owner-avatar { flex-basis: 2.75rem; width: 2.75rem; height: 2.75rem; }
-  .settings-tabs { margin-inline: -.2rem; }
-  .settings-tabs button { font-size: .84rem; }
   .settings-section { padding-block: .85rem; }
 }

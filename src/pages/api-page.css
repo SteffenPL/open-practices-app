@@ -14,3 +14,5 @@
 @media (max-width: 420px) {
   .api-page { padding-inline: .85rem; }
 }
+
+.api-section[hidden] { display: none; }

@@ -1,0 +1,30 @@
+import { expect, test } from '@playwright/test'
+
+test('issue a token with the defaults and open agent setup directly', async ({ page }) => {
+  await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'owner' } }))
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/tokens' && route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toMatchObject({ tier: 'read-only', userScope: 'trusted', contentScope: 'trusted_and_used' })
+      return route.fulfill({ json: { token: 'op_fixture' } })
+    }
+    const json = path === '/api/bots' ? { items: [{ id: 'bot', name: 'Writer' }] }
+      : path === '/api/profile' ? { id: 'owner', displayName: 'Ada' } : { items: [] }
+    return route.fulfill({ json })
+  })
+  await page.goto('/#/settings?tab=api')
+  await expect(page.getByRole('tablist')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Issue token' }).click()
+  await page.getByRole('button', { name: 'Create token' }).click()
+  await expect(page).toHaveURL(/settings\?tab=setup$/)
+  await expect(page.getByLabel('New access token')).toBeFocused()
+  await expect(page.getByRole('tablist')).toHaveCount(1)
+  await page.getByRole('tab', { name: 'Windows' }).click()
+  await expect(page.getByLabel('PowerShell command')).toBeVisible()
+  await page.getByRole('button', { name: 'Dismiss' }).click()
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Trusted people' }).click()
+  await expect(page.getByLabel('Find a person to trust')).toBeVisible()
+  await page.goBack()
+  await expect(page.getByLabel('New access token')).toHaveCount(0)
+  await expect(page.getByRole('tablist', { name: 'Operating system' })).toBeVisible()
+})

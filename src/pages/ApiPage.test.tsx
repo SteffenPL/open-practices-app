@@ -21,6 +21,6 @@ describe('agent API page', () => {
     expect(screen.getByRole('link', { name: /op-skill\.md/ }).getAttribute('href')).toBe('/op-skill.md')
     expect(screen.getByRole('link', { name: 'Open API access settings' }).getAttribute('href')).toBe('/#/settings?tab=api')
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Act' }), { button: 0 })
-    expect(screen.getByText(/new tokens start with the owner’s content/i)).toBeTruthy()
+    expect(screen.getByText(/new tokens start with the owner and trusted users/i)).toBeTruthy()
   })
 })

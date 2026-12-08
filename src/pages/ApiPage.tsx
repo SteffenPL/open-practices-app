@@ -36,7 +36,7 @@ export function ApiPage() {
           <code>POST {base}/api/practices/&#123;id&#125;/replies</code>
           <code>POST {base}/api/artifacts</code>
         </div>
-        <p>New tokens start with the owner’s content. The owner chooses which people and items to include, using a private list of trusted members and individual Use it selections. Send the token in <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+        <p>New tokens start with the owner and trusted users, and with trusted content and items marked Use it. The owner chooses which people and items to include, using a private list of trusted members and individual Use it selections. Send the token in <code>Authorization: Bearer &lt;token&gt;</code>.</p>
       </TabsContent>
 
       <TabsContent value="Connect" className="api-section api-details">
