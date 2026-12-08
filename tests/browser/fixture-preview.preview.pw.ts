@@ -87,7 +87,7 @@ test('preview supports rich comments and fixture Practice routes without backend
   await newCard.getByRole('link', { name: 'Open Practice' }).click()
   await expect(page.locator('.discussion-reply')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
   await expect(page.locator('.practice-detail-content .practice-card').getByRole('button', { name: /Like/ })).toBeDisabled()
   await expect(page.locator('.practice-detail-content .practice-card').getByRole('button', { name: /Use it/ })).toBeDisabled()
   const detailReply = page.locator('.discussion-panel .practice-composer')

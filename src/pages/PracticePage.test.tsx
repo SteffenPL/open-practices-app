@@ -45,8 +45,8 @@ describe('Practice discussion', () => {
     const parentId = '12345678-1234-1234-1234-123456789abc'
     const replyId = 'abcdefab-1234-1234-1234-123456789abc'
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-      item: { id: parentId, body: body('Owner Practice'), published_at: '2026-12-07T10:00:00Z', permalink: `/#/practices/${parentId}`, author: { id: 'p1', display_name: 'Ada' } },
-      replies: [{ id: replyId, practice_id: parentId, body: body('Owner reply'), published_at: '2026-12-07T10:05:00Z', permalink: `/#/practices/${parentId}?reply=${replyId}`, reply_to_id: null, author: { id: 'p1', display_name: 'Ada' } }],
+      item: { id: parentId, body: body('Owner Practice'), published_at: new Date().toISOString(), edit_until: new Date(Date.now() + 3600000).toISOString(), permalink: `/#/practices/${parentId}`, author: { id: 'p1', display_name: 'Ada' } },
+      replies: [{ id: replyId, practice_id: parentId, body: body('Owner reply'), published_at: new Date().toISOString(), edit_until: new Date(Date.now() + 3600000).toISOString(), permalink: `/#/practices/${parentId}?reply=${replyId}`, reply_to_id: null, author: { id: 'p1', display_name: 'Ada' } }],
       child_practices: [],
     }), { status: 200 }))
     render(<PublicSessionContext.Provider value={{ session: { signedIn: true, loginAvailable: true, profileId: 'p1' }, loading: false, refresh: async () => {} }}><MemoryRouter initialEntries={[`/practices/${parentId}`]}><Routes><Route path="/practices/:id" element={<PracticePage />} /></Routes></MemoryRouter></PublicSessionContext.Provider>)

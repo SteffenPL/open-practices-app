@@ -419,6 +419,9 @@ class PracticesApiTests(unittest.TestCase):
         conn = get_db()
         conn.execute("UPDATE practices SET published_at='2000-01-01T00:00:00.000Z' WHERE id=?", (practice_id,))
         conn.commit(); conn.close()
+        _, actions = self.request("GET", f"/api/practices/{practice_id}?actions=1", cookie=cookie)
+        self.assertFalse(actions["item"]["viewer_can_edit"])
+        self.assertTrue(actions["item"]["viewer_can_delete"])
         self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}", {"body": changed}, cookie)[0], 409)
         self.assertEqual(self.request("PATCH", f"/api/practices/{reply['item']['practice_id']}/replies/{reply['item']['id']}", {"body": {}}, other_cookie)[0], 404)
 

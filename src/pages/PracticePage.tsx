@@ -1,3 +1,4 @@
+import { useEditWindow } from './useEditWindow'
 import { X } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { useEffect, useRef, useState } from 'react'
@@ -27,9 +28,9 @@ export function CommentCard({ comment, articleId, artifact = false, onChange, on
   const commentsEndpoint = `/api/${artifact ? 'artifacts' : 'practices'}/${encodeURIComponent(articleId)}/${artifact ? 'comments' : 'replies'}`
   const editUrl = `${commentsEndpoint}/${encodeURIComponent(current.id)}`
   const isOwner = session?.signedIn && (session.profileId === current.author.id || session.ownedProfileIds?.includes(current.author.id))
-  const ownerActions = isOwner && !current.deleted ? <>{dataSource.mode === 'preview'
-    ? <button type="button" disabled title="Editing is unavailable in preview">Edit</button>
-    : <button type="button" onClick={() => setEditingReply(editingReply === current.id ? null : current.id)}>{editingReply === current.id ? 'Cancel edit' : 'Edit'}</button>}
+  const editableOwner = Boolean(isOwner && !current.deleted && dataSource.mode !== 'preview')
+  const windowOpen = useEditWindow(editableOwner ? current.edit_until : undefined)
+  const ownerActions = isOwner && !current.deleted ? <>{editableOwner && (windowOpen || editingReply === current.id) && <button type="button" onClick={() => setEditingReply(editingReply === current.id ? null : current.id)}>{editingReply === current.id ? 'Cancel edit' : 'Edit'}</button>}
     {dataSource.mode === 'preview'
       ? <button type="button" disabled title="Deletion is unavailable in preview">Delete</button>
       : <button type="button" onClick={async () => {
@@ -46,7 +47,7 @@ export function CommentCard({ comment, articleId, artifact = false, onChange, on
   return <article className={`discussion-reply${searchParams.get('reply') === current.id ? ' discussion-reply-target' : ''}`} id={commentId}>
     {current.reply_to_id && <p className="reply-target">Comment on <Link to={`${articlePath}?reply=${encodeURIComponent(current.reply_to_id)}`}>an earlier comment</Link></p>}
     <Attribution author={current.author} editor={current.editor} publishedAt={current.published_at} actions={ownerActions} />
-    {editingReply === current.id && current.body ? <PracticeEditor initialBody={current.body} editUrl={editUrl} onPublished={updated => {
+    {editingReply === current.id && editableOwner && current.body ? <PracticeEditor editExpired={!windowOpen} initialBody={current.body} editUrl={editUrl} onPublished={updated => {
       if ('practice_id' in updated || 'artifact_id' in updated) {
         setCurrent(updated as ReplyItem)
         onChange?.(updated as ReplyItem)

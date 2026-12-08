@@ -153,7 +153,7 @@ test('published and reopened Practices refresh generated labels while preserving
     { type: 'link', url: artifact.permalink, children: [{ type: 'text', text: 'my own label' }] },
   ] }] } }
   await page.route(`**/api/practices/${practiceId}`, route => route.fulfill({ json: {
-    item: { id: practiceId, body, published_at: '2026-12-01T00:00:00Z', permalink: `/#/practices/${practiceId}`, author: { id: '01892bdd-e208-4621-95ed-455459573954', display_name: 'Test writer' } },
+    item: { id: practiceId, body, edit_until: new Date(Date.now() + 3600000).toISOString(), published_at: '2026-12-01T00:00:00Z', permalink: `/#/practices/${practiceId}`, author: { id: '01892bdd-e208-4621-95ed-455459573954', display_name: 'Test writer' } },
     replies: [], child_practices: [],
   } }))
   await page.goto(`/#/practices/${practiceId}`)

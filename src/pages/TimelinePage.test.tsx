@@ -35,13 +35,13 @@ describe('Practice feed', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(JSON.stringify({ items: [{
         id, body: { root: { type: 'root', version: 1, children: [{ type: 'paragraph', children: [{ type: 'text', text: 'My practice.' }] }] } },
-        published_at: '2026-12-07T10:00:00Z', permalink: `/#/practices/${id}`, author: { id: 'profile-1', display_name: 'Ada' },
+        published_at: new Date(0).toISOString(), edit_until: new Date(3600000).toISOString(), permalink: `/#/practices/${id}`, author: { id: 'profile-1', display_name: 'Ada' },
       }], has_more: false }), { status: 200 }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<PublicSessionContext.Provider value={{ session: { signedIn: true, loginAvailable: true, profileId: 'profile-1' }, loading: false, refresh: async () => {} }}><MemoryRouter><TimelineFeed /></MemoryRouter></PublicSessionContext.Provider>)
     expect(await screen.findByText('My practice.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(await screen.findByText('No practices shared yet.')).toBeTruthy()
     expect(fetchMock).toHaveBeenLastCalledWith(`/api/practices/${id}`, { method: 'DELETE', credentials: 'same-origin' })

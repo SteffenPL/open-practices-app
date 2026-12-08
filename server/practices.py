@@ -11,8 +11,19 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 
+EDIT_WINDOW = timedelta(hours=1)
 MAX_IMAGE_BYTES = 3_000_000
 MAX_DOCUMENT_BYTES = 10_000_000  # Includes base64-encoded attachments.
+
+
+def edit_deadline(published_at: str) -> str | None:
+    try:
+        published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=timezone.utc)
+    return (published + EDIT_WINDOW).isoformat(timespec="milliseconds")
 
 
 def now_iso() -> str:
@@ -233,6 +244,7 @@ def _practice_dto(row) -> dict:
     return {
         "id": row["id"],
         "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
+        "edit_until": edit_deadline(row["published_at"]),
         "published_at": row["published_at"],
         "updated_at": row["updated_at"],
         "reply_count": row["reply_count"] if "reply_count" in row.keys() else 0,
@@ -265,6 +277,7 @@ def _reply_dto(row) -> dict:
     route = "artifacts" if artifact_id else "practices"
     return {
         "id": row["id"], "practice_id": row["practice_id"], "artifact_id": artifact_id, "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
+        "edit_until": edit_deadline(row["published_at"]),
         "published_at": row["published_at"], "updated_at": row["updated_at"],
         "permalink": f"/#/{route}/{parent}?reply={row['id']}" if parent else None,
         "reply_to_id": row["reply_to_id"],
@@ -341,7 +354,7 @@ def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
     if row["deleted_at"] is not None:
         return 404, None
     serialized = validate_body(body, "Practice" if kind == "practice" else "Comment")
-    cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    cutoff = (datetime.now(timezone.utc) - EDIT_WINDOW).isoformat(timespec="microseconds").replace("+00:00", "Z")
     updated = now_iso()
     cursor = conn.execute(
         f"UPDATE {table} SET body=?, updated_at=?, editor_actor_type=?, editor_bot_id=?, editor_profile_id=? WHERE {key}=? AND {owner_column}=? AND deleted_at IS NULL AND julianday(published_at)>julianday(?)",

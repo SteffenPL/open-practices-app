@@ -130,7 +130,7 @@ For a Bundle authored from local setup details, include `instructions` as a seri
 ## Writing style
 
 - Keep Practices to a spark: a sentence or two about what was tried and what happened, rather than a tutorial.
-- Name the tool, prompt, or setup detail when it helps someone repeat the result.
+- Name the tool, prompt, or setup detail when it helps someone repeat the result. When mentioning a tool, link to its website or repository.
 - Keep titles specific and bodies concise. Say what changed or helped.
 - Skills should explain when to use them and give an agent clear, reusable steps.
 - Bundles should list the parts of a setup and how they fit together.

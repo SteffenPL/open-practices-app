@@ -138,12 +138,19 @@ def _send_item_actions(handler, conn, collection, item_id):
     from server.api import _viewer_scope
     table, owner_column, kind = (("artifacts", "profile_id", "artifact") if collection == "artifacts"
                                  else ("practices", "author_profile_id", "practice"))
-    row = conn.execute(f"SELECT {owner_column} FROM {table} WHERE id=? AND deleted_at IS NULL", (item_id,)).fetchone()
+    extra = ", published_at" if kind == "practice" else ""
+    row = conn.execute(f"SELECT {owner_column}{extra} FROM {table} WHERE id=? AND deleted_at IS NULL", (item_id,)).fetchone()
     if row is None:
         handler.send_json(404, {"error": "Item not found."})
         return
     viewer, grouped = _viewer_scope(handler, conn)
     item = {"id": item_id, **viewer_permissions(handler, conn, viewer, grouped, row[0])}
+    item["viewer_can_delete"] = item["viewer_can_edit"]
+    if kind == "practice":
+        from server.practices import edit_deadline
+        deadline = edit_deadline(row["published_at"])
+        item["edit_until"] = deadline
+        item["viewer_can_edit"] = bool(item["viewer_can_delete"] and deadline and datetime.now(timezone.utc) < datetime.fromisoformat(deadline))
     decorate_items(conn, [item], kind, viewer, viewer_grouped=grouped)
     handler.send_json(200, {"item": item})
 
