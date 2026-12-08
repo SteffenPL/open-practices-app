@@ -197,8 +197,7 @@ describe('API access settings', () => {
     })
 
     render(<BotTokenSettings section="trust" ownerProfileId="owner-1" ownerNames={{ 'owner-1': 'Main profile', 'owner-2': 'Second profile' }} showOwner />)
-    await screen.findByRole('heading', { name: /Trusted people/ })
-    fireEvent.change(screen.getByLabelText('Find a person to trust'), { target: { value: 'joi' } })
+    fireEvent.change(await screen.findByLabelText('Find a person to trust'), { target: { value: 'joi' } })
     const searchLink = await screen.findByRole('link', { name: 'Joi' })
     expect(searchLink.getAttribute('href')).toBe('/profile/joi-profile')
     fireEvent.click(screen.getByRole('button', { name: 'Trust' }))
