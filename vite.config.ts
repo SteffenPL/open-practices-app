@@ -9,8 +9,9 @@ export default defineConfig({
   base: '/',
   build: {
     rolldownOptions: {
-      input: ['index.html', 'src/public-search.js'],
+      input: ['index.html', 'src/public-search.js', 'src/theme.css'],
       output: {
+        assetFileNames: asset => asset.names.includes('theme.css') ? 'src/theme.css' : 'assets/[name]-[hash][extname]',
         entryFileNames: chunk => chunk.name === 'public-search' ? 'src/public-search.js' : 'assets/[name]-[hash].js',
         codeSplitting: { groups: [
           { name: 'lexical', test: /node_modules\/(?:@lexical\/|lexical\/)/ },

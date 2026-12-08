@@ -24,8 +24,8 @@ function Shell() {
         <Route path="/about" element={<AboutPage />} />
         <Route path="/api" element={<ApiPage />} />
         <Route path="/search" element={<SearchPage />} />
-        <Route path="/skills" element={<ArtifactDirectoryPage category="skill" />} />
-        <Route path="/bundles" element={<ArtifactDirectoryPage category="bundle" />} />
+        <Route path="/skills" element={<ArtifactDirectoryPage key="skills" category="skill" />} />
+        <Route path="/bundles" element={<ArtifactDirectoryPage key="bundles" category="bundle" />} />
         <Route path="/profile/:profileId" element={<ProfilePage />} />
         <Route path="/settings" element={<ProfileSettingsPage />} />
         <Route path="/practices/:id" element={<PracticePage />} />

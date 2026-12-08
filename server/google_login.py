@@ -259,6 +259,8 @@ def handle_google(handler, path):
             if len(ids) == 1 and ARTIFACT_ID.fullmatch(ids[0]):
                 reply_target = key + "=" + ids[0]
                 break
+        if not reply_target and return_query.get("create") in (["skill"], ["bundle"]):
+            reply_target = "create=" + return_query["create"][0]
         about_cookie = cookie(ABOUT_FLOW, sign(ABOUT_FLOW, reply_target, 600), 600) if reply_target else cookie(ABOUT_FLOW, "", 0)
         reply(handler, 303, location="https://accounts.google.com/o/oauth2/v2/auth?" + params,
               cookies=[cookie(FLOW, sign(FLOW, verifier, 600), 600), about_cookie])
@@ -330,5 +332,7 @@ def handle_google(handler, path):
             reply_target = "about=" + reply_target
         target_key, _, target_id = reply_target.partition("=")
         subject_route = "/#/?" + reply_target if target_key in ("about", "parent") and ARTIFACT_ID.fullmatch(target_id) else "/"
+        if target_key == "create" and target_id in ("skill", "bundle"):
+            subject_route = f"/#/{target_id}s?new=1"
         reply(handler, 303, location=subject_route, cookies=[clear, clear_about, cookie(SESSION, sign(SESSION, owner, 3600), 3600)])
     return True

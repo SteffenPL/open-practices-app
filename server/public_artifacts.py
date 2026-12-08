@@ -35,13 +35,6 @@ def _actor_identity(name: str, profile_id: str, picture_url: str | None = None, 
     return identity
 
 
-def _source_link(row: sqlite3.Row) -> str:
-    if not row["source_url"]:
-        return ""
-    label = "/".join(part for part in (row["github_owner"], row["github_repo"], row["github_folder"]) if part)
-    return f'<p class="artifact-source">Source: <a href="{_escape(row["source_url"])}">{_escape(label)}</a></p>'
-
-
 def _referring_practices(conn: sqlite3.Connection, artifact: sqlite3.Row | dict) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
     rows = conn.execute(
         """SELECT p.id, p.author_profile_id, p.published_at, p.author_actor_type, p.author_bot_id, p.body,
@@ -129,7 +122,7 @@ def _page(title: str, body: str) -> str:
               '<div id="public-search"><a href="/#/search" aria-label="Search">Search</a></div></div></header>')
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\"><link rel=\"stylesheet\" href=\"/artifact-theme.css\"><link rel=\"stylesheet\" href=\"/artifact.css\"><script src=\"/artifact-copy-link.js\" defer></script>"
-            '<link rel="stylesheet" href="/global-search.css"><script type="module" src="/src/public-search.js"></script>'
+            '<link rel="stylesheet" href="/src/theme.css"><link rel="stylesheet" href="/global-search.css"><script type="module" src="/src/public-search.js"></script>'
             f"<title>{_escape(title)} · Open Practices</title></head><body>{header}"
             f"<main class=\"artifact-main\">{body}</main></body></html>")
 
@@ -271,15 +264,22 @@ def _prefers_markdown(accept: str) -> bool:
     return markdown > html
 
 
+def _artifact_metadata(handler, row, short_path):
+    from server.api import _absolute_public_url
+    permalink = f"/artifacts/{quote(row['id'], safe='')}"
+    path = short_path or permalink
+    label = "Short URL" if short_path else "Permalink"
+    prefix = "Use the Skill at" if row["category"] == "skill" else "Follow the Bundle setup at"
+    prompt = f"{prefix} {_absolute_public_url(handler, path)}"
+    source = f' · <a href="{_escape(row["source_url"])}">GitHub source</a>' if row["source_url"] else ""
+    return (f'<div data-artifact-metadata data-category="{_escape(row["category"])}" data-permalink="{_escape(permalink)}" '
+            f'data-short-path="{_escape(short_path or "")}" data-source-url="{_escape(row["source_url"] or "")}">'
+            f'<p>{_escape(prompt)}</p><p>{label} · <a href="{_escape(path)}">{_escape(path)}</a>{source}</p></div>')
+
+
 def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None) -> None:
-    link = f"/artifacts/{quote(row['id'], safe='')}"
-    short = row.get("share_path") if isinstance(row, dict) else None
-    address = f'<p class="artifact-address">Current address: <a href="{_escape(short)}">{_escape(short)}</a></p>' if short else ""
     title = row["title"]
-    source = ""
-    if row["source_url"]:
-        repo = "/".join(part for part in (row["github_owner"], row["github_repo"], row["github_folder"]) if part)
-        source = f'<p class="artifact-source">Source: <a href="{_escape(row["source_url"])}">{_escape(repo)}</a></p><p class="artifact-note">Use the selected GitHub repository or folder for the current version.</p>'
+    metadata = _artifact_metadata(handler, row, row.get("short_path"))
     instructions = _rich_html(row["instructions"])
     if instructions and row["source_url"]:
         fallback = f'<section class="artifact-content"><h2>Fallback instructions</h2>{instructions}</section>'
@@ -313,17 +313,13 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None) -> 
         row["editor_bot_picture"] if editor_is_bot else row["editor_profile_picture"],
         bot=bool(editor_is_bot), owner_name=row["editor_profile_name"]) if editor else ""
     edited = f'<p class="artifact-byline artifact-edited-by">Edited by {editor_identity}</p>' if editor else ""
-    addresses = (f'<div class="artifact-addresses">{address}'
-                 f'<p class="artifact-permalink">Permanent link: <a href="{link}">{link}</a></p></div>')
     category_label = "Bundle" if row["category"] == "bundle" else "Skill"
     artifact_id = quote(row["id"], safe="")
-    actions = (f'<nav class="artifact-actions" aria-label="Artifact links">'
-               f'<button class="ui-button ui-button-link" type="button" data-copy-link="{link}">Copy link</button></nav>')
     comments = f'<a class="artifact-comment" href="/#/artifacts/{artifact_id}?comments=1">Comment</a>'
     body = (f'<article class="artifact-document" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><header class="artifact-document-header">'
             f'<div class="artifact-attribution-row">{attribution}{edited}<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav></div>'
             f'<div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(row["category"])}">{category_label}</span><h1>{_escape(title)}</h1></div>{description}</div></header>'
-            f'<div class="artifact-card-content">{source}{fallback}{human_docs}{addresses}{actions}</div>'
+            f'<div class="artifact-card-content">{metadata}{fallback}{human_docs}</div>'
             f'<footer class="artifact-card-content artifact-interaction-footer"><nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions"><a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>{comments}</footer>'
             f'<div class="artifact-card-content">{_referring_practices_html(conn, row, actor)}</div></article>')
     _send_html(handler, 200, _page(title, body))
@@ -415,7 +411,7 @@ def share_labeled_artifacts(conn: sqlite3.Connection, rows) -> dict[str, dict]:
     for row, current_slug in _visible_slugs(conn, rows):
         collection = "skills" if row["category"] == "skill" else "bundles"
         path = f"/u/{quote(share_profile, safe='')}/{collection}/{quote(current_slug, safe='')}"
-        labeled[row["id"]] = dict(row, share_path=path)
+        labeled[row["id"]] = dict(row, share_path=path, short_path=path if claim else None)
     return labeled
 
 
@@ -527,7 +523,9 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
                        f'<a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>')
             owner_actions = '<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav>'
             comments = f'<a class="artifact-comment" href="/#/artifacts/{artifact_id}?comments=1">Comment</a>'
-            entries.append(f'<li class="artifact-list-entry" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><div class="artifact-attribution-row">{attribution}{owner_actions}</div><div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(category)}">{label}</span><h2><a href="{short}">{_escape(row["title"])}</a></h2></div>{_source_link(row)}<p class="artifact-permalink">Permanent link: <a href="/artifacts/{_escape(row["id"])}">/artifacts/{_escape(row["id"])}</a></p><footer class="artifact-interaction-footer">{actions}{comments}</footer></div></li>')
+            title_path = short if claim else f"/artifacts/{artifact_id}"
+            metadata = _artifact_metadata(handler, row, short if claim else None)
+            entries.append(f'<li class="artifact-list-entry" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><div class="artifact-attribution-row">{attribution}{owner_actions}</div><div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(category)}">{label}</span><h2><a href="{title_path}">{_escape(row["title"])}</a></h2></div>{metadata}<footer class="artifact-interaction-footer">{actions}{comments}</footer></div></li>')
         heading = f"{profile['display_name'] or 'Contributor'}’s {collection_name.title()}"
         content = "".join(entries) if entries else f"<li class=\"artifact-list-entry\"><p>No {collection_name} published yet.</p></li>"
         body = f'<section class="artifact-collection"><h1>{_escape(heading)}</h1><ul class="artifact-list">{content}</ul></section>'

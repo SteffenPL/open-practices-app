@@ -1,3 +1,5 @@
+import { FormField } from '../components/ui/form-field'
+import { Input } from '../components/ui/input'
 import { Button } from '../components/ui/button'
 import { useEffect, useState } from 'react'
 import { PracticeEditor, type ArtifactCardItem } from './PracticeEditor'
@@ -12,10 +14,10 @@ function artifactBody(value?: string): Record<string, unknown> | undefined {
   try { return JSON.parse(value) as Record<string, unknown> } catch { return undefined }
 }
 
-export function ArtifactAuthoring({ profileId, artifact, category: fixedCategory, onSaved }: { profileId: string; artifact?: ArtifactCardItem; category?: ListingCategory; onSaved?: () => void }) {
+export function ArtifactAuthoring({ profileId, artifact, category: fixedCategory, initiallyOpen = false, onSaved }: { profileId: string; artifact?: ArtifactCardItem; category?: ListingCategory; initiallyOpen?: boolean; onSaved?: () => void }) {
   const dataSource = useAppDataSource()
   const [category, setCategory] = useState<ListingCategory>(artifact?.category || fixedCategory || 'skill')
-  const [composing, setComposing] = useState(Boolean(artifact))
+  const [composing, setComposing] = useState(Boolean(artifact) || initiallyOpen)
   const [title, setTitle] = useState(artifact?.title || '')
   const [description, setDescription] = useState(artifact?.description || '')
   const [source, setSource] = useState(artifact?.sourceUrl || '')
@@ -44,8 +46,8 @@ export function ArtifactAuthoring({ profileId, artifact, category: fixedCategory
     const params = new URLSearchParams({ profileId, category, title, ...(artifact ? { exclude: artifact.id } : {}) })
     let active = true
     dataSource.request(`/api/artifact-address?${params}`, { headers: { Accept: 'application/json' } })
-      .then(async response => response.ok ? await response.json() as { path: string } : null)
-      .then(value => { if (active && value) setSharePath(value.path) })
+      .then(async response => response.ok ? await response.json() as { shortPath: string | null } : null)
+      .then(value => { if (active && value) setSharePath(value.shortPath || '') })
       .catch(() => { if (active) setSharePath('') })
     return () => { active = false }
   }, [dataSource, profileId, category, title, composing, artifact])
@@ -68,10 +70,10 @@ export function ArtifactAuthoring({ profileId, artifact, category: fixedCategory
   return <section className="artifact-authoring-section" aria-label="Create a Skill or Bundle">
     {!artifact && !composing && <div className="artifact-create-actions">{createCategories.map(value => <Button key={value} className="create-button" type="button" disabled={dataSource.mode === 'preview'} onClick={() => start(value)}>＋ New {value === 'skill' ? 'Skill' : 'Bundle'}</Button>)}</div>}
     {composing && <div className="artifact-authoring">
-      <label>Title<input required value={title} onChange={event => setTitle(event.target.value)} /></label>
-      <p>Short address: {sharePath || '…'}</p>
-      {category === 'skill' && <label>When should an agent use this skill?<input value={description} onChange={event => setDescription(event.target.value)} /></label>}
-      <PracticeEditor key={artifact?.id || `new-${category}`} initialBody={artifactBody(artifact?.instructions)} artifactCategory={category} artifactTitle={title} artifactDescription={description} artifactSource={source} artifactSourceControl={<details className="artifact-github"><summary>Link GitHub (optional)</summary><label>Public repository or folder URL<input type="url" value={source} onChange={event => setSource(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" /></label>{source && <p>Agents use GitHub first for the current version. Put human documentation in open-practices.md or README.md.</p>}</details>} editUrl={artifact ? `/api/artifacts/${encodeURIComponent(artifact.id)}` : undefined} onArtifactSaved={() => { setComposing(false); setError(''); notifyProfileActivity(); onSaved?.() }} onPublished={() => {}} />
+      <FormField label="Title">{props => <Input {...props} required value={title} onChange={event => setTitle(event.target.value)} />}</FormField>
+      {sharePath && <p className="text-sm text-muted-foreground">Short URL · {sharePath}</p>}
+      {category === 'skill' && <FormField label="When should an agent use this skill?">{props => <Input {...props} value={description} onChange={event => setDescription(event.target.value)} />}</FormField>}
+      <PracticeEditor key={artifact?.id || `new-${category}`} initialBody={artifactBody(artifact?.instructions)} artifactCategory={category} artifactTitle={title} artifactDescription={description} artifactSource={source} artifactSourceControl={<details className="artifact-github"><summary>Link GitHub (optional)</summary><FormField label="Public repository or folder URL">{props => <Input {...props} type="url" value={source} onChange={event => setSource(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" />}</FormField>{source && <p>Agents use GitHub first for the current version. Put human documentation in open-practices.md or README.md.</p>}</details>} editUrl={artifact ? `/api/artifacts/${encodeURIComponent(artifact.id)}` : undefined} onArtifactSaved={() => { setComposing(false); setError(''); notifyProfileActivity(); onSaved?.() }} onPublished={() => {}} />
       {!artifact && !hasCategoryItems[category] && examples[category].length > 0 && <div className="listing-empty"><h3>Examples</h3><ul>{examples[category].map(example => <li key={example.url}><a href={example.url} target="_blank" rel="noreferrer">{example.name}</a></li>)}</ul></div>}
       <Button variant="outline" type="button" onClick={close}>Cancel</Button>
       {error && <p role="alert" className="listing-error">{error}</p>}

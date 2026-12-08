@@ -1,14 +1,3 @@
-document.addEventListener('click', async (event) => {
-  const button = event.target.closest('[data-copy-link]')
-  if (!button) return
-  try {
-    await navigator.clipboard.writeText(new URL(button.dataset.copyLink, location.origin).href)
-    button.textContent = 'Copied'
-  } catch {
-    button.textContent = 'Copy unavailable'
-  }
-})
-
 function actionButton(label, className, count, active, disabled = false) {
   const button = document.createElement('button')
   button.type = 'button'
@@ -55,6 +44,11 @@ async function loadActions(actionRoot, actionBar) {
       actionBar.append(signIn)
     }
     const editTimeLeft = item.edit_until ? Date.parse(item.edit_until) - Date.now() : Infinity
+    const metadata = actionRoot.querySelector('[data-artifact-metadata]')
+    if (metadata && item.viewer_can_edit) {
+      metadata.dataset.owner = 'true'
+      metadata.dispatchEvent(new Event('artifact-owner'))
+    }
     if (item.viewer_can_edit && editTimeLeft > 0) {
       const edit = document.createElement('a')
       edit.href = `/#/${targetType}/${encodeURIComponent(actionId)}?edit=1`

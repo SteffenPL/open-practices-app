@@ -19,6 +19,9 @@ async function installAuthoringMocks(page: import('@playwright/test').Page, fail
       items = [item]
       await route.fulfill({ status: 201, json: { item } })
     } else if (request.method() === 'GET') {
+      if (new URL(request.url()).searchParams.has('category')) {
+        return route.fulfill({ json: { items: items.map(item => ({ ...item, author: { id: 'writer', display_name: 'Writer' } })) } })
+      }
       const item = items[0]
       await route.fulfill({ json: { item: { ...item, author: { id: 'writer', display_name: 'Writer' }, viewer_can_edit: true }, replies: [] } })
     } else if (request.method() === 'PATCH') {
@@ -43,7 +46,6 @@ test('Skill and Bundle composers keep only the fields needed to publish', async 
   await expect(page.getByRole('heading', { name: 'Instructions for the agent' })).toHaveCount(1)
   await expect(page.getByRole('heading', { name: 'New Skill' })).toHaveCount(0)
   await expect(page.getByLabel('Title')).toBeVisible()
-  await expect(page.getByText(/Short address:/)).toBeVisible()
   await expect(page.getByLabel('When should an agent use this skill?')).toBeVisible()
   await expect(page.getByText('Link GitHub (optional)')).toBeVisible()
 
@@ -60,8 +62,7 @@ test('Skill and Bundle composers keep only the fields needed to publish', async 
 
 test('author can create and edit a Bundle', async ({ page }) => {
   await installAuthoringMocks(page)
-  await page.goto('/#/profile/writer')
-  await page.getByRole('tab', { name: 'Bundles', exact: true }).click()
+  await page.goto('/#/bundles')
   await page.getByRole('button', { name: 'New bundle' }).click()
   await page.getByLabel('Title').fill('Prepare a release')
   await page.getByRole('textbox', { name: 'Bundle creation prompt' }).fill('Check the changelog and publish notes.')

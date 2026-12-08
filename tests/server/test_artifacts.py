@@ -311,7 +311,7 @@ class ArtifactApiTests(unittest.TestCase):
         self.conn.commit()
         handler=Handler("GET")
         handle_routes(handler,self.conn,"/api/artifact-address",{"profileId":["profile-1"],"category":["skill"],"title":["Review a patch"]})
-        self.assertEqual(handler.response,(200,{"path":"/u/verified-login/skills/review-a-patch-2"}))
+        self.assertEqual(handler.response[1]["shortPath"], "/u/verified-login/skills/review-a-patch-2")
 
     def test_preview_matches_merged_duplicate_assignment_for_create_and_rename(self):
         from server.groups import link_profiles
@@ -326,6 +326,14 @@ class ArtifactApiTests(unittest.TestCase):
         rename=Handler("GET")
         handle_routes(rename,self.conn,"/api/artifact-address",{"profileId":["profile-1"],"category":["skill"],"title":["Review"],"exclude":["11111111-1111-4111-8111-111111111111"]})
         self.assertEqual(rename.response[1]["path"],"/u/profile-1/skills/review")
+
+        from server.artifacts import read_artifacts
+        second = "22222222-2222-4222-8222-222222222222"
+        def second_card():
+            return read_artifacts(self.conn, "a.id=?", (second,))[0]
+        self.assertIsNone(second_card()["shortPath"])
+        self.conn.execute("INSERT INTO github_account_claims(profile_id,github_user_id,github_login,verified_at) VALUES('profile-1','42','reviewer','now')")
+        self.assertEqual(second_card()["shortPath"], "/u/reviewer/skills/review-2")
 
 class ArtifactHtmlTests(unittest.TestCase):
     def test_rich_content_escapes_text_and_rejects_unsafe_link_targets(self):

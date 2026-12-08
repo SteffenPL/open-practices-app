@@ -25,17 +25,33 @@ def read_artifacts(conn, where, params, viewer_id=None, *, viewer_grouped=True):
     """Read the card data used by profiles, URL search, and artifact detail."""
     from server.listings import _listing
     from server.reactions import decorate_items
-    rows = conn.execute(f"""SELECT a.*, a.title AS name, p.display_name, p.display_name AS owner_name,
+    rows = conn.execute(f"""SELECT a.*, a.title AS name, COALESCE(g.primary_profile_id,p.id) AS share_owner, claim.github_login AS verified_login, p.display_name, p.display_name AS owner_name,
             p.picture_url AS owner_picture, b.name AS bot_name, b.picture_url AS bot_picture,
             eb.name AS editor_bot_name, eb.picture_url AS editor_bot_picture,
             ep.display_name AS editor_profile_name, ep.picture_url AS editor_picture,
             (SELECT COUNT(*) FROM practice_replies c WHERE c.artifact_id=a.id) AS comment_count
         FROM artifacts a JOIN profiles p ON p.id=a.profile_id
+        LEFT JOIN profile_group_members g ON g.profile_id=p.id
+        LEFT JOIN github_account_claims claim ON claim.profile_id=COALESCE(g.primary_profile_id,p.id)
         LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id
         LEFT JOIN profiles ep ON ep.id=a.editor_profile_id
         WHERE {where} ORDER BY a.created_at DESC,a.id""", params)
+    from server.groups import member_ids
+    from server.public_artifacts import share_labeled_artifacts
+    short_paths = {}
+    loaded_groups = set()
     items = []
     for row in rows:
+        group = (row["share_owner"], row["category"])
+        if row["verified_login"] and group not in loaded_groups:
+            members = member_ids(conn, group[0])
+            marks = ",".join("?" for _ in members)
+            namespace = conn.execute(
+                f"SELECT id,profile_id,category,slug,created_at FROM artifacts WHERE profile_id IN ({marks}) AND category=? AND deleted_at IS NULL",
+                (*members, group[1]),
+            ).fetchall()
+            short_paths.update({key: value["short_path"] for key, value in share_labeled_artifacts(conn, namespace).items()})
+            loaded_groups.add(group)
         editor = _editor_identity(row)
         if editor:
             if editor["is_bot"]:
@@ -45,7 +61,7 @@ def read_artifacts(conn, where, params, viewer_id=None, *, viewer_grouped=True):
                 editor["picture_url"] = row["editor_picture"]
         items.append({**_listing(row), "title": row["title"], "slug": row["slug"],
                       "description": row["description"], "instructions": row["instructions"],
-                      "permalink": "/artifacts/" + row["id"], "editor": editor,
+                      "shortPath": short_paths.get(row["id"]), "permalink": "/artifacts/" + row["id"], "editor": editor,
                       "removed": bool(row["deleted_at"]), "comment_count": row["comment_count"]})
     return decorate_items(conn, items, "artifact", viewer_id, viewer_grouped=viewer_grouped)
 
@@ -88,7 +104,8 @@ def _preview_address(conn, query):
     claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (primary,)).fetchone()
     share_id = claim[0] if claim else primary
     collection = "skills" if category == "skill" else "bundles"
-    return f"/u/{share_id}/{collection}/{current_slug}"
+    path = f"/u/{share_id}/{collection}/{current_slug}"
+    return {"path": path, "shortPath": path if claim else None}
 
 def _validate(data, category=None, *, verify_source=True):
     category = category or data.get("category")
@@ -153,7 +170,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
             handler.send_response(405); handler.send_header("Allow", "GET, HEAD"); handler.end_headers(); return True
         address = _preview_address(conn, query or {})
         if address is None: handler.send_json(400, {"error":"Enter a title and choose Skill or Bundle."})
-        else: handler.send_json(200, {"path":address})
+        else: handler.send_json(200, address)
         return True
     collection = re.fullmatch(r"/api/profile/([^/]+)/artifacts", path)
     if collection:

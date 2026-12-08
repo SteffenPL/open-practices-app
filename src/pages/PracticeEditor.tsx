@@ -1,3 +1,5 @@
+import { Badge } from '../components/ui/badge'
+import { ArtifactMetadata } from '../components/ArtifactMetadata'
 import { useEditWindow } from './useEditWindow'
 import { Button } from '../components/ui/button'
 import { Avatar } from '../components/ui/avatar'
@@ -300,6 +302,7 @@ export interface ArtifactCardItem {
   githubRepo?: string
   githubFolder?: string
   permalink?: string
+  shortPath?: string | null
   published_at?: string
   createdAt?: string
   author: ContributorIdentity
@@ -340,10 +343,10 @@ export function ArtifactCard({ artifact, onEdit, onDelete }: { artifact: Artifac
     }
   }
   if (removed) return null
-  const ownerActions = owner ? <>{dataSource.mode !== 'preview' && (onEdit ? <button type="button" onClick={() => onEdit(artifact)}>Edit</button> : <Link to={`${appPath}?edit=1`}>Edit</Link>)}
+  const ownerActions = owner ? <>{dataSource.mode !== 'preview' && (onEdit ? <Button size="xs" variant="ghost" type="button" onClick={() => onEdit(artifact)}>Edit</Button> : <Button asChild size="xs" variant="ghost"><Link to={`${appPath}?edit=1`}>Edit</Link></Button>)}
     {dataSource.mode === 'preview'
-      ? <button type="button" disabled title="Deletion is unavailable in preview">Delete</button>
-      : <button type="button" onClick={() => void remove()}>Delete</button>}</> : null
+      ? <Button size="xs" variant="ghost" type="button" disabled title="Deletion is unavailable in preview">Delete</Button>
+      : <Button size="xs" variant="ghost" type="button" onClick={() => void remove()}>Delete</Button>}</> : null
   let body: Record<string, unknown> | null = null
   try { body = artifact.instructions ? JSON.parse(artifact.instructions) as Record<string, unknown> : null }
   catch { body = null }
@@ -351,10 +354,10 @@ export function ArtifactCard({ artifact, onEdit, onDelete }: { artifact: Artifac
   return <article className="practice-card artifact-card">
     <Attribution author={artifact.author} editor={artifact.editor} publishedAt={artifact.published_at || artifact.createdAt} actions={ownerActions} />
     <div className="practice-card-content">
-      <h2 className="artifact-card-title"><span className={`artifact-kind-badge artifact-kind-${artifact.category}`}>{artifact.category === 'bundle' ? 'Bundle' : 'Skill'}</span> {dataSource.mode === 'preview' ? <Link to={appPath}>{artifact.title}</Link> : <a href={permalink}>{artifact.title}</a>}</h2>
+      <h2 className="artifact-card-title"><Badge variant="secondary" className={`artifact-kind-badge artifact-kind-${artifact.category}`}>{artifact.category === 'bundle' ? 'Bundle' : 'Skill'}</Badge> {dataSource.mode === 'preview' ? <Link to={appPath}>{artifact.title}</Link> : <a href={permalink}>{artifact.title}</a>}</h2>
       {artifact.description && <p>{artifact.description}</p>}
       {body && <PracticeBody body={body} />}
-      {artifact.sourceUrl && <p className="artifact-card-source">Source: <a href={artifact.sourceUrl}>{[artifact.githubOwner, artifact.githubRepo, artifact.githubFolder].filter(Boolean).join('/') || artifact.sourceUrl}</a></p>}
+      <ArtifactMetadata category={artifact.category} permalink={permalink} shortPath={artifact.shortPath} sourceUrl={artifact.sourceUrl} owner={Boolean(owner)} />
       {artifact.category === 'skill' && artifact.instructions && !artifact.sourceUrl && <p><a href={`${permalink}?download=1`}>Download SKILL.md</a></p>}
       <footer className="practice-actions">
         <div className="practice-actions-primary">
@@ -397,8 +400,8 @@ export function ReactionActions({ target, id, likeCount, liked, useCount, used, 
     } finally { setBusy(false) }
   }
   return <span className="reaction-actions">
-    <button type="button" className="heart-action" aria-label={`Like · ${likeState.count}`} title={unavailable ? 'Reactions are unavailable in preview' : 'Like'} aria-pressed={likeState.active} disabled={!session?.signedIn || busy || unavailable} onClick={() => void toggle('like')}><span aria-hidden="true">♥</span><span>Like</span><span aria-hidden="true">{likeState.count}</span></button>
-    {target !== 'replies' && <span className="reaction-use-reply-group"><button type="button" className="use-action" aria-label={`Use it · ${useReactionState.count}`} title={unavailable ? 'Reactions are unavailable in preview' : 'Use it'} aria-pressed={useReactionState.active} disabled={!session?.signedIn || busy || unavailable} onClick={() => void toggle('use')}><span aria-hidden="true">＋</span><span>Use it</span><span aria-hidden="true">{useReactionState.count}</span></button>{replyHref && <Link className="practice-write-about" to={replyHref}><ArrowRight size={16} aria-hidden="true" /> Reply</Link>}</span>}
+    <Button size="sm" variant="ghost" type="button" className="heart-action" aria-label={`Like · ${likeState.count}`} title={unavailable ? 'Reactions are unavailable in preview' : 'Like'} aria-pressed={likeState.active} disabled={!session?.signedIn || busy || unavailable} onClick={() => void toggle('like')}><span aria-hidden="true">♥</span><span>Like</span><span aria-hidden="true">{likeState.count}</span></Button>
+    {target !== 'replies' && <span className="reaction-use-reply-group"><Button size="sm" variant="ghost" type="button" className="use-action" aria-label={`Use it · ${useReactionState.count}`} title={unavailable ? 'Reactions are unavailable in preview' : 'Use it'} aria-pressed={useReactionState.active} disabled={!session?.signedIn || busy || unavailable} onClick={() => void toggle('use')}><span aria-hidden="true">＋</span><span>Use it</span><span aria-hidden="true">{useReactionState.count}</span></Button>{replyHref && <Link className="practice-write-about" to={replyHref}><ArrowRight size={16} aria-hidden="true" /> Reply</Link>}</span>}
     {!session?.signedIn && !hideSignInPrompt && <a href="/auth/google/start">Sign in to react</a>}
     {error && <span role="alert" className="reaction-error">{error}</span>}
   </span>
