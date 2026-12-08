@@ -12,7 +12,9 @@ The app shell owns the shared paper, surface, ink, muted text, rule, accent, err
 
 ## Shared controls
 
-Use the local [shadcn/ui Button](../src/components/ui/button.tsx) for form and page actions. Use the default variant for New post and Publish, outline for Cancel and Load more, and link for an inline action such as Read more. Use `asChild` with an anchor when an action navigates or downloads a file. Public HTML can use the same `ui-button` and variant classes from [the shared stylesheet](../public/artifact-theme.css).
+Settings uses the shadcn/ui registry configured in `components.json` and semantic Tailwind tokens in `src/theme.css`. Build settings forms with FormField, Input, and NativeSelect. Use Dialog for modal interactions, Card for grouped content, and Badge for status. Put shared visual changes in the theme or primitive. CI runs the settings control lint rule via `npm run lint`.
+
+Use the local [shadcn/ui Button](../src/components/ui/button.tsx) for form and page actions. Use the default variant for New post and Publish, outline for Cancel and Load more, and link for an inline action such as Read more. Use `asChild` with an anchor when an action navigates or downloads a file. Server-rendered HTML uses the `ui-button` and variant classes from [the shared stylesheet](../public/artifact-theme.css).
 
 Use the [Avatar](../src/components/ui/avatar.tsx) for contributor pictures. It supplies the initial while the picture loads or if it fails. These components adapt the [shadcn/ui registry](https://ui.shadcn.com/docs) to the app’s CSS tokens.
 

@@ -15,11 +15,6 @@
 .used-practices { display: grid; gap: .4rem; margin-top: 2rem; }
 .used-practices h2 { margin: 0; font-size: 1.25rem; }
 .used-practices-date { margin: .9rem 0 -.8rem; color: var(--app-muted); font-size: .85rem; }
-.settings-page { display: grid; gap: 1.25rem; }
-.profile-settings-form { display: grid; gap: 1.15rem; max-width: 36rem; }
-.profile-settings-form > .ui-button { justify-self: start; }
-.profile-settings-form label { display: grid; gap: .4rem; font-weight: 650; }
-.profile-settings-form input { min-height: 2.7rem; width: 100%; padding: .55rem .65rem; border: 1px solid var(--app-rule); border-radius: 3px; color: var(--app-ink); background: var(--app-surface); }
 .profile-note { font-size: .92rem; }
 .profile-error { color: var(--app-error); }
 .issued-token { display: grid; gap: .7rem; padding: 1rem; border: 2px solid var(--app-rule); overflow-wrap: anywhere; }

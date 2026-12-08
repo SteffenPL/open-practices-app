@@ -1,3 +1,4 @@
+import { Badge } from '../components/ui/badge'
 import { AgentSetup } from './AgentSetup'
 import { TokenStorage } from './TokenStorage'
 import { Avatar } from '../components/ui/avatar'
@@ -5,10 +6,11 @@ import { Button } from '../components/ui/button'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
-import './profile.css'
 import { BotTokenSettings } from './BotTokenSettings'
 import { useAppDataSource } from '../data/app-data-source'
-import './settings.css'
+import { Card, CardContent } from '../components/ui/card'
+import { Input } from '../components/ui/input'
+import { FormField } from '../components/ui/form-field'
 
 type SettingsTab = 'profile' | 'accounts' | 'bots' | 'api' | 'trust' | 'setup'
 
@@ -204,85 +206,87 @@ export function ProfileSettingsPage() {
     }
   }
 
-  if (sessionLoading || loading) return <main className="profile-page"><p role="status">Loading settings…</p></main>
-  if (!session?.signedIn) return <main className="profile-page"><h1>Profile settings</h1><p>Sign in to manage your profile.</p><a href="/auth/google/start">Sign in</a></main>
-  if (!profile && error) return <main className="profile-page"><h1>Profile settings</h1><p role="alert">{error}</p></main>
+  if (sessionLoading || loading) return <main className="mx-auto grid max-w-5xl justify-items-start gap-4 px-4 py-8 sm:px-6"><p role="status">Loading settings…</p></main>
+  if (!session?.signedIn) return <main className="mx-auto grid max-w-5xl justify-items-start gap-4 px-4 py-8 sm:px-6"><h1>Profile settings</h1><p>Sign in to manage your profile.</p><Button asChild><a href="/auth/google/start">Sign in</a></Button></main>
+  if (!profile && error) return <main className="mx-auto grid max-w-5xl justify-items-start gap-4 px-4 py-8 sm:px-6"><h1>Profile settings</h1><p role="alert">{error}</p></main>
 
   const ownerNames = Object.fromEntries([
     ...members.map(member => [member.id, member.displayName || 'Profile'] as const),
     ...(profile ? [[profile.id, profile.displayName || 'Profile'] as const] : []),
   ])
 
-  return <main className="profile-page settings-page">
-    <header className="settings-heading"><div className="settings-owner">
-      <Avatar className="settings-owner-avatar settings-owner-initial" src={profile?.pictureUrl} name={profile?.displayName} />
-      <div><h1>Settings</h1><p>{profile?.displayName || 'Your profile'}</p></div>
+  return <main className="settings-page mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-4"><div className="flex items-center gap-3">
+      <Avatar className="grid size-12 shrink-0 place-items-center rounded-full bg-primary font-semibold text-primary-foreground" src={profile?.pictureUrl} name={profile?.displayName} />
+      <div><h1>Settings</h1><p className="text-sm text-muted-foreground">{profile?.displayName || 'Your profile'}</p></div>
     </div>
-      {profile && <Link className="settings-public-link" to={`/profile/${encodeURIComponent(profile.id)}`}>View public profile</Link>}
+      {profile && <Button variant="outline" asChild><Link to={`/profile/${encodeURIComponent(profile.id)}`}>View public profile</Link></Button>}
     </header>
-    <div className="settings-layout">
-      <nav className="settings-nav" aria-label="Settings sections">
-        {settingsTabs.map(tab => <Link key={tab.id} to={`?tab=${tab.id}`} aria-current={activeTab === tab.id ? 'page' : undefined}>{tab.label}</Link>)}
+    <div className="grid gap-5 md:grid-cols-[10rem_minmax(0,1fr)]">
+      <nav className="grid grid-cols-3 content-start gap-1 md:grid-cols-1" aria-label="Settings sections">
+        {settingsTabs.map(tab => <Button key={tab.id} variant={activeTab === tab.id ? 'secondary' : 'ghost'} asChild className="min-w-0 justify-start px-2 sm:px-4"><Link to={`?tab=${tab.id}`} aria-current={activeTab === tab.id ? 'page' : undefined}>{tab.label}</Link></Button>)}
       </nav>
-      <div className="settings-content">
-      <section id="settings-panel-profile" className="settings-panel" hidden={activeTab !== 'profile'}>
-      <h2>Public profile</h2>
-      <p>These details appear beside your public contributions.</p>
-      <form onSubmit={save} className="profile-settings-form">
-        <label>Display name<input aria-label="Display name" value={displayName} maxLength={80} required onChange={event => setDisplayName(event.target.value)} /></label>
-        <label>Profile picture URL<input aria-label="Profile picture URL" type="url" value={pictureUrl} maxLength={2048} onChange={event => setPictureUrl(event.target.value)} placeholder="https://example.com/photo.png" /></label>
-        {error && <p role="alert" className="profile-error">{error}</p>}
-        {saved && <p role="status">Profile updated.</p>}
-        <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
-      </form>
-      </section>
-      <section id="settings-panel-accounts" className="settings-panel settings-account-panel" hidden={activeTab !== 'accounts'}>
-        <div className="settings-section">
-        <div className="settings-section-heading"><h2>GitHub account</h2><p>GitHub is optional. The shared profile shows its primary profile’s verified login, which also provides short Skill and Bundle addresses.</p></div>
-        <div className="github-verification">
-          <p>{verifiedGithub ? <>Connected as <strong>@{verifiedGithub}</strong>. This verifies your account only; it does not list repositories or imply repository ownership.</> : 'Verify control of your GitHub account to claim its current login.'}</p>
-          {dataSource.mode === 'preview' ? <Button variant="outline" type="button" disabled title="GitHub verification is unavailable in preview">{verifiedGithub ? 'Disconnect GitHub' : 'Verify with GitHub'} · unavailable in preview</Button> : verifiedGithub ? <Button variant="outline" type="button" disabled={githubBusy} onClick={() => void disconnectGithub()}>{githubBusy ? 'Disconnecting…' : 'Disconnect GitHub'}</Button> : <Button asChild variant="outline"><a href="/auth/github/claim/start">Verify with GitHub</a></Button>}
-          {githubError && <p role="alert" className="profile-error">{githubError}</p>}
-          {githubStatusError && <p role="alert" className="profile-error">{githubStatusError}</p>}
-          {accountNotice && <p role="status">{accountNotice}</p>}
-          {accountNoticeError && <p role="alert" className="profile-error">{accountNoticeError}</p>}
-        </div>
-        </div>
-        <section aria-labelledby="linked-profiles-title" className="settings-section linked-profiles">
-        <h2 id="linked-profiles-title">Linked profiles</h2>
-        <p>Link another Google account after signing in to that account. Both identities must be verified with Google.</p>
-        {members.map(member => <div className="linked-profile" key={member.id}>
-          <span>{member.displayName || 'Profile'} {member.primary && <strong>(primary)</strong>}</span>
-          {!member.primary && <Button variant="outline" type="button" disabled={groupBusy || dataSource.mode === 'preview'} onClick={() => void groupAction('/api/profile/groups/primary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ primaryId: member.id }) })}>Make primary</Button>}
-          {members.length > 1 && <Button variant="outline" type="button" disabled={groupBusy || dataSource.mode === 'preview'} onClick={() => void groupAction(`/api/profile/groups/${encodeURIComponent(member.id)}`, { method: 'DELETE' })}>Unlink</Button>}
-        </div>)}
-        {dataSource.mode === 'preview' ? <Button variant="outline" type="button" disabled title="Account linking is unavailable in preview">Link another Google account · unavailable in preview</Button> : <Button asChild variant="outline"><a href="/auth/google/link/start">Link another Google account</a></Button>}
-        {groupError && <p role="alert" className="profile-error">{groupError}</p>}
-        </section>
-        <section aria-labelledby="export-title" className="settings-section linked-profiles">
-        <h2 id="export-title">Export your data</h2>
-        <p>Download a JSON file with data from all currently linked profiles. Access token secrets are never included.</p>
-        {dataSource.mode === 'preview' ? <Button variant="outline" type="button" disabled title="Data export is unavailable in preview">Download data export · unavailable in preview</Button> : <Button asChild variant="outline"><a href="/api/profile/export" download="open-practices-export.json">Download data export</a></Button>}
-        </section>
-      </section>
-      <section className="settings-panel" hidden={activeTab !== 'setup'}>
-        {activeTab === 'setup' && <>
-          <h2>Agent setup</h2>
-          {issuedToken && <div className="issued-token">
-            <h3>Copy this token now</h3><p>The secret cannot be viewed again.</p>
-            <input autoFocus aria-label="New access token" readOnly value={issuedToken} onFocus={event => event.currentTarget.select()} />
-            <Button variant="outline" type="button" onClick={() => setIssuedToken('')}>Dismiss</Button>
-          </div>}
-          <TokenStorage /><AgentSetup />
-        </>}
-      </section>
-      <section className="settings-panel" hidden={!showAgent}>
-        {agentSettingsMounted && (dataSource.mode === 'preview' ? <p className="settings-unavailable">Bot and API access settings are unavailable in preview.</p> : <BotTokenSettings key={`${profile?.id || ''}-${scopeGeneration}`} section={agentSection} ownerNames={ownerNames} ownerProfileId={profile?.id} showOwner={members.length > 1} onIssued={token => {
-          setIssuedToken(token)
-          navigate('?tab=setup')
-        }} />)}
-      </section>
-      </div>
+      <Card className="min-w-0 self-start">
+        <CardContent className="grid gap-4">
+          <section id="settings-panel-profile" className="grid min-w-0 gap-4" hidden={activeTab !== 'profile'}>
+          <h2 className="text-xl font-semibold">Public profile</h2>
+          <p>These details appear beside your public contributions.</p>
+          <form onSubmit={save} className="grid max-w-xl justify-items-stretch gap-4">
+            <FormField label="Display name">{props => <Input {...props} aria-label="Display name" value={displayName} maxLength={80} required onChange={event => setDisplayName(event.target.value)} />}</FormField>
+            <FormField label="Profile picture URL">{props => <Input {...props} aria-label="Profile picture URL" type="url" value={pictureUrl} maxLength={2048} onChange={event => setPictureUrl(event.target.value)} placeholder="https://example.com/photo.png" />}</FormField>
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            {saved && <p role="status">Profile updated.</p>}
+            <Button className="justify-self-start" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
+          </form>
+          </section>
+          <section id="settings-panel-accounts" className="grid gap-6" hidden={activeTab !== 'accounts'}>
+            <div className="grid gap-3">
+            <div className="grid gap-1"><h2 className="text-xl font-semibold">GitHub account</h2><p>GitHub is optional. The shared profile shows its primary profile’s verified login, which also provides short Skill and Bundle addresses.</p></div>
+            <div className="github-verification grid justify-items-start gap-3">
+              <p>{verifiedGithub ? <>Connected as <strong>@{verifiedGithub}</strong>. This verifies your account only; it does not list repositories or imply repository ownership.</> : 'Verify control of your GitHub account to claim its current login.'}</p>
+              {dataSource.mode === 'preview' ? <Button variant="outline" type="button" disabled title="GitHub verification is unavailable in preview">{verifiedGithub ? 'Disconnect GitHub' : 'Verify with GitHub'} · unavailable in preview</Button> : verifiedGithub ? <Button variant="outline" type="button" disabled={githubBusy} onClick={() => void disconnectGithub()}>{githubBusy ? 'Disconnecting…' : 'Disconnect GitHub'}</Button> : <Button asChild variant="outline"><a href="/auth/github/claim/start">Verify with GitHub</a></Button>}
+              {githubError && <p role="alert" className="text-sm text-destructive">{githubError}</p>}
+              {githubStatusError && <p role="alert" className="text-sm text-destructive">{githubStatusError}</p>}
+              {accountNotice && <p role="status">{accountNotice}</p>}
+              {accountNoticeError && <p role="alert" className="text-sm text-destructive">{accountNoticeError}</p>}
+            </div>
+            </div>
+            <section aria-labelledby="linked-profiles-title" className="grid gap-3 border-t border-border pt-5">
+            <h2 className="text-xl font-semibold" id="linked-profiles-title">Linked profiles</h2>
+            <p>Link another Google account after signing in to that account. Both identities must be verified with Google.</p>
+            {members.map(member => <div className="linked-profile flex flex-wrap items-center gap-2" key={member.id}>
+              <span>{member.displayName || 'Profile'} {member.primary && <Badge variant="secondary">Primary</Badge>}</span>
+              {!member.primary && <Button variant="outline" type="button" disabled={groupBusy || dataSource.mode === 'preview'} onClick={() => void groupAction('/api/profile/groups/primary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ primaryId: member.id }) })}>Make primary</Button>}
+              {members.length > 1 && <Button variant="outline" type="button" disabled={groupBusy || dataSource.mode === 'preview'} onClick={() => void groupAction(`/api/profile/groups/${encodeURIComponent(member.id)}`, { method: 'DELETE' })}>Unlink</Button>}
+            </div>)}
+            {dataSource.mode === 'preview' ? <Button variant="outline" type="button" disabled title="Account linking is unavailable in preview">Link another Google account · unavailable in preview</Button> : <Button asChild variant="outline"><a href="/auth/google/link/start">Link another Google account</a></Button>}
+            {groupError && <p role="alert" className="text-sm text-destructive">{groupError}</p>}
+            </section>
+            <section aria-labelledby="export-title" className="grid gap-3 border-t border-border pt-5">
+            <h2 className="text-xl font-semibold" id="export-title">Export your data</h2>
+            <p>Download a JSON file with data from all currently linked profiles. Access token secrets are never included.</p>
+            {dataSource.mode === 'preview' ? <Button variant="outline" type="button" disabled title="Data export is unavailable in preview">Download data export · unavailable in preview</Button> : <Button asChild variant="outline"><a href="/api/profile/export" download="open-practices-export.json">Download data export</a></Button>}
+            </section>
+          </section>
+          <section className="grid min-w-0 gap-4" hidden={activeTab !== 'setup'}>
+            {activeTab === 'setup' && <>
+              <h2 className="text-xl font-semibold">Agent setup</h2>
+              {issuedToken && <div className="grid gap-3 rounded-lg border border-border p-4">
+                <h3>Copy this token now</h3><p>The secret cannot be viewed again.</p>
+                <Input autoFocus aria-label="New access token" readOnly value={issuedToken} onFocus={event => event.currentTarget.select()} />
+                <Button variant="outline" type="button" onClick={() => setIssuedToken('')}>Dismiss</Button>
+              </div>}
+              <TokenStorage /><AgentSetup />
+            </>}
+          </section>
+          <section className="grid min-w-0 gap-4" hidden={!showAgent}>
+            {agentSettingsMounted && (dataSource.mode === 'preview' ? <p className="text-sm text-muted-foreground">Bot and API access settings are unavailable in preview.</p> : <BotTokenSettings key={`${profile?.id || ''}-${scopeGeneration}`} section={agentSection} ownerNames={ownerNames} ownerProfileId={profile?.id} showOwner={members.length > 1} onIssued={token => {
+              setIssuedToken(token)
+              navigate('?tab=setup')
+            }} />)}
+          </section>
+        </CardContent>
+      </Card>
     </div>
   </main>
 }

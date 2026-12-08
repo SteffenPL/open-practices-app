@@ -5,5 +5,11 @@
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }],
     "react/set-state-in-effect": "off"
-  }
+  },
+  "overrides": [{
+    "files": ["src/pages/ProfileSettingsPage.tsx", "src/pages/BotTokenSettings.tsx", "src/pages/TokenStorage.tsx", "src/pages/AgentSetup.tsx", "src/components/CopySnippet.tsx"],
+    "rules": {
+      "react/forbid-elements": ["error", { "forbid": ["button", "input", "select", "label", "dialog"] }]
+    }
+  }]
 }

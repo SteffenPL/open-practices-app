@@ -47,7 +47,7 @@ describe('bot settings', () => {
 })
 
 describe('API access settings', () => {
-  it('explains bearer access and shows the issued secret once', async () => {
+  it('issues a token with the selected permissions', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
       if (url === '/api/bots') return new Response(JSON.stringify({ items: [defaultBot] }), { status: 200 })
@@ -61,9 +61,7 @@ describe('API access settings', () => {
     const onIssued = vi.fn()
     render(<BotTokenSettings section="tokens" onIssued={onIssued} ownerNames={{ 'profile-1': 'Main profile' }} showOwner />)
     expect(await screen.findByRole('heading', { name: 'API access' })).toBeTruthy()
-    expect(screen.getByText('Authorization: Bearer <your-token>')).toBeTruthy()
-    expect(screen.getByText(/public practices, skills, and bundles can be read without a token/i)).toBeTruthy()
-    expect(screen.getByText(/Read, write, and admin/i)).toBeTruthy()
+    expect(screen.queryByText('API access and permissions')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Issue token' }))
     screen.getByRole('heading', { name: 'Issue an access token' })

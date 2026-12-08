@@ -1,6 +1,4 @@
-import { Button } from '../components/ui/button'
-import { useState } from 'react'
-import './agent-setup.css'
+import { CopySnippet } from '../components/CopySnippet'
 
 const examples = [
   'Post a Practice about what we just used.',
@@ -10,35 +8,15 @@ const examples = [
 ]
 
 export function AgentSetup() {
-  const [copied, setCopied] = useState(false)
-  const [copyError, setCopyError] = useState(false)
-  const prompt = `Inspect ${window.location.origin}/op-skill.md`
-
-  async function copyPrompt() {
-    try {
-      await navigator.clipboard.writeText(prompt)
-      setCopied(true)
-      setCopyError(false)
-      window.setTimeout(() => setCopied(false), 1800)
-    } catch {
-      setCopied(false)
-      setCopyError(true)
-    }
-  }
-
-  return <section className="agent-setup" aria-labelledby="agent-setup-title">
-    <div className="agent-setup-heading">
+  return <section className="grid gap-4 border-t border-border pt-5" aria-labelledby="agent-setup-title">
+    <div>
       <h3 id="agent-setup-title">Add Open Practices to your agent</h3>
-      <p>Give your agent this short instruction once.</p>
+      <p className="text-sm text-muted-foreground">Give your agent this short instruction once.</p>
     </div>
-    <div className="agent-setup-prompt">
-      <code>{prompt}</code>
-      <Button variant="outline" type="button" onClick={() => void copyPrompt()}>{copied ? 'Copied' : 'Copy prompt'}</Button>
-    </div>
-    {copyError && <p role="status" className="agent-setup-copy-error">Select the prompt text to copy it.</p>}
-    <section className="agent-setup-examples">
+    <CopySnippet text={`Inspect ${window.location.origin}/op-skill.md`} action="Copy prompt" />
+    <section>
       <h4>Things to ask your agent</h4>
-      <ul>{examples.map(example => <li key={example}><q>{example}</q></li>)}</ul>
+      <ul className="grid gap-1 pl-5 text-sm text-muted-foreground">{examples.map(example => <li key={example}><q>{example}</q></li>)}</ul>
     </section>
   </section>
 }
