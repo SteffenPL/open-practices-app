@@ -19,7 +19,7 @@ describe('Practice feed', () => {
     expect(await screen.findByText('A sentence that helps.')).toBeTruthy()
     expect(screen.getByText('Ada')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Open Practice' }).getAttribute('href')).toBe('/practices/12345678-1234-1234-1234-123456789abc')
-    expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/auth/google/start')
+    expect(screen.getByRole('link', { name: 'Sign in to react' }).getAttribute('href')).toBe('/auth/google/start')
   })
 
   it('shows an empty state after a successful empty feed response', async () => {

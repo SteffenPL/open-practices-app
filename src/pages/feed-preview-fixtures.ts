@@ -21,11 +21,11 @@ const responseToPractice: PracticeItem = {
 }
 const responseToSkill: PracticeItem = {
   id: 'preview-skill-response', body: previewBody('I use this review Skill when a change spans several independent concerns.'), published_at: publishedAt,
-  permalink: '/practices/preview-skill-response', subject: { id: previewArtifacts[0].id, title: previewArtifacts[0].title, permalink: previewArtifacts[0].permalink, removed: false }, author: responder, reply_count: 0,
+  permalink: '/practices/preview-skill-response', subject: { id: previewArtifacts[0].id, title: previewArtifacts[0].title, permalink: previewArtifacts[0].permalink, removed: false, category: 'skill' }, author: responder, reply_count: 0,
 }
 const second: PracticeItem = {
   id: 'preview-second', body: previewBody('I keep a scratch file of the commands I actually use. Updating it after a task is more reliable than rebuilding a perfect setup guide later.'), published_at: publishedAt,
-  permalink: '/practices/preview-second', author, reply_count: 1,
+  permalink: '/practices/preview-second', author, reply_count: 0,
 }
 const long: PracticeItem = {
   id: 'preview-long', body: previewBody('Long Practice preview: ' + 'A careful review starts with the user-visible behavior, checks each meaningful state, and keeps feedback close to the change. '.repeat(12)), published_at: publishedAt,
@@ -36,7 +36,6 @@ const seededReplies: Record<string, ReplyItem[]> = {
   [parent.id]: [replyFor(parent.id, 'preview-reply-parent', 'I include the test command in the summary so the author can rerun it quickly.')],
   [responseToPractice.id]: [replyFor(responseToPractice.id, 'preview-reply-response', 'A small focused comment is easier to verify.')],
   [responseToSkill.id]: [],
-  [second.id]: [replyFor(second.id, 'preview-reply-second', 'That keeps the notes useful.')],
   [long.id]: [replyFor(long.id, 'preview-reply-long', 'A second note for the long-content state.')],
 }
 
@@ -69,5 +68,5 @@ export function createPreviewPractice(practiceBody: Record<string, unknown>, opt
   const artifact = options.subjectArtifactId ? previewArtifacts.find(item => item.id === options.subjectArtifactId) : undefined
   return { id: practiceId, body: practiceBody, published_at: new Date().toISOString(), permalink: `/practices/${practiceId}`, author: previewWriter, reply_count: 0,
     parent_practice_id: parentItem?.id ?? null, parent_permalink: parentItem?.permalink ?? null,
-    subject: artifact ? { id: artifact.id, title: artifact.title, permalink: artifact.permalink, removed: false } : null }
+    subject: artifact ? { id: artifact.id, title: artifact.title, permalink: artifact.permalink, removed: false, category: artifact.category } : null }
 }

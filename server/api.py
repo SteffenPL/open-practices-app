@@ -196,7 +196,8 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 return True
             from server.search import search_destination
             try:
-                results = search_destination(conn, query.get("url", [None])[0])
+                viewer, grouped = _viewer_scope(handler, conn)
+                results = search_destination(conn, query.get("url", [None])[0], viewer, viewer_grouped=grouped)
             except ValueError as exc:
                 handler.send_json(400, {"error": str(exc)})
                 return True
@@ -263,8 +264,16 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             _method_not_allowed(handler, "GET, HEAD, POST")
             return True
 
-        if path.startswith("/api/practices/"):
-            suffix = path[len("/api/practices/"):]
+        artifact_comments = re.fullmatch(r"/api/artifacts/([0-9a-fA-F-]{36})/comments(?:/([0-9a-fA-F-]{36}))?", path)
+        if path.startswith("/api/practices/") or artifact_comments:
+            if artifact_comments:
+                artifact_id, comment_id = artifact_comments.groups()
+                if conn.execute("SELECT 1 FROM artifacts WHERE id=? AND deleted_at IS NULL", (artifact_id,)).fetchone() is None:
+                    handler.send_json(404, {"error": "Artifact not found."})
+                    return True
+                suffix = artifact_id + "/replies" + ("/" + comment_id if comment_id else "")
+            else:
+                suffix = path[len("/api/practices/"):]
             context_match = re.fullmatch(r"([0-9a-fA-F-]{36})/context", suffix)
             if context_match:
                 if handler.command not in ("GET", "HEAD"):
@@ -332,8 +341,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 if profile is None:
                     handler.send_json(401, {"error": "Sign in to edit or delete contributions."})
                     return True
-                if reply_id and not conn.execute("SELECT 1 FROM practice_replies WHERE id=? AND practice_id=?", (reply_id, practice_id)).fetchone():
-                    handler.send_json(404, {"error": "Reply not found in this discussion."})
+                parent_column = "artifact_id" if artifact_comments else "practice_id"
+                if reply_id and not conn.execute(f"SELECT 1 FROM practice_replies WHERE id=? AND {parent_column}=?", (reply_id, practice_id)).fetchone():
+                    handler.send_json(404, {"error": "Comment not found in this discussion."})
                     return True
                 try:
                     if handler.command == "PATCH":
@@ -361,14 +371,13 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             reply_match = re.fullmatch(r"([0-9a-fA-F-]{36})/replies", suffix)
             if reply_match:
                 practice_id = reply_match.group(1)
-                if handler.command == "GET":
-                    parent = get_practice(conn, practice_id)
-                    if parent is None:
+                if handler.command in ("GET", "HEAD"):
+                    if not artifact_comments and get_practice(conn, practice_id) is None:
                         handler.send_json(404, {"error": "Practice not found."})
                     else:
                         from server.reactions import decorate_replies
                         viewer_id, viewer_grouped = _viewer_scope(handler, conn)
-                        handler.send_json(200, {"items": decorate_replies(conn, list_replies(conn, practice_id), viewer_id, viewer_grouped=viewer_grouped)})
+                        handler.send_json(200, {"items": decorate_replies(conn, list_replies(conn, practice_id, artifact=bool(artifact_comments)), viewer_id, viewer_grouped=viewer_grouped)})
                     return True
                 if handler.command == "POST":
                     try:
@@ -388,19 +397,22 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         return True
                     profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn, write=True)
                     if profile is None:
-                        handler.send_json(401, {"error": "Sign in to reply."})
+                        handler.send_json(401, {"error": "Sign in to comment."})
                         return True
-                    parent = get_practice(conn, practice_id)
-                    if parent is None or parent["deleted"]:
-                        handler.send_json(404, {"error": "Practice not found."})
+                    if artifact_comments:
+                        parent = conn.execute("SELECT 1 FROM artifacts WHERE id=? AND deleted_at IS NULL", (practice_id,)).fetchone()
+                    else:
+                        parent = conn.execute("SELECT 1 FROM practices WHERE id=? AND deleted_at IS NULL", (practice_id,)).fetchone()
+                    if parent is None:
+                        handler.send_json(404, {"error": "Discussion not found."})
                         return True
                     try:
                         reply_to = data.get("reply_to_id")
                         if reply_to is not None:
-                            target = next((item for item in list_replies(conn, practice_id) if item["id"] == reply_to), None)
+                            target = next((item for item in list_replies(conn, practice_id, artifact=bool(artifact_comments)) if item["id"] == reply_to), None)
                             if target is None:
-                                raise ValueError("Reply target not found in this discussion.")
-                        item = create_reply(conn, profile, practice_id, data.get("body"), reply_to, actor)
+                                raise ValueError("Comment not found in this discussion.")
+                        item = create_reply(conn, profile, practice_id, data.get("body"), reply_to, actor, artifact=bool(artifact_comments))
                     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                         conn.rollback()
                         handler.send_json(400, {"error": str(exc)})

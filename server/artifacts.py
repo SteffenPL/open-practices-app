@@ -21,6 +21,35 @@ def _editor_identity(row):
     return {"id":row["editor_profile_id"] or row["profile_id"],"type":editor_type,"is_bot":editor_type=="bot",
             "display_name":row["editor_bot_name"] if editor_type=="bot" else row["editor_profile_name"] or row["display_name"]}
 
+def read_artifacts(conn, where, params, viewer_id=None, *, viewer_grouped=True):
+    """Read the card data used by profiles, URL search, and artifact detail."""
+    from server.listings import _listing
+    from server.reactions import decorate_items
+    rows = conn.execute(f"""SELECT a.*, a.title AS name, p.display_name, p.display_name AS owner_name,
+            p.picture_url AS owner_picture, b.name AS bot_name, b.picture_url AS bot_picture,
+            eb.name AS editor_bot_name, eb.picture_url AS editor_bot_picture,
+            ep.display_name AS editor_profile_name, ep.picture_url AS editor_picture,
+            (SELECT COUNT(*) FROM practice_replies c WHERE c.artifact_id=a.id) AS comment_count
+        FROM artifacts a JOIN profiles p ON p.id=a.profile_id
+        LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id
+        LEFT JOIN profiles ep ON ep.id=a.editor_profile_id
+        WHERE {where} ORDER BY a.created_at DESC,a.id""", params)
+    items = []
+    for row in rows:
+        editor = _editor_identity(row)
+        if editor:
+            if editor["is_bot"]:
+                editor.update(bot_id=row["editor_bot_id"], picture_url=row["editor_bot_picture"],
+                              owner={"id":editor["id"], "display_name":row["editor_profile_name"]})
+            else:
+                editor["picture_url"] = row["editor_picture"]
+        items.append({**_listing(row), "title": row["title"], "slug": row["slug"],
+                      "description": row["description"], "instructions": row["instructions"],
+                      "permalink": "/artifacts/" + row["id"], "editor": editor,
+                      "removed": bool(row["deleted_at"]), "comment_count": row["comment_count"]})
+    return decorate_items(conn, items, "artifact", viewer_id, viewer_grouped=viewer_grouped)
+
+
 def _slug(title):
     return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "artifact"
 
@@ -117,23 +146,36 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         profile_id = collection.group(1)
         from server.groups import member_ids
         members = member_ids(conn, profile_id)
-        rows = conn.execute("SELECT a.*,p.display_name,b.name AS bot_name,eb.name AS editor_bot_name,ep.display_name AS editor_profile_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.profile_id IN ("+','.join('?' for _ in members)+") AND a.deleted_at IS NULL ORDER BY a.created_at DESC,a.id", members).fetchall()
-        conn.commit()
-        items=[]
-        for r in rows:
-            items.append({"id":r["id"],"profileId":r["profile_id"],"category":r["category"],"title":r["title"],"name":r["title"],"slug":r["slug"],"description":r["description"],"instructions":r["instructions"],"sourceUrl":r["source_url"],"githubOwner":r["github_owner"],"githubRepo":r["github_repo"],"githubFolder":r["github_folder"],"author":{"id":r["profile_id"],"type":r["actor_type"],"is_bot":r["actor_type"]=="bot","display_name":r["bot_name"] if r["actor_type"]=="bot" else r["display_name"] or "Open Practices contributor"},"editor":_editor_identity(r)})
+        from server.api import _viewer_scope
+        viewer, grouped = _viewer_scope(handler, conn)
+        marks = ",".join("?" for _ in members)
+        items = read_artifacts(conn, f"a.profile_id IN ({marks}) AND a.deleted_at IS NULL", members, viewer, viewer_grouped=grouped)
         handler.send_json(200,{"items":items,"examples":{"skill":[{"name":"Anthropic Skills","url":"https://github.com/anthropics/skills/tree/main/skills"},{"name":"Matt Pocock's Skills","url":"https://github.com/mattpocock/skills"}],"bundle":[{"name":"Awesome Copilot","url":"https://github.com/github/awesome-copilot"},{"name":"Awesome Claude Skills","url":"https://github.com/ComposioHQ/awesome-claude-skills"}]}})
         return True
     if path != "/api/artifacts" and not re.fullmatch(r"/api/artifacts/[0-9a-fA-F-]{36}", path): return False
     if handler.command in ("GET", "HEAD") and path != "/api/artifacts":
         artifact_id = path.rsplit("/", 1)[-1]
+        if (query or {}).get("detail") == ["1"]:
+            from server.api import _viewer_scope
+            from server.practices import list_replies
+            from server.reactions import decorate_replies
+            viewer, grouped = _viewer_scope(handler, conn)
+            items = read_artifacts(conn, "a.id=? AND a.deleted_at IS NULL", (artifact_id,), viewer, viewer_grouped=grouped)
+            if not items:
+                handler.send_json(404, {"error": "Artifact not found."})
+            else:
+                from server.reactions import viewer_permissions
+                items[0].update(viewer_permissions(handler, conn, viewer, grouped, items[0]["profileId"]))
+                comments = list_replies(conn, artifact_id, artifact=True)
+                handler.send_json(200, {"item": items[0], "replies": decorate_replies(conn, comments, viewer, viewer_grouped=grouped)})
+            return True
         row = conn.execute("SELECT a.*, p.display_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id WHERE a.id=?", (artifact_id,)).fetchone()
         if row is None:
             handler.send_json(404, {"error": "Artifact not found."})
         else:
             # The composer needs only this compact subject reference. Avoid
             # computing a collection address or returning editing metadata.
-            handler.send_json(200, {"item": {"id": artifact_id, "title": row["title"], "permalink": f"/artifacts/{artifact_id}", "removed": bool(row["deleted_at"])}})
+            handler.send_json(200, {"item": {"id": artifact_id, "title": row["title"], "category": row["category"], "permalink": f"/artifacts/{artifact_id}", "removed": bool(row["deleted_at"])}})
         return True
     if ((handler.command == "POST" and path != "/api/artifacts")
             or (handler.command in ("PATCH", "DELETE") and path == "/api/artifacts")):

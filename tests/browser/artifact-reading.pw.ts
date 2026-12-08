@@ -40,8 +40,9 @@ test('signed-out artifact collections and pages use the Practice reading column'
 })
 
 test('in-profile artifact entries use simple rows and retain the needed actions', async ({ page }) => {
-  await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: false } }))
+  await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId } }))
   await page.route(`**/api/profile/${profileId}`, route => route.fulfill({ json: { id: profileId, displayName: 'Ada', githubHandle: null, pictureUrl: null } }))
+  await page.route(`**/api/profile/${profileId}/practices`, route => route.fulfill({ json: { items: [] } }))
   await page.route(`**/api/profile/${profileId}/artifacts`, route => route.fulfill({ json: { items: [{
     id: artifactId, profileId, category: 'skill', title: 'Review a patch', name: 'Review a patch', slug: 'review-a-patch',
     sourceUrl: 'https://github.com/ada/skills', githubOwner: 'ada', githubRepo: 'skills', githubFolder: '',
@@ -49,11 +50,39 @@ test('in-profile artifact entries use simple rows and retain the needed actions'
   }], examples: { skill: [], bundle: [] } } }))
 
   await page.goto(`/#/profile/${profileId}`)
-  await page.getByRole('tab', { name: 'Skills' }).click()
-  const entry = page.locator('.artifact-entry')
+  await page.getByRole('tab', { name: 'Practices', exact: true }).click()
+  const entry = page.locator('.artifact-card')
   await expect(entry.getByRole('link', { name: 'Review a patch' })).toHaveAttribute('href', `/artifacts/${artifactId}`)
-  await expect(entry.getByRole('link', { name: 'Write a Practice about this' })).toHaveAttribute('href', `#/?about=${artifactId}`)
+  await expect(entry.getByText('Skill', { exact: true })).toBeVisible()
+  await expect(entry.getByRole('link', { name: 'Reply' })).toHaveAttribute('href', `#/?about=${artifactId}`)
   await expect(entry.getByRole('link', { name: 'Open artifact' })).toHaveCount(0)
+  const badge = entry.getByText('Skill', { exact: true })
+  const title = entry.getByRole('link', { name: 'Review a patch' })
+  const badgePrecedesTitle = await title.evaluate(element => {
+    const priorBadge = element.closest('.artifact-card')?.querySelector('.artifact-kind-badge')
+    return Boolean(priorBadge && (priorBadge.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING))
+  })
+  expect(badgePrecedesTitle).toBe(true)
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await expect(badge).toBeVisible()
+    await expect(title).toBeVisible()
+  }
+  await expect(entry.getByRole('link', { name: 'Edit' })).toBeVisible()
+  await expect(entry.getByRole('button', { name: 'Delete' })).toBeVisible()
+  await expect(entry.getByRole('button', { name: /^Like/ })).toBeVisible()
+  await expect(entry.getByRole('button', { name: /^Use it/ })).toBeVisible()
+  const commentBox = await entry.getByRole('link', { name: 'Comment' }).boundingBox()
+  const entryBox = await entry.boundingBox()
+  expect(commentBox).not.toBeNull()
+  expect(entryBox).not.toBeNull()
+  expect(entryBox!.y + entryBox!.height - (commentBox!.y + commentBox!.height)).toBeLessThan(20)
+  const actionBox = await entry.getByRole('link', { name: 'Edit' }).boundingBox()
+  const titleBox = await title.boundingBox()
+  expect(actionBox).not.toBeNull()
+  expect(titleBox).not.toBeNull()
+  expect(actionBox!.y).toBeLessThanOrEqual(titleBox!.y + 4)
   const style = await entry.evaluate(element => ({
     border: getComputedStyle(element).borderTopWidth,
     radius: getComputedStyle(element).borderRadius,

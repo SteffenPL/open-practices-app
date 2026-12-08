@@ -103,14 +103,23 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
                 if len(excerpt) > 180:
                     excerpt = excerpt[:177].rstrip() + "…"
                 summary = f"<p>{_escape(excerpt)}</p>" if excerpt else ""
-                entries += f'<li><a href="/#/practices/{_escape(row["id"])}">Practice</a> · {author_identity}{editor_identity} · <time>{_escape(row["published_at"])}</time>{summary}</li>'
+                practice_id = quote(row["id"], safe="")
+                attribution = (f'<div class="artifact-attribution-row"><p class="artifact-byline">{author_identity}</p>'
+                               f'<p class="artifact-byline artifact-edited-by">{editor_identity}</p>'
+                               '<nav class="artifact-owner-actions" data-action-owner aria-label="Practice owner actions"></nav></div>')
+                actions = (f'<nav class="artifact-live-actions" data-action-bar aria-label="Practice actions">'
+                           f'<a class="artifact-reply" href="/#/?parent={practice_id}"><span aria-hidden="true">→</span> Reply</a></nav>')
+                comment = f'<a class="artifact-comment" href="/#/practices/{practice_id}?comments=1">Comment</a>'
+                entries += (f'<li class="artifact-practice-entry" data-action-type="practices" data-action-id="{practice_id}">'
+                            f'{attribution}<div class="artifact-card-content"><p><a href="/#/practices/{practice_id}">Practice</a> · <time>{_escape(row["published_at"])}</time></p>'
+                            f'{summary}<footer class="artifact-interaction-footer">{actions}{comment}</footer></div></li>')
             groups.append(f'<section class="artifact-practice-group"><h3>{heading}</h3><ul>{entries}</ul></section>')
-    return '<section class="artifact-practices"><h2>Practices about this</h2>' + "".join(groups) + "</section>"
+    return '<section class="artifact-practices"><h2>Replies</h2>' + "".join(groups) + "</section>"
 
 
 def _page(title: str, body: str) -> str:
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            "<link rel=\"stylesheet\" href=\"/artifact.css\"><script src=\"/artifact-copy-link.js\" defer></script>"
+            "<link rel=\"stylesheet\" href=\"/artifact-theme.css\"><link rel=\"stylesheet\" href=\"/artifact.css\"><script src=\"/artifact-copy-link.js\" defer></script>"
             f"<title>{_escape(title)} · Open Practices</title></head><body><header class=\"artifact-site-header\"><a href=\"/\">Open Practices</a></header>"
             f"<main class=\"artifact-main\">{body}</main></body></html>")
 
@@ -296,12 +305,17 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
     edited = f'<p class="artifact-byline artifact-edited-by">Edited by {editor_identity}</p>' if editor else ""
     addresses = (f'<div class="artifact-addresses">{address}'
                  f'<p class="artifact-permalink">Permanent link: <a href="{link}">{link}</a></p></div>')
-    actions = (f'<nav class="artifact-actions" aria-label="Artifact actions">'
-               f'<a href="/#/?about={quote(row["id"], safe="")}">Write a Practice about this</a>'
+    category_label = "Bundle" if row["category"] == "bundle" else "Skill"
+    artifact_id = quote(row["id"], safe="")
+    actions = (f'<nav class="artifact-actions" aria-label="Artifact links">'
                f'<button type="button" data-copy-link="{link}">Copy link</button></nav>')
-    body = (f'<article class="artifact-document"><header class="artifact-document-header"><h1>{_escape(title)}</h1>'
-            f'{attribution}{edited}{description}</header>{source}{fallback}{human_docs}{addresses}{actions}'
-            f'{_referring_practices_html(conn, row)}</article>')
+    comments = f'<a class="artifact-comment" href="/#/artifacts/{artifact_id}?comments=1">Comment</a>'
+    body = (f'<article class="artifact-document" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><header class="artifact-document-header">'
+            f'<div class="artifact-attribution-row">{attribution}{edited}<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav></div>'
+            f'<div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(row["category"])}">{category_label}</span><h1>{_escape(title)}</h1></div>{description}</div></header>'
+            f'<div class="artifact-card-content">{source}{fallback}{human_docs}{addresses}{actions}</div>'
+            f'<footer class="artifact-card-content artifact-interaction-footer"><nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions"><a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>{comments}</footer>'
+            f'<div class="artifact-card-content">{_referring_practices_html(conn, row)}</div></article>')
     _send_html(handler, 200, _page(title, body))
 
 
@@ -465,7 +479,14 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
                     editor_name = row["editor_bot_name"] if editor_is_bot else row["editor_profile_name"]
                     editor_picture = row["editor_bot_picture"] if editor_is_bot else row["editor_profile_picture"]
                     attribution += f'<p class="artifact-byline">Edited by {_actor_identity(editor_name or "Open Practices contributor", row["editor_profile_id"] or row["profile_id"], editor_picture, bot=bool(editor_is_bot), owner_name=row["editor_profile_name"] or row["display_name"])}</p>'
-            entries.append(f'<li class="artifact-list-entry"><h2><a href="{short}">{_escape(row["title"])}</a></h2>{attribution}{_source_link(row)}<p class="artifact-permalink">Permanent link: <a href="/artifacts/{_escape(row["id"])}">/artifacts/{_escape(row["id"])}</a></p></li>')
+            category = row["category"]
+            label = "Bundle" if category == "bundle" else "Skill"
+            artifact_id = quote(row["id"], safe="")
+            actions = (f'<nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions">'
+                       f'<a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>')
+            owner_actions = '<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav>'
+            comments = f'<a class="artifact-comment" href="/#/artifacts/{artifact_id}?comments=1">Comment</a>'
+            entries.append(f'<li class="artifact-list-entry" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><div class="artifact-attribution-row">{attribution}{owner_actions}</div><div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(category)}">{label}</span><h2><a href="{short}">{_escape(row["title"])}</a></h2></div>{_source_link(row)}<p class="artifact-permalink">Permanent link: <a href="/artifacts/{_escape(row["id"])}">/artifacts/{_escape(row["id"])}</a></p><footer class="artifact-interaction-footer">{actions}{comments}</footer></div></li>')
         heading = f"{profile['display_name'] or 'Contributor'}’s {collection_name.title()}"
         content = "".join(entries) if entries else f"<li class=\"artifact-list-entry\"><p>No {collection_name} published yet.</p></li>"
         body = f'<section class="artifact-collection"><h1>{_escape(heading)}</h1><ul class="artifact-list">{content}</ul></section>'

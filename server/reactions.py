@@ -13,10 +13,10 @@ def _now() -> str:
 
 
 def _is_deleted(conn: sqlite3.Connection, target_type: str, target_id: str) -> bool:
-    table = "practices" if target_type == "practice" else "practice_replies"
+    table = {"practice": "practices", "artifact": "artifacts", "reply": "practice_replies"}[target_type]
     columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
     if "deleted_at" not in columns:
-        return False
+        return conn.execute(f"SELECT 1 FROM {table} WHERE id=?", (target_id,)).fetchone() is None
     row = conn.execute(f"SELECT deleted_at FROM {table} WHERE id=?", (target_id,)).fetchone()
     return row is None or row["deleted_at"] is not None
 
@@ -26,17 +26,17 @@ def _viewer_members(conn: sqlite3.Connection, viewer_id: str | None, grouped: bo
     return set(member_ids(conn, viewer_id) if grouped else [viewer_id]) if viewer_id else set()
 
 
-def decorate_practices(conn: sqlite3.Connection, items: list[dict], viewer_id: str | None = None, *, viewer_grouped: bool = True) -> list[dict]:
+def decorate_items(conn: sqlite3.Connection, items: list[dict], target_type: str, viewer_id: str | None = None, *, viewer_grouped: bool = True) -> list[dict]:
     from server.groups import primary_id
     viewer_members = _viewer_members(conn, viewer_id, viewer_grouped)
     for item in items:
-        if _is_deleted(conn, "practice", item["id"]):
+        if _is_deleted(conn, target_type, item["id"]):
             item["like_count"] = 0; item["liked_by_me"] = False
             item["use_count"] = 0; item["used_by_me"] = False; item["used_at"] = None
             continue
         rows = conn.execute(
-            "SELECT reaction, profile_id, created_at FROM practice_reactions WHERE target_type='practice' AND target_id=?",
-            (item["id"],),
+            "SELECT reaction, profile_id, created_at FROM practice_reactions WHERE target_type=? AND target_id=?",
+            (target_type, item["id"]),
         ).fetchall()
         likes = [row for row in rows if row["reaction"] == "like"]
         uses = [row for row in rows if row["reaction"] == "use"]
@@ -47,6 +47,10 @@ def decorate_practices(conn: sqlite3.Connection, items: list[dict], viewer_id: s
         item["used_by_me"] = mine is not None
         item["used_at"] = mine["created_at"] if mine else None
     return items
+
+
+def decorate_practices(conn, items, viewer_id=None, *, viewer_grouped=True):
+    return decorate_items(conn, items, "practice", viewer_id, viewer_grouped=viewer_grouped)
 
 
 def decorate_replies(conn: sqlite3.Connection, items: list[dict], viewer_id: str | None = None, *, viewer_grouped: bool = True) -> list[dict]:
@@ -97,27 +101,58 @@ def list_used(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None =
     members = member_ids(conn, profile_id)
     marks = ",".join("?" for _ in members)
     rows = conn.execute(
-        f"SELECT target_id, MIN(created_at) AS created_at FROM practice_reactions WHERE profile_id IN ({marks}) AND target_type='practice' AND reaction='use' GROUP BY target_id ORDER BY created_at DESC, target_id",
+        f"SELECT target_id, target_type, MIN(created_at) AS created_at FROM practice_reactions WHERE profile_id IN ({marks}) AND reaction='use' GROUP BY target_id, target_type ORDER BY created_at DESC, target_id",
         members,
     ).fetchall()
+    from server.artifacts import read_artifacts
     result = []
     for row in rows:
-        if _is_deleted(conn, "practice", row["target_id"]):
-            continue
-        item = get_practice(conn, row["target_id"])
-        if item is not None:
+        if row["target_type"] == "artifact":
+            items = read_artifacts(conn, "a.id=? AND a.deleted_at IS NULL", (row["target_id"],), viewer_id, viewer_grouped=viewer_grouped)
+            item = items[0] if items else None
+        else:
+            item = get_practice(conn, row["target_id"])
+            if item and not item["deleted"]:
+                decorate_practices(conn, [item], viewer_id, viewer_grouped=viewer_grouped)
+            else:
+                continue
+        if item:
             item["used_at"] = row["created_at"]
             result.append(item)
-    timestamps = {item["id"]: item["used_at"] for item in result}
-    decorate_practices(conn, result, viewer_id, viewer_grouped=viewer_grouped)
-    for item in result:
-        item["used_at"] = timestamps[item["id"]]
     return result
 
 
+def viewer_permissions(handler, conn, viewer, grouped, owner):
+    from server.api import _bearer_actor
+    from server.groups import member_ids
+    actor = _bearer_actor(handler, conn)
+    writable = bool(viewer) and (not actor or actor["tier"] != "read-only")
+    owners = member_ids(conn, viewer) if viewer and grouped else [viewer]
+    return {"viewer_can_edit": writable and owner in owners, "viewer_can_react": writable}
+
+
+def _send_item_actions(handler, conn, collection, item_id):
+    from server.api import _viewer_scope
+    table, owner_column, kind = (("artifacts", "profile_id", "artifact") if collection == "artifacts"
+                                 else ("practices", "author_profile_id", "practice"))
+    row = conn.execute(f"SELECT {owner_column} FROM {table} WHERE id=? AND deleted_at IS NULL", (item_id,)).fetchone()
+    if row is None:
+        handler.send_json(404, {"error": "Item not found."})
+        return
+    viewer, grouped = _viewer_scope(handler, conn)
+    item = {"id": item_id, **viewer_permissions(handler, conn, viewer, grouped, row[0])}
+    decorate_items(conn, [item], kind, viewer, viewer_grouped=grouped)
+    handler.send_json(200, {"item": item})
+
+
 def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> bool:
+    if handler.command in ("GET", "HEAD") and query.get("actions") == ["1"]:
+        target = re.fullmatch(r"/api/(practices|artifacts)/([0-9a-fA-F-]{36})", path)
+        if target:
+            _send_item_actions(handler, conn, *target.groups())
+            return True
     collection = re.fullmatch(r"/api/profile/([^/]+)/used", path)
-    reaction_route = re.fullmatch(r"/api/(practices|replies)/([^/]+)/(like|use)", path)
+    reaction_route = re.fullmatch(r"/api/(practices|replies|artifacts)/([^/]+)/(like|use)", path)
     if not collection and not reaction_route:
         return False
     from server import google_login
@@ -144,8 +179,8 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         handler.send_json(200, {"items": list_used(conn, profile_id, viewer_id, viewer_grouped=viewer_grouped)})
         return True
     kind, target_id, reaction = reaction_route.groups()
-    target_type = "practice" if kind == "practices" else "reply"
-    if not _ID.fullmatch(target_id) or (reaction == "use" and target_type != "practice"):
+    target_type = {"practices": "practice", "artifacts": "artifact", "replies": "reply"}[kind]
+    if not _ID.fullmatch(target_id) or (reaction == "use" and target_type == "reply"):
         handler.send_json(404, {"error": "Reaction target not found."}); return True
     from server.api import _bearer_actor
     actor = _bearer_actor(handler, conn, write=True)
@@ -166,12 +201,6 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         handler.send_json(401, {"error": "Sign in to react."}); return True
     if reaction_route and handler.command not in ("POST", "DELETE"):
         handler.send_response(405); handler.send_header("Allow", "POST, DELETE"); handler.end_headers(); return True
-    if target_type == "practice":
-        target = conn.execute("SELECT id FROM practices WHERE id=?", (target_id,)).fetchone()
-    else:
-        target = conn.execute("SELECT id FROM practice_replies WHERE id=?", (target_id,)).fetchone()
-    if target is None:
-        handler.send_json(404, {"error": "Reaction target not found."}); return True
     if _is_deleted(conn, target_type, target_id):
         handler.send_json(404, {"error": "Reaction target not found."}); return True
     result = set_reaction(conn, profile["id"], target_type, target_id, reaction, handler.command == "POST", grouped=actor is None)

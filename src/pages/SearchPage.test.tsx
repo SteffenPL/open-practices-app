@@ -5,7 +5,7 @@ import App from '../App'
 afterEach(() => { cleanup(); window.location.hash = ''; vi.restoreAllMocks() })
 
 describe('public URL search', () => {
-  it('searches by destination and links to a reply and a listing folder', async () => {
+  it('searches by destination and links to a comment and a listing folder', async () => {
     const practiceId = 'practice-123'
     const replyId = 'reply-456'
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
@@ -24,10 +24,10 @@ describe('public URL search', () => {
     fireEvent.change(await screen.findByLabelText('Tool, repository, or folder URL'), { target: { value: 'https://github.com/owner/repo/tree/main/tools/alpha' } })
     fireEvent.click(screen.getByRole('button', { name: 'Search' }))
 
-    expect((await screen.findByRole('link', { name: 'Open this reply' })).getAttribute('href')).toBe(`#/practices/${practiceId}?reply=${replyId}`)
+    expect((await screen.findByRole('link', { name: 'Link to comment' })).getAttribute('href')).toBe(`#/practices/${practiceId}?reply=${replyId}`)
     expect(screen.getByRole('heading', { name: 'Practices' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Replies' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Comments' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Skills and Bundles' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Open tools\/alpha on GitHub/ }).getAttribute('href')).toBe('https://github.com/owner/repo/tree/main/tools/alpha')
+    expect(screen.getByRole('link', { name: 'tools/alpha' }).getAttribute('href')).toBe('https://github.com/owner/repo/tree/main/tools/alpha')
   })
 })

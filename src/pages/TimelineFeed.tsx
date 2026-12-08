@@ -2,7 +2,7 @@ import './timeline.css'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAppDataSource, useFeedPreviewScenario } from '../data/app-data-source'
-import { PracticeCard, PracticeEditor, type ArtifactSubject, type PracticeItem, type ReplyItem } from './PracticeEditor'
+import { PracticeBody, PracticeCard, PracticeEditor, type ArtifactSubject, type PracticeItem, type ReplyItem } from './PracticeEditor'
 import { PracticeDiscussion } from './PracticePage'
 import type { FeedPreviewScenario } from './feed-preview-fixtures'
 
@@ -11,10 +11,12 @@ type FeedDiscussion = { id: string; item: PracticeItem | null; replies: ReplyIte
 export function TimelineFeed() {
   const dataSource = useAppDataSource()
   const scenario = useFeedPreviewScenario(dataSource)
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const sourceUrl = searchParams.get('source') || undefined
   const aboutId = searchParams.get('about') || undefined
+  const parentPracticeId = searchParams.get('parent') || undefined
   const [subjectArtifact, setSubjectArtifact] = useState<ArtifactSubject | null>(null)
+  const [parentContext, setParentContext] = useState<PracticeItem | null>(null)
   const [subjectError, setSubjectError] = useState('')
   const [items, setItems] = useState<PracticeItem[]>([])
   const itemsRef = useRef<PracticeItem[]>([])
@@ -23,8 +25,31 @@ export function TimelineFeed() {
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [discussion, setDiscussion] = useState<FeedDiscussion | null>(null)
+  const [composing, setComposing] = useState(Boolean(sourceUrl || aboutId || parentPracticeId))
   const discussionRef = useRef<FeedDiscussion | null>(null)
   const discussionRequest = useRef<AbortController | null>(null)
+  const composerRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (sourceUrl || aboutId || parentPracticeId) setComposing(true)
+  }, [sourceUrl, aboutId, parentPracticeId])
+  useEffect(() => {
+    if (!parentPracticeId) { setParentContext(null); return }
+    const existing = items.find(item => item.id === parentPracticeId)
+    if (existing) { setParentContext(existing); return }
+    let active = true
+    void dataSource.request(`/api/practices/${encodeURIComponent(parentPracticeId)}`, { headers: { Accept: 'application/json' } })
+      .then(async response => response.ok ? await response.json() : null)
+      .then(payload => { if (active) setParentContext(payload?.item as PracticeItem || null) })
+      .catch(() => { if (active) setParentContext(null) })
+    return () => { active = false }
+  }, [dataSource, parentPracticeId, items])
+  useEffect(() => {
+    if (!composing || !(sourceUrl || aboutId || parentPracticeId)) return
+    window.setTimeout(() => {
+      composerRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+      composerRef.current?.focus({ preventScroll: true })
+    }, 0)
+  }, [composing, sourceUrl, aboutId, parentPracticeId])
   function updateDiscussion(value: FeedDiscussion | null) {
     discussionRef.current = value
     setDiscussion(value)
@@ -42,10 +67,10 @@ export function TimelineFeed() {
     try {
       const response = await dataSource.request(`/api/practices/${encodeURIComponent(id)}`, { headers: { Accept: 'application/json' }, signal: controller.signal })
       const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error || 'Could not load replies.')
+      if (!response.ok) throw new Error(payload.error || 'Could not load comments.')
       if (!controller.signal.aborted && discussionRef.current?.id === id) updateDiscussion({ id, item: payload.item as PracticeItem, replies: (payload.replies ?? []) as ReplyItem[], loading: false })
     } catch (cause) {
-      if (!controller.signal.aborted && discussionRef.current?.id === id) updateDiscussion({ id, item: null, replies: [], loading: false, error: cause instanceof Error ? cause.message : 'Could not load replies.' })
+      if (!controller.signal.aborted && discussionRef.current?.id === id) updateDiscussion({ id, item: null, replies: [], loading: false, error: cause instanceof Error ? cause.message : 'Could not load comments.' })
     }
   }
   async function load(last?: PracticeItem) {
@@ -76,7 +101,7 @@ export function TimelineFeed() {
         const payload = await response.json()
         if (!response.ok || !payload.item) throw new Error(payload.error || 'Could not load this artifact.')
         if (payload.item.removed) throw new Error('This artifact has been removed.')
-        if (active) setSubjectArtifact({ id: payload.item.id, title: payload.item.title, permalink: payload.item.permalink, removed: false })
+        if (active) setSubjectArtifact({ id: payload.item.id, title: payload.item.title, permalink: payload.item.permalink, removed: false, category: payload.item.category })
       })
       .catch(cause => { if (active) setSubjectError(cause instanceof Error ? cause.message : 'Could not load this artifact.') })
     return () => { active = false }
@@ -91,8 +116,22 @@ export function TimelineFeed() {
   return <main className="timeline-page">
     <div className={`timeline-shell${discussion ? ' has-discussion' : ''}`}>
       <div className="timeline-main">
-      <header className="feed-heading"><h1>Feed</h1>{dataSource.mode === 'preview' && <label className="preview-scenario-picker">Example state<select aria-label="Feed example state" value={scenario} onChange={event => dataSource.setScenario(event.target.value as FeedPreviewScenario)}><option value="typical">Typical feed</option><option value="long">Long content</option><option value="empty">Empty feed</option><option value="linked-parent">Practice responding to a Skill</option></select></label>}</header>
-      {aboutId && !subjectArtifact ? <p role={subjectError ? 'alert' : 'status'}>{subjectError || 'Loading artifact…'}</p> : <PracticeEditor key={subjectArtifact?.id || sourceUrl || 'blank'} onPublished={addPublished} subjectArtifact={subjectArtifact} sourceUrl={sourceUrl} />}
+      <header className="feed-heading">
+        <h1>Feed</h1>
+        <button className="create-button" type="button" aria-expanded={composing} onClick={() => {
+          if (composing) setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('source'); next.delete('about'); next.delete('parent'); return next })
+          setComposing(!composing)
+        }}>
+          {composing ? 'Cancel' : <><span aria-hidden="true">＋</span> New post</>}
+        </button>
+        {dataSource.mode === 'preview' && <label className="preview-scenario-picker">Example state<select aria-label="Feed example state" value={scenario} onChange={event => dataSource.setScenario(event.target.value as FeedPreviewScenario)}><option value="typical">Typical feed</option><option value="long">Long content</option><option value="empty">Empty feed</option><option value="linked-parent">Practice responding to a Skill</option></select></label>}
+      </header>
+      {composing && <div ref={composerRef} tabIndex={-1}>
+        {aboutId && !subjectArtifact ? <p role={subjectError ? 'alert' : 'status'}>{subjectError || 'Loading artifact…'}</p> : <>
+        {parentPracticeId && parentContext && <aside className="practice-parent-preview"><span className="practice-parent-label">Reply to this Practice</span><strong className="practice-parent-title">{parentContext.author.display_name}</strong><div className="practice-parent-excerpt"><PracticeBody body={parentContext.body} /></div></aside>}
+        <PracticeEditor key={subjectArtifact?.id || sourceUrl || parentPracticeId || 'blank'} onPublished={item => { addPublished(item); setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('source'); next.delete('about'); next.delete('parent'); return next }); setComposing(false) }} subjectArtifact={subjectArtifact} sourceUrl={sourceUrl} parentPracticeId={parentPracticeId} />
+        </>}
+      </div>}
       <section className="timeline-feed" aria-label="Practices">
         {loading && <p className="timeline-empty" role="status">Loading practices…</p>}
         {error && <p className="timeline-error" role="alert">{error}</p>}
@@ -106,9 +145,9 @@ export function TimelineFeed() {
       </section>
       </div>
       {discussion && <div className="feed-discussion-slot">
-        {discussion.loading && <aside className="discussion-panel" aria-label="Discussion"><p role="status">Loading replies…</p></aside>}
+        {discussion.loading && <aside className="discussion-panel" aria-label="Comments"><p role="status">Loading comments…</p></aside>}
         {discussion.error && <aside className="discussion-panel" aria-label="Discussion"><p role="alert">{discussion.error}</p></aside>}
-        {discussion.item && <PracticeDiscussion focusOnMount id={discussion.id} replies={discussion.replies} deleted={discussion.item.deleted} onRepliesChange={update => {
+        {discussion.item && <PracticeDiscussion focusOnMount id={discussion.id} item={discussion.item} replies={discussion.replies} deleted={discussion.item.deleted} onRepliesChange={update => {
           const currentDiscussion = discussionRef.current
           if (!currentDiscussion || currentDiscussion.id !== discussion.id) return
           const replies = update(currentDiscussion.replies)

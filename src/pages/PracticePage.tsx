@@ -4,13 +4,54 @@ import { Attribution, PracticeCard, PracticeBody, PracticeEditor, ReactionAction
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
 
-export function PracticeDiscussion({ id, replies, deleted = false, focusOnMount = false, onRepliesChange }: { id: string; replies: ReplyItem[]; deleted?: boolean; focusOnMount?: boolean; onRepliesChange: (update: (current: ReplyItem[]) => ReplyItem[]) => void }) {
+export function CommentCard({ comment, articleId, artifact = false, onChange, onComment }: { comment: ReplyItem; articleId: string; artifact?: boolean; onChange?: (comment: ReplyItem) => void; onComment?: (id: string) => void }) {
   const { session } = usePublicSession()
   const dataSource = useAppDataSource()
-  const [searchParams, setSearchParams] = useSearchParams()
-  const panelRef = useRef<HTMLElement>(null)
+  const [searchParams] = useSearchParams()
+  const [current, setCurrent] = useState(comment)
   const [editingReply, setEditingReply] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
+  useEffect(() => setCurrent(comment), [comment])
+  const articlePath = `/${artifact ? 'artifacts' : 'practices'}/${encodeURIComponent(articleId)}`
+  const commentsEndpoint = `/api/${artifact ? 'artifacts' : 'practices'}/${encodeURIComponent(articleId)}/${artifact ? 'comments' : 'replies'}`
+  const editUrl = `${commentsEndpoint}/${encodeURIComponent(current.id)}`
+  const isOwner = session?.signedIn && (session.profileId === current.author.id || session.ownedProfileIds?.includes(current.author.id))
+  const ownerActions = isOwner && !current.deleted ? <>{dataSource.mode === 'preview'
+    ? <button type="button" disabled title="Editing is unavailable in preview">Edit</button>
+    : <button type="button" onClick={() => setEditingReply(editingReply === current.id ? null : current.id)}>{editingReply === current.id ? 'Cancel edit' : 'Edit'}</button>}
+    {dataSource.mode === 'preview'
+      ? <button type="button" disabled title="Deletion is unavailable in preview">Delete</button>
+      : <button type="button" onClick={async () => {
+        if (!window.confirm('Delete this comment?')) return
+        const response = await dataSource.request(editUrl, { method: 'DELETE', credentials: 'same-origin' })
+        if (response.ok) {
+          const deletedComment = { ...current, body: null, deleted: true }
+          setCurrent(deletedComment)
+          onChange?.(deletedComment)
+        }
+        else setActionError('Could not delete this comment.')
+      }}>Delete</button>}</> : null
+  const commentId = `${artifact ? 'artifact-comment' : 'reply'}-${current.id}`
+  return <article className={`discussion-reply${searchParams.get('reply') === current.id ? ' discussion-reply-target' : ''}`} id={commentId}>
+    {current.reply_to_id && <p className="reply-target">Comment on <Link to={`${articlePath}?reply=${encodeURIComponent(current.reply_to_id)}`}>an earlier comment</Link></p>}
+    <Attribution author={current.author} editor={current.editor} publishedAt={current.published_at} actions={ownerActions} />
+    {editingReply === current.id && current.body ? <PracticeEditor initialBody={current.body} editUrl={editUrl} onPublished={updated => {
+      if ('practice_id' in updated || 'artifact_id' in updated) {
+        setCurrent(updated as ReplyItem)
+        onChange?.(updated as ReplyItem)
+      }
+      setEditingReply(null)
+    }} /> : current.deleted ? <p className="practice-deleted">Comment deleted</p> : <PracticeBody body={current.body} />}
+    {!current.deleted && <footer><Link to={`${articlePath}?reply=${encodeURIComponent(current.id)}`}>Link to comment</Link>{onComment
+      ? <button type="button" onClick={() => onComment(current.id)}>Comment on this</button>
+      : <Link to={`${articlePath}?reply=${encodeURIComponent(current.id)}`}>Comment on this</Link>}<ReactionActions target="replies" id={current.id} likeCount={current.like_count ?? 0} liked={current.liked_by_me ?? false} /></footer>}
+    {actionError && <p className="composer-error" role="alert">{actionError}</p>}
+  </article>
+}
+
+export function PracticeDiscussion({ id, replies, item, deleted = false, artifact = false, showOriginal = true, focusOnMount = false, onRepliesChange }: { id: string; replies: ReplyItem[]; item?: PracticeItem; deleted?: boolean; artifact?: boolean; showOriginal?: boolean; focusOnMount?: boolean; onRepliesChange: (update: (current: ReplyItem[]) => ReplyItem[]) => void }) {
+  const panelRef = useRef<HTMLElement>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
   const requestedReplyTo = searchParams.get('reply') || undefined
   // The reply query is shared with feed-level state. Only honor it when the
   // target belongs to this Practice's reply list, so switching feed panels
@@ -18,8 +59,14 @@ export function PracticeDiscussion({ id, replies, deleted = false, focusOnMount 
   const replyTo = requestedReplyTo && replies.some(reply => reply.id === requestedReplyTo) ? requestedReplyTo : undefined
   useEffect(() => {
     if (!replyTo || !replies.some(reply => reply.id === replyTo)) return
-    window.setTimeout(() => document.getElementById(`reply-${replyTo}`)?.scrollIntoView?.({ block: 'center' }), 0)
-  }, [replyTo, replies])
+    window.setTimeout(() => document.getElementById(`${artifact ? 'artifact-comment' : 'reply'}-${replyTo}`)?.scrollIntoView?.({ block: 'center' }), 0)
+  }, [replyTo, replies, artifact])
+  useEffect(() => {
+    if (searchParams.get('comments') !== '1') return
+    const panel = panelRef.current
+    if (!panel) return
+    window.setTimeout(() => { panel.scrollIntoView?.({ block: 'start' }); panel.focus({ preventScroll: true }) }, 0)
+  }, [searchParams, replies.length])
   useEffect(() => {
     if (!focusOnMount || !window.matchMedia || !window.matchMedia('(max-width: 760px)').matches) return
     const panel = panelRef.current
@@ -27,18 +74,13 @@ export function PracticeDiscussion({ id, replies, deleted = false, focusOnMount 
     panel.scrollIntoView?.({ block: 'start' })
     panel.focus({ preventScroll: true })
   }, [focusOnMount, id])
-  return <aside ref={panelRef} tabIndex={-1} className="discussion-panel" aria-label="Discussion">
+  return <aside ref={panelRef} id="discussion-panel" tabIndex={-1} className="discussion-panel" aria-label="Comments">
     <section className="discussion">
-      <h2>Replies</h2>
-      {replies.map(reply => <article className={`discussion-reply${replyTo === reply.id ? ' discussion-reply-target' : ''}`} id={`reply-${reply.id}`} key={reply.id}>
-        {reply.reply_to_id && <p className="reply-target">Reply to <Link to={`/practices/${id}?reply=${reply.reply_to_id}`}>an earlier reply</Link></p>}
-        <Attribution author={reply.author} editor={reply.editor} publishedAt={reply.published_at} />
-        {editingReply === reply.id && reply.body ? <PracticeEditor initialBody={reply.body} editUrl={`/api/practices/${id}/replies/${reply.id}`} onPublished={updated => { if ('practice_id' in updated) onRepliesChange(current => current.map(entry => entry.id === reply.id ? updated : entry)); setEditingReply(null) }} /> : reply.deleted ? <p className="practice-deleted">Reply deleted</p> : <PracticeBody body={reply.body} />}
-        <footer><Link to={`/practices/${id}?reply=${reply.id}`}>Link to reply</Link>{!reply.deleted && <button type="button" onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('reply', reply.id); return next })}>Reply to this</button>}{(session?.profileId === reply.author.id || session?.ownedProfileIds?.includes(reply.author.id)) && !reply.deleted && <>{dataSource.mode === 'preview' ? <button type="button" disabled title="Editing is unavailable in preview">Edit</button> : <button type="button" onClick={() => setEditingReply(editingReply === reply.id ? null : reply.id)}>{editingReply === reply.id ? 'Cancel edit' : 'Edit'}</button>}{dataSource.mode === 'preview' ? <button type="button" disabled title="Deletion is unavailable in preview">Delete</button> : <button type="button" onClick={async () => { if (!window.confirm('Delete this reply?')) return; const response = await dataSource.request(`/api/practices/${id}/replies/${reply.id}`, { method: 'DELETE', credentials: 'same-origin' }); if (response.ok) onRepliesChange(current => current.map(entry => entry.id === reply.id ? { ...entry, body: null, deleted: true } : entry)); else setActionError('Could not delete this reply.') }}>Delete</button>}</>}{!reply.deleted && <ReactionActions target="replies" id={reply.id} likeCount={reply.like_count ?? 0} liked={reply.liked_by_me ?? false} />}</footer>
-      </article>)}
-      {actionError && <p className="composer-error" role="alert">{actionError}</p>}
-      {!deleted && <PracticeEditor key={replyTo ?? 'discussion'} discussionId={id} replyToId={replyTo} onPublished={published => {
-        if ('practice_id' in published) onRepliesChange(current => [...current, published])
+      {!artifact && showOriginal && item && <div className="discussion-original"><Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} /><div className="practice-card-content"><PracticeBody body={item.body} /></div></div>}
+      <h2>Comments</h2>
+      {replies.map(reply => <CommentCard key={reply.id} comment={reply} articleId={id} artifact={artifact} onChange={update => onRepliesChange(current => current.map(entry => entry.id === update.id ? update : entry))} onComment={commentId => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('reply', commentId); return next })} />)}
+      {!deleted && <PracticeEditor key={replyTo ?? 'discussion'} discussionId={artifact ? undefined : id} commentArtifactId={artifact ? id : undefined} replyToId={replyTo} onPublished={published => {
+        if ('practice_id' in published || 'artifact_id' in published) onRepliesChange(current => [...current, published as ReplyItem])
         setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('reply'); return next })
       }} />}
     </section>
@@ -52,10 +94,10 @@ export function PracticePage() {
 
 function DiscussionPage({ id }: { id: string }) {
   const dataSource = useAppDataSource()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [item, setItem] = useState<PracticeItem | null>(null)
   const [replies, setReplies] = useState<ReplyItem[]>([])
   const [children, setChildren] = useState<PracticeItem[]>([])
-  const [showPracticeComposer, setShowPracticeComposer] = useState(false)
   const [state, setState] = useState<'loading' | 'missing' | 'ready' | 'error'>('loading')
   useEffect(() => {
     let active = true
@@ -76,17 +118,11 @@ function DiscussionPage({ id }: { id: string }) {
     {state === 'missing' && <p className="timeline-empty">Practice not found.</p>}
     {state === 'ready' && item && <div className="practice-detail-layout">
       <div className="practice-detail-content">
-        {item.parent_permalink && <p className="practice-parent">Response to <Link to={item.parent_permalink.replace('/#', '')}>the parent Practice</Link></p>}
-        <PracticeCard key={item.id} item={item} showReplies={false} onDeleted={() => setItem({ ...item, body: null, deleted: true })} />
+        <PracticeCard key={item.id} item={item} commentCountOverride={replies.length} initialEditing={searchParams.get('edit') === '1'} onEditingChange={editing => setSearchParams(previous => { const next = new URLSearchParams(previous); if (editing) next.set('edit', '1'); else next.delete('edit'); return next })} onDeleted={() => setItem({ ...item, body: null, deleted: true })} />
         {!item.deleted && <p className="practice-parent">{dataSource.mode === 'preview' ? <span className="muted" aria-disabled="true">Use in coding session (unavailable in preview)</span> : <a href={`/api/practices/${encodeURIComponent(id)}/context`}>Use in coding session</a>}</p>}
-        {!item.deleted && <div className="practice-response-action"><button type="button" onClick={() => setShowPracticeComposer(value => !value)}>Reply with a practice</button></div>}
-        {!item.deleted && showPracticeComposer && <PracticeEditor parentPracticeId={id} onPublished={published => {
-          if ('parent_practice_id' in published) setChildren(current => [published, ...current])
-          setShowPracticeComposer(false)
-        }} />}
-        {children.length > 0 && <section aria-label="Practices responding to this one" className="linked-practices"><h2>Practices responding to this one</h2>{children.map(child => <PracticeCard key={child.id} item={child} />)}</section>}
+        {children.length > 0 && <section aria-label="Replies" className="linked-practices"><h2>Replies</h2>{children.map(child => <PracticeCard key={child.id} item={child} />)}</section>}
       </div>
-      <PracticeDiscussion id={id} replies={replies} deleted={item.deleted} onRepliesChange={setReplies} />
+      <PracticeDiscussion id={id} item={item} showOriginal={false} replies={replies} deleted={item.deleted} onRepliesChange={setReplies} />
     </div>}
   </div></main>
 }

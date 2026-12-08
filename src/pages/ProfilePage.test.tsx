@@ -10,8 +10,11 @@ describe('profile identity', () => {
       const url = String(input)
       if (url === '/auth/session') return new Response(JSON.stringify({ signedIn: false }), { status: 200 })
       if (url === '/api/profile/profile-123') return new Response(JSON.stringify({ id: 'profile-123', displayName: 'Ada Lovelace', githubHandle: 'ada-dev', pictureUrl: 'https://images.example/ada.png' }), { status: 200 })
-      if (url.includes('/artifacts')) return new Response(JSON.stringify({ items: [], examples: { skill: [{ name: 'Example skill one', url: 'https://github.com/one/skill' }, { name: 'Example skill two', url: 'https://github.com/two/skill' }], bundle: [{ name: 'Example bundle one', url: 'https://github.com/one/bundle' }, { name: 'Example bundle two', url: 'https://github.com/two/bundle' }] } }), { status: 200 })
-      if (url.includes('/artifacts')) return new Response(JSON.stringify({ items: [], examples: { skill: [{ name: 'Example skill one', url: 'https://github.com/one/skill' }, { name: 'Example skill two', url: 'https://github.com/two/skill' }], bundle: [{ name: 'Example bundle one', url: 'https://github.com/one/bundle' }, { name: 'Example bundle two', url: 'https://github.com/two/bundle' }] } }), { status: 200 })
+      if (url === '/api/profile/profile-123/practices') return new Response(JSON.stringify({ items: [] }), { status: 200 })
+      if (url.includes('/artifacts')) return new Response(JSON.stringify({ items: [
+        { id: 'skill-1', category: 'skill', name: 'Example skill one', title: 'Example skill one', githubOwner: 'one', githubRepo: 'skill' },
+        { id: 'bundle-1', category: 'bundle', name: 'Example bundle one', title: 'Example bundle one', githubOwner: 'one', githubRepo: 'bundle' },
+      ], examples: { skill: [], bundle: [] } }), { status: 200 })
       return new Response('{}', { status: 404 })
     })
     window.location.hash = '#/profile/profile-123'
@@ -19,34 +22,34 @@ describe('profile identity', () => {
     expect(await screen.findByRole('heading', { name: 'Ada Lovelace' })).toBeTruthy()
     expect(screen.getByText('@ada-dev')).toBeTruthy()
     expect(screen.getByRole('img', { name: 'Ada Lovelace' }).getAttribute('src')).toBe('https://images.example/ada.png')
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Feed', 'Practices', 'Skills', 'Bundles', 'Used Practices'])
-    fireEvent.click(screen.getByRole('tab', { name: 'Skills' }))
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Feed', 'Practices', 'Used Practices'])
+    fireEvent.click(screen.getByRole('tab', { name: 'Practices' }))
     expect(await screen.findByText('Example skill one')).toBeTruthy()
-    expect(screen.getByText('Example skill two')).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: 'Bundles' }))
-    expect(await screen.findByText('Example bundle one')).toBeTruthy()
-    expect(screen.getByText('Example bundle two')).toBeTruthy()
+    expect(screen.getByText('Example bundle one')).toBeTruthy()
+    expect(screen.getByText('Skill', { exact: true })).toBeTruthy()
+    expect(screen.getByText('Bundle', { exact: true })).toBeTruthy()
   })
 
-  it('starts a Practice with the GitHub source retained as a Lexical link', async () => {
+  it('shows profile artifacts in the unified Practices collection', async () => {
     const sourceUrl = 'https://github.com/owner/repo/tree/main/skills'
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
       if (url === '/auth/session') return new Response(JSON.stringify({ signedIn: true, profileId: 'profile-123' }), { status: 200 })
       if (url === '/api/profile/profile-123') return new Response(JSON.stringify({ id: 'profile-123', displayName: 'Ada', githubHandle: null, pictureUrl: null }), { status: 200 })
+      if (url === '/api/profile/profile-123/practices') return new Response(JSON.stringify({ items: [] }), { status: 200 })
       if (url.includes('/artifacts')) return new Response(JSON.stringify({ items: [{ id: 'listing-1', profileId: 'profile-123', category: 'skill', name: 'Repo skill', title: 'Repo skill', sourceUrl, githubOwner: 'owner', githubRepo: 'repo', githubFolder: 'skills' }], examples: { skill: [], bundle: [] } }), { status: 200 })
       if (url === '/api/practices') return new Response(JSON.stringify({ items: [], has_more: false }), { status: 200 })
       return new Response('{}', { status: 404 })
     })
     window.location.hash = '#/profile/profile-123'
     render(<App />)
-    fireEvent.click(await screen.findByRole('tab', { name: 'Skills' }))
-    fireEvent.click(await screen.findByRole('link', { name: 'Write a Practice using this' }))
-    const editorLink = await screen.findByRole('link', { name: sourceUrl })
-    expect(editorLink.getAttribute('href')).toBe(sourceUrl)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Practices' }))
+    expect(await screen.findByText('Repo skill')).toBeTruthy()
+    expect(screen.getByText('Skill', { exact: true })).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: 'Reply' }).some(link => link.getAttribute('href') === '#/?about=listing-1')).toBe(true)
   })
 
-  it('labels published, used, and listed activity distinctly in chronological profile Feed', async () => {
+  it('shows published, used, and listed entries in chronological profile Feed', async () => {
     const practice = (id: string, authorId = 'profile-123') => ({
       id, body: { root: { type: 'root', version: 1, children: [{ type: 'paragraph', children: [{ type: 'text', text: id }] }] } },
       published_at: '2026-12-01T00:00:00Z', permalink: `/#/practices/${id}`, author: { id: authorId, display_name: 'Ada' },
@@ -64,11 +67,14 @@ describe('profile identity', () => {
     })
     window.location.hash = '#/profile/profile-123'
     render(<App />)
-    expect(await screen.findByText('Published a Practice')).toBeTruthy()
-    expect(screen.getByText('Listed a Skill')).toBeTruthy()
-    expect(screen.getByText('Started using a Practice')).toBeTruthy()
-    const labels = screen.getAllByText(/(?:Published|Replied|Listed|Started)/).map(element => element.textContent)
-    expect(labels.map(label => label?.startsWith('Published a Practice') ? 'Published a Practice' : label?.startsWith('Replied to a Practice') ? 'Replied to a Practice' : label?.startsWith('Listed a Skill') ? 'Listed a Skill' : label?.startsWith('Started using a Practice') ? 'Started using a Practice' : 'unknown')).toEqual(['Published a Practice', 'Listed a Skill', 'Started using a Practice'])
+    expect(await screen.findByText('practice-1')).toBeTruthy()
+    expect(screen.getByText('Ada skill')).toBeTruthy()
+    expect(screen.getByText('used-1')).toBeTruthy()
+    const entries = [...document.querySelectorAll('.profile-activity > .practice-card')].map(entry => entry.textContent || '')
+    expect(entries).toHaveLength(3)
+    expect(entries[0]).toContain('practice-1')
+    expect(entries[1]).toContain('Ada skill')
+    expect(entries[2]).toContain('used-1')
   })
 
   it('lets the signed-in owner update their public identity in private settings', async () => {

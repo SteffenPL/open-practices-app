@@ -42,6 +42,7 @@ export function createPreviewDataSource(): AppDataSource {
   const allItems = allPreviewPractices()
   const items = new Map<string, PracticeItem>(allItems.map(item => [item.id, item]))
   const replies = new Map<string, ReplyItem[]>(Object.entries(initialPreviewReplies()))
+  const artifactComments = new Map<string, ReplyItem[]>(previewArtifacts.map(artifact => [artifact.id, []]))
   const publishedIds: string[] = []
   const profileId = previewWriter.id
   const profileRecords = new Map(previewProfiles.map(person => [person.id, { id: person.id, displayName: person.display_name, githubHandle: person.id === 'preview-responder' ? 'julespark' : null, pictureUrl: null as string | null }]))
@@ -81,7 +82,7 @@ export function createPreviewDataSource(): AppDataSource {
       const authored = [...items.values()].filter(item => item.author.id === requestedId)
       if (section === 'practices') return jsonResponse({ items: authored })
       if (section === 'used') return jsonResponse({ items: requestedId === 'preview-responder' ? [{ ...items.get('preview-parent')!, used_at: '2026-12-05T10:24:00.000Z' }] : [] })
-      if (section === 'artifacts') return jsonResponse({ items: (requestedId === 'preview-responder' ? previewArtifacts : []).map(artifact => ({ id: artifact.id, profileId: requestedId, category: artifact.category, name: artifact.title, title: artifact.title, permalink: artifact.permalink, sourceUrl: `https://github.com/adachen/${artifact.category === 'skill' ? 'skills' : 'bundles'}`, githubOwner: 'adachen', githubRepo: artifact.category === 'skill' ? 'skills' : 'bundles', githubFolder: artifact.category, description: artifact.category === 'skill' ? 'Use for focused pull request reviews.' : 'A compact review setup.', author: { id: requestedId, display_name: identity.displayName } })), examples: { skill: [], bundle: [] } })
+      if (section === 'artifacts') return jsonResponse({ items: (requestedId === 'preview-responder' ? previewArtifacts : []).map(artifact => ({ id: artifact.id, profileId: requestedId, category: artifact.category, name: artifact.title, title: artifact.title, permalink: artifact.permalink, sourceUrl: `https://github.com/adachen/${artifact.category === 'skill' ? 'skills' : 'bundles'}`, githubOwner: 'adachen', githubRepo: artifact.category === 'skill' ? 'skills' : 'bundles', githubFolder: artifact.category, description: artifact.category === 'skill' ? 'Use for focused pull request reviews.' : 'A compact review setup.', author: { id: requestedId, display_name: identity.displayName }, comment_count: artifactComments.get(artifact.id)?.filter(comment => !comment.deleted).length ?? 0 })), examples: { skill: [], bundle: [] } })
       const entries: { type: string; at: string; item: unknown }[] = authored.map(item => ({ type: 'practice', at: item.published_at, item }))
       if (requestedId === 'preview-responder') entries.push({ type: 'listing', at: '2026-12-06T10:24:00.000Z', item: { id: previewArtifacts[0].id, category: 'skill', name: 'Reviewing a small pull request', title: 'Reviewing a small pull request', permalink: previewArtifacts[0].permalink, githubOwner: 'adachen', githubRepo: 'skills', githubFolder: 'review-small-pull-request', sourceUrl: 'https://github.com/adachen/skills/tree/main/review-small-pull-request' } })
       return jsonResponse({ items: entries.sort((a, b) => b.at.localeCompare(a.at)) })
@@ -123,7 +124,44 @@ export function createPreviewDataSource(): AppDataSource {
     const artifactMatch = path.match(/^\/api\/artifacts\/([^/]+)$/)
     if (artifactMatch && method === 'GET') {
       const artifact = previewArtifacts.find(item => item.id === decodeURIComponent(artifactMatch[1]))
-      return artifact ? jsonResponse({ item: { id: artifact.id, title: artifact.title, permalink: artifact.permalink, removed: false } satisfies ArtifactSubject }) : jsonResponse({ error: 'Artifact not found' }, 404)
+      if (!artifact) return jsonResponse({ error: 'Artifact not found' }, 404)
+      if (url.searchParams.get('detail') === '1') {
+        const comments = artifactComments.get(artifact.id) ?? []
+        return jsonResponse({ item: { ...artifact, profileId: 'preview-responder', author: { id: 'preview-responder', display_name: 'Jules Park' }, createdAt: '2026-12-05T10:24:00.000Z', like_count: 0, liked_by_me: false, use_count: 0, used_by_me: false, comment_count: comments.filter(comment => !comment.deleted).length }, replies: comments })
+      }
+      return jsonResponse({ item: { id: artifact.id, title: artifact.title, permalink: artifact.permalink, removed: false, category: artifact.category } satisfies ArtifactSubject })
+    }
+    const artifactCommentsMatch = path.match(/^\/api\/artifacts\/([^/]+)\/comments(?:\/([^/]+))?$/)
+    if (artifactCommentsMatch) {
+      const [, rawArtifactId, rawCommentId] = artifactCommentsMatch
+      const artifactId = decodeURIComponent(rawArtifactId)
+      if (!previewArtifacts.some(artifact => artifact.id === artifactId)) return jsonResponse({ error: 'Artifact not found' }, 404)
+      const comments = artifactComments.get(artifactId) ?? []
+      if (method === 'POST' && !rawCommentId) {
+        const body = parsedBody(init)
+        const replyToId = typeof body.reply_to_id === 'string' ? body.reply_to_id : undefined
+        if (replyToId && !comments.some(comment => comment.id === replyToId && !comment.deleted)) return jsonResponse({ error: 'Comment target not found.' }, 404)
+        const comment = createPreviewReply(artifactId, body.body as Record<string, unknown>, replyToId)
+        const artifactComment = { ...comment, practice_id: null, artifact_id: artifactId, permalink: `/#/artifacts/${artifactId}?reply=${encodeURIComponent(comment.id)}` }
+        artifactComments.set(artifactId, [...comments, artifactComment])
+        return jsonResponse({ item: artifactComment })
+      }
+      if (rawCommentId) {
+        const commentId = decodeURIComponent(rawCommentId)
+        const index = comments.findIndex(comment => comment.id === commentId)
+        if (index < 0) return jsonResponse({ error: 'Comment not found.' }, 404)
+        if (method === 'PATCH') {
+          const body = parsedBody(init)
+          const updated = { ...comments[index], body: body.body as Record<string, unknown>, updated_at: new Date().toISOString() }
+          artifactComments.set(artifactId, comments.map(comment => comment.id === commentId ? updated : comment))
+          return jsonResponse({ item: updated })
+        }
+        if (method === 'DELETE') {
+          const deleted = { ...comments[index], body: null, deleted: true }
+          artifactComments.set(artifactId, comments.map(comment => comment.id === commentId ? deleted : comment))
+          return jsonResponse({ deleted: true })
+        }
+      }
     }
     if (path === '/api/profiles/search' && method === 'GET') {
       const query = (url.searchParams.get('q') ?? '').toLowerCase()

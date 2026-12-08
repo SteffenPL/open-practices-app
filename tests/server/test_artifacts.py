@@ -263,7 +263,7 @@ class ArtifactApiTests(unittest.TestCase):
         self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug) VALUES(?,?,?,?,?)",(artifact,"profile-1","skill","Review","review")); self.conn.commit()
         handler=Handler("GET")
         handle_routes(handler,self.conn,f"/api/artifacts/{artifact}")
-        self.assertEqual(handler.response[1]["item"],{"id":artifact,"title":"Review","permalink":f"/artifacts/{artifact}","removed":False})
+        self.assertEqual(handler.response[1]["item"],{"id":artifact,"title":"Review","permalink":f"/artifacts/{artifact}","removed":False,"category":"skill"})
 
     def test_human_create_from_linked_alias_belongs_to_current_primary(self):
         from server.groups import link_profiles

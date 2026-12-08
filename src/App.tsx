@@ -10,6 +10,7 @@ import { AboutPage } from './pages/AboutPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
 import { SearchPage } from './pages/SearchPage'
+import { ArtifactPageRoute } from './pages/ArtifactPage'
 import { previewWriter } from './pages/feed-preview-fixtures'
 
 function Shell() {
@@ -23,6 +24,7 @@ function Shell() {
         <Route path="/profile/:profileId" element={<ProfilePage />} />
         <Route path="/settings" element={<ProfileSettingsPage />} />
         <Route path="/practices/:id" element={<PracticePage />} />
+        <Route path="/artifacts/:id" element={<ArtifactPageRoute />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>

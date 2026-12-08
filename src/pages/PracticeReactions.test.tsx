@@ -17,10 +17,11 @@ describe('Practice reactions', () => {
   it('shows separate Like and I use it reader states', () => {
     render(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter><PracticeCard item={item} /></MemoryRouter></PublicSessionContext.Provider>)
     expect(screen.getByRole('button', { name: 'Like · 2' }).getAttribute('aria-pressed')).toBe('false')
-    expect(screen.getByRole('button', { name: 'I use it · 3' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Use it · 3' }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByRole('button', { name: 'Like · 2' }).querySelector('[aria-hidden="true"]')?.textContent).toBe('♥')
-    expect(screen.getByRole('button', { name: 'I use it · 3' }).querySelector('[aria-hidden="true"]')?.textContent).toBe('＋')
-    expect(screen.getByRole('link', { name: '2 replies' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Use it · 3' }).querySelector('[aria-hidden="true"]')?.textContent).toBe('＋')
+    expect(screen.getAllByRole('link', { name: 'Comment · 2' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: 'Reply' }).length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'Sign in to react' })).toBeTruthy()
   })
 

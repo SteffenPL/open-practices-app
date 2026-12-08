@@ -2,7 +2,7 @@
 
 ## What authors can use
 
-Practices and replies use the same editor. Open the local signed-in composer with `npm run dev:editor`.
+Practices and comments use the same editor. Open the local signed-in composer with `npm run dev:editor`.
 
 | Control | What it does |
 | --- | --- |
@@ -17,7 +17,7 @@ Practices and replies use the same editor. Open the local signed-in composer wit
 
 ## Stored document
 
-The API validates a version 1 Lexical snapshot before saving it. Its `root.children` can contain paragraphs, H1–H3 headings, lists with list items, quotes, code blocks, horizontal rules, and image nodes. Inline content includes formatted text, links, automatic links, tabs, and line breaks. Both practices and replies use this format for publishing and editing.
+The API validates a version 1 Lexical snapshot before saving it. Its `root.children` can contain paragraphs, H1–H3 headings, lists with list items, quotes, code blocks, horizontal rules, and image nodes. Inline content includes formatted text, links, automatic links, tabs, and line breaks. Both practices and comments use this format for publishing and editing.
 
 External links store their destination in `url`. A profile mention is a link with a local `/#/profile/<UUID>` destination. Images store `src`, `altText`, and an optional `title`. Earlier posts can contain absolute HTTP(S) image sources. Upload and paste embed raster data in the snapshot.
 

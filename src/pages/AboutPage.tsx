@@ -32,7 +32,7 @@ export function AboutPage() {
           <div>
             <h2 id="about-discuss">Discuss it, then make it your own</h2>
             <p>
-              Ask a question or add a reply to the conversation. If you tried the approach in a
+              Ask a question or add a comment to the conversation. If you tried the approach in a
               different setting, publish your own linked Practice. That keeps your experience and
               discussion together while showing how your choices, results, or adaptations compare.
             </p>

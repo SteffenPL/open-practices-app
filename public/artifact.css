@@ -20,11 +20,30 @@ h3 { margin: 1.25rem 0 .45rem; font-size: 1.05rem; line-height: 1.35; }
 p { margin: .7rem 0; }
 .artifact-byline, .artifact-source, .artifact-note, .artifact-address, .artifact-permalink { color: #777; font-size: .92rem; }
 .artifact-document-header { margin-bottom: 1.6rem; }
+.artifact-heading-row { display: flex; align-items: baseline; gap: .45rem; min-width: 0; }
+.artifact-heading-row > h1, .artifact-heading-row > h2 { min-width: 0; margin: 0; }
+.artifact-heading-row .artifact-kind-badge { flex: 0 0 auto; }
+.artifact-attribution-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .2rem .75rem; }
+.artifact-attribution-row .artifact-byline { margin: .3rem 0; }
+.artifact-card-content { margin-inline-start: 2.7rem; min-width: 0; }
+.artifact-owner-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: .45rem; margin-inline-start: auto; }
+.artifact-owner-actions :is(button, a) { padding: .15rem .25rem; border: 0; color: #777; background: transparent; font: inherit; font-size: .82rem; text-decoration: none; cursor: pointer; }
+.artifact-owner-actions :is(button, a):hover { color: #171717; text-decoration: underline; }
+.artifact-interaction-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .45rem 1rem; margin-top: 1rem; padding-top: .7rem; border-top: 1px solid #dedede; }
+.artifact-live-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: .4rem; }
+.artifact-use-reply-group { display: inline-flex; flex: 0 0 auto; align-items: center; gap: .4rem; white-space: nowrap; }
+.artifact-live-actions button, .artifact-live-actions a { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; min-height: 2rem; padding: .25rem .55rem; border: 1px solid #d8ded9; border-radius: 999px; color: #35443a; background: #fff; font: inherit; font-size: .82rem; text-decoration: none; cursor: pointer; }
+.artifact-live-actions button:hover, .artifact-live-actions a:hover { border-color: #758b7c; }
+.artifact-live-actions .artifact-reply, .artifact-actions .artifact-reply { border-color: #1769aa; color: white; background: #1769aa; font-weight: 650; }
+.artifact-live-actions .artifact-reply:hover, .artifact-actions .artifact-reply:hover { color: white; background: #125b94; }
+.artifact-live-actions [aria-pressed="true"] { border-color: #235c43; color: #235c43; background: #edf4ef; }
 .artifact-document-header .artifact-byline { margin: .3rem 0; }
 .artifact-description { margin-top: .8rem; color: #555; }
 .artifact-content { margin-top: 1.5rem; }
 .artifact-content h2 { margin-top: 0; }
 .artifact-actions { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1.5rem; padding: .85rem 0; border-top: 1px solid #dedede; border-bottom: 1px solid #dedede; }
+.artifact-comment { margin-inline-start: auto; color: #656565; font-size: .9rem; text-decoration: none; }
+.artifact-comment:hover { color: #171717; text-decoration: underline; }
 .artifact-actions button { padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
 .artifact-addresses { margin-top: 1.25rem; }
 .artifact-addresses p { margin: .25rem 0; }
@@ -50,4 +69,7 @@ ul, ol { padding-left: 1.5rem; }
   .artifact-main { padding-top: 1.25rem; }
   .artifact-site-header { padding-left: 1rem; }
   h1 { font-size: 1.55rem; }
+  .artifact-interaction-footer { align-items: flex-end; }
+  .artifact-live-actions { max-width: 100%; }
+  .artifact-card-content { margin-inline-start: 2.7rem; }
 }

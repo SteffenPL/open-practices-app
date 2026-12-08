@@ -1,0 +1,78 @@
+import { useEffect, useState } from 'react'
+import { PracticeEditor, type ArtifactCardItem } from './PracticeEditor'
+import { notifyProfileActivity } from './useProfileRevision'
+import { useAppDataSource } from '../data/app-data-source'
+
+export type ListingCategory = 'skill' | 'bundle'
+interface Example { name: string; url: string }
+
+function artifactBody(value?: string): Record<string, unknown> | undefined {
+  if (!value) return undefined
+  try { return JSON.parse(value) as Record<string, unknown> } catch { return undefined }
+}
+
+export function ArtifactAuthoring({ profileId, artifact, onSaved }: { profileId: string; artifact?: ArtifactCardItem; onSaved?: () => void }) {
+  const dataSource = useAppDataSource()
+  const [category, setCategory] = useState<ListingCategory>(artifact?.category || 'skill')
+  const [composing, setComposing] = useState(Boolean(artifact))
+  const [title, setTitle] = useState(artifact?.title || '')
+  const [description, setDescription] = useState(artifact?.description || '')
+  const [source, setSource] = useState(artifact?.sourceUrl || '')
+  const [sharePath, setSharePath] = useState('')
+  const [error, setError] = useState('')
+  const [examples, setExamples] = useState<Record<ListingCategory, Example[]>>({ skill: [], bundle: [] })
+  const [hasCategoryItems, setHasCategoryItems] = useState<Record<ListingCategory, boolean>>({ skill: false, bundle: false })
+
+  useEffect(() => {
+    let active = true
+    dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/artifacts`, { cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(async response => response.ok ? await response.json() : null)
+      .then(payload => {
+        if (!active || !payload) return
+        if (payload.examples) setExamples(payload.examples as Record<ListingCategory, Example[]>)
+        const items = Array.isArray(payload.items) ? payload.items as ArtifactCardItem[] : []
+        setHasCategoryItems({ skill: items.some(item => item.category === 'skill'), bundle: items.some(item => item.category === 'bundle') })
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [dataSource, profileId])
+
+  useEffect(() => {
+    if (!composing || !title.trim()) { setSharePath(''); return }
+    const params = new URLSearchParams({ profileId, category, title, ...(artifact ? { exclude: artifact.id } : {}) })
+    let active = true
+    dataSource.request(`/api/artifact-address?${params}`, { headers: { Accept: 'application/json' } })
+      .then(async response => response.ok ? await response.json() as { path: string } : null)
+      .then(value => { if (active && value) setSharePath(value.path) })
+      .catch(() => { if (active) setSharePath('') })
+    return () => { active = false }
+  }, [dataSource, profileId, category, title, composing, artifact])
+
+  function start(nextCategory: ListingCategory) {
+    setCategory(nextCategory)
+    setTitle('')
+    setDescription('')
+    setSource('')
+    setError('')
+    setComposing(true)
+  }
+
+  function close() {
+    setComposing(false)
+    setError('')
+    onSaved?.()
+  }
+
+  return <section className="artifact-authoring-section" aria-label="Create a Skill or Bundle">
+    {!artifact && !composing && <div className="artifact-create-actions"><button className="create-button" type="button" disabled={dataSource.mode === 'preview'} onClick={() => start('skill')}>＋ New Skill</button><button className="create-button" type="button" disabled={dataSource.mode === 'preview'} onClick={() => start('bundle')}>＋ New Bundle</button></div>}
+    {composing && <div className="artifact-authoring">
+      <label>Title<input required value={title} onChange={event => setTitle(event.target.value)} /></label>
+      <p>Short address: {sharePath || '…'}</p>
+      {category === 'skill' && <label>When should an agent use this skill?<input value={description} onChange={event => setDescription(event.target.value)} /></label>}
+      <PracticeEditor key={artifact?.id || `new-${category}`} initialBody={artifactBody(artifact?.instructions)} artifactCategory={category} artifactTitle={title} artifactDescription={description} artifactSource={source} artifactSourceControl={<details className="artifact-github"><summary>Link GitHub (optional)</summary><label>Public repository or folder URL<input type="url" value={source} onChange={event => setSource(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" /></label>{source && <p>Agents use GitHub first for the current version. Put human documentation in open-practices.md or README.md.</p>}</details>} editUrl={artifact ? `/api/artifacts/${encodeURIComponent(artifact.id)}` : undefined} onArtifactSaved={() => { setComposing(false); setError(''); notifyProfileActivity(); onSaved?.() }} onPublished={() => {}} />
+      {!artifact && !hasCategoryItems[category] && examples[category].length > 0 && <div className="listing-empty"><h3>Examples</h3><ul>{examples[category].map(example => <li key={example.url}><a href={example.url} target="_blank" rel="noreferrer">{example.name}</a></li>)}</ul></div>}
+      <button type="button" onClick={close}>Cancel</button>
+      {error && <p role="alert" className="listing-error">{error}</p>}
+    </div>}
+  </section>
+}

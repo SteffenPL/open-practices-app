@@ -12,6 +12,7 @@ test('dismissing one preview keeps both inline links through publish and edit', 
     } } })
   })
   await page.goto('/')
+  await page.getByRole('button', { name: 'New post' }).click()
   const editor = page.getByRole('textbox', { name: 'Practice text' })
   const first = 'https://example.com/start'
   const second = 'https://example.org/guide'

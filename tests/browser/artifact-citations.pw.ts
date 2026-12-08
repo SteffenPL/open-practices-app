@@ -17,6 +17,7 @@ test.beforeEach(async ({ page }) => {
     return route.fulfill({ json: url.searchParams.has('url') ? { item: artifact } : { items: [artifact] } })
   })
   await page.goto('/')
+  await page.getByRole('button', { name: 'New post' }).click()
 })
 
 test('suggests a Skill path and inserts its immutable citation with the current label', async ({ page }) => {
@@ -160,7 +161,7 @@ test('published and reopened Practices refresh generated labels while preserving
   await expect(publishedLinks.nth(0)).toHaveAttribute('href', artifact.permalink)
   await expect(publishedLinks.nth(0)).toHaveText(artifact.label)
   await expect(publishedLinks.nth(1)).toHaveText('my own label')
-  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.locator('.practice-detail-content > .practice-card').getByRole('button', { name: 'Edit' }).click()
   const editorLinks = page.getByRole('textbox', { name: 'Practice text' }).locator('a')
   await expect(editorLinks).toHaveCount(2)
   await expect(editorLinks.filter({ hasText: artifact.label })).toHaveCount(1)

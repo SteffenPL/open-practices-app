@@ -9,7 +9,7 @@ from server.listings import _listing
 from server.practices import _practice_dto, _reply_dto, _attribution_select, _attribution_joins
 
 
-def search_destination(conn: sqlite3.Connection, value: object) -> dict:
+def search_destination(conn: sqlite3.Connection, value: object, viewer_id=None, *, viewer_grouped=True) -> dict:
     """Return matching public records without resolving or fetching their URLs."""
     requested = destination(value)
     if requested is None:
@@ -17,7 +17,7 @@ def search_destination(conn: sqlite3.Connection, value: object) -> dict:
 
     practices = []
     rows = conn.execute(
-        f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, {_attribution_select('p', 'a')}
+        f"""SELECT p.*, (SELECT COUNT(*) FROM practice_replies c WHERE c.practice_id=p.id) AS reply_count, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, subj.category AS subject_category, {_attribution_select('p', 'a')}
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')}
            WHERE p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC"""
     ).fetchall()
@@ -30,8 +30,8 @@ def search_destination(conn: sqlite3.Connection, value: object) -> dict:
     rows = conn.execute(
         f"""SELECT r.*, a.id AS author_id, a.display_name, a.picture_url, {_attribution_select('r', 'a')}
            FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id {_attribution_joins('r')}
-           JOIN practices p ON p.id=r.practice_id
-           WHERE r.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY r.published_at DESC, r.id DESC"""
+           LEFT JOIN practices p ON p.id=r.practice_id LEFT JOIN artifacts subject ON subject.id=r.artifact_id
+           WHERE r.deleted_at IS NULL AND p.deleted_at IS NULL AND subject.deleted_at IS NULL ORDER BY r.published_at DESC, r.id DESC"""
     ).fetchall()
     for row in rows:
         body = json.loads(row["body"]) if row["body"] else None
@@ -52,9 +52,13 @@ def search_destination(conn: sqlite3.Connection, value: object) -> dict:
                 **_listing(row),
                 "profileName": row["profile_name"] or "Open Practices contributor",
             })
-    legacy_ids = {item["id"] for item in listings}
-    rows = conn.execute("SELECT a.*,p.display_name AS profile_name,b.name AS bot_name FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id WHERE a.deleted_at IS NULL AND a.source_url IS NOT NULL ORDER BY a.created_at DESC,a.id").fetchall()
-    for row in rows:
-        if row["id"] in legacy_ids or destination(row["source_url"]) != requested: continue
-        listings.append({"id":row["id"],"profileId":row["profile_id"],"category":row["category"],"name":row["title"],"title":row["title"],"slug":row["slug"],"description":row["description"],"sourceUrl":row["source_url"],"githubOwner":row["github_owner"],"githubRepo":row["github_repo"],"githubFolder":row["github_folder"],"profileName":row["profile_name"] or "Open Practices contributor","author":{"id":row["profile_id"],"type":row["actor_type"],"is_bot":row["actor_type"]=="bot","display_name":row["bot_name"] if row["actor_type"]=="bot" else row["profile_name"] or "Open Practices contributor"}})
+    from server.artifacts import read_artifacts
+    from server.reactions import decorate_practices, decorate_replies
+    conn.create_function("destination", 1, destination, deterministic=True)
+    matches = read_artifacts(conn, "a.deleted_at IS NULL AND destination(a.source_url)=?", (requested,), viewer_id, viewer_grouped=viewer_grouped)
+    for item in matches:
+        item["profileName"] = item["author"].get("owner", item["author"])["display_name"]
+        listings.append(item)
+    decorate_practices(conn, practices, viewer_id, viewer_grouped=viewer_grouped)
+    decorate_replies(conn, replies, viewer_id, viewer_grouped=viewer_grouped)
     return {"practices": practices, "replies": replies, "listings": listings}

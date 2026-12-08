@@ -7,8 +7,11 @@ A community where people describe how they work, discuss each other's practices,
 **Practice**:
 A rich-text post describing how someone works. Each Practice can be liked, marked as used, and discussed independently, including a Practice published in response to another.
 
+**Comment**:
+A contribution to the discussion under a Practice, Skill, or Bundle. A Comment can address an earlier Comment in the same discussion.
+
 **Reply**:
-A contribution to the discussion under a Practice. “Reply with a practice” publishes a new Practice linked to the one that prompted it.
+A new Practice published in response to a Practice, Skill, or Bundle. A Reply links back to the item that prompted it and has its own discussion.
 
 **Skill**:
 An agent skill or skill set published as local instructions, a public GitHub repository or folder, or both. A locally authored Skill has a description that tells the agent when to use it and can be expressed as an APM-compatible SKILL.md.
@@ -35,7 +38,7 @@ A resource someone uses in a Practice and identifies by URL.
 A link that identifies a Tool by its destination, whether it appears inline or as a preview card.
 
 **Used Practices**:
-The Practices a person has marked with “I use it”.
+The Practices, Skills, and Bundles a person has marked with “Use it”.
 
 **Bot account**:
 A contributor-owned identity that acts through assigned access tokens. It has a display name and picture for attribution. Each contributor has a default bot account.

@@ -1,12 +1,13 @@
-import { ActorIdentity, type ContributorIdentity } from './PracticeEditor'
+import { type ContributorIdentity } from './PracticeEditor'
 import { useProfileRevision } from './useProfileRevision'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAppDataSource } from '../data/app-data-source'
 import './profile.css'
-import { ListingCollection } from './ListingCollection'
+import { ArtifactAuthoring } from './ArtifactAuthoring'
 import { UsedPractices } from './UsedPractices'
-import { PracticeCard, type PracticeItem } from './PracticeEditor'
+import { ArtifactCard, PracticeCard, PracticeEditor, type ArtifactCardItem, type PracticeItem } from './PracticeEditor'
+import { usePublicSession } from '../auth/usePublicSession'
 
 interface ProfileIdentity {
   id: string
@@ -15,20 +16,21 @@ interface ProfileIdentity {
   pictureUrl: string | null
 }
 
-type ProfileTab = 'feed' | 'practices' | 'skills' | 'bundles' | 'used'
+type ProfileTab = 'feed' | 'practices' | 'used'
 interface ProfileActivity {
   type: 'practice' | 'listing' | 'use'
   at: string
   item: PracticeItem | {
-    id: string; category: 'skill' | 'bundle'; name: string; title?: string; permalink?: string; sourceUrl?: string
+    id: string; category: 'skill' | 'bundle'; name: string; title?: string; permalink?: string; sourceUrl?: string; profileId?: string
     githubOwner: string; githubRepo: string; githubFolder: string
     author?: ContributorIdentity
+    description?: string; instructions?: string; createdAt?: string; published_at?: string
+    like_count?: number; liked_by_me?: boolean; use_count?: number; used_by_me?: boolean; comment_count?: number; editor?: ContributorIdentity
   }
 }
 
 const tabs: { id: ProfileTab; label: string }[] = [
   { id: 'feed', label: 'Feed' }, { id: 'practices', label: 'Practices' },
-  { id: 'skills', label: 'Skills' }, { id: 'bundles', label: 'Bundles' },
   { id: 'used', label: 'Used Practices' },
 ]
 
@@ -67,8 +69,6 @@ export function ProfilePage() {
       <section id="profile-tabpanel" className="profile-tabpanel" role="tabpanel" aria-labelledby={`profile-tab-${tab}`}>
         {tab === 'feed' && <ProfileFeed profileId={profile.id} />}
         {tab === 'practices' && <ProfilePractices profileId={profile.id} />}
-        {tab === 'skills' && <ListingCollection key="skill" profileId={profile.id} initialCategory="skill" showCategoryTabs={false} />}
-        {tab === 'bundles' && <ListingCollection key="bundle" profileId={profile.id} initialCategory="bundle" showCategoryTabs={false} />}
         {tab === 'used' && <UsedPractices profileId={profile.id} />}
       </section>
     </> : <p role="status">Profile not found.</p>}
@@ -101,45 +101,55 @@ function ProfileFeed({ profileId }: { profileId: string }) {
 }
 
 function ProfileActivityEntry({ activity }: { activity: ProfileActivity }) {
-  const dataSource = useAppDataSource()
-  const time = <time dateTime={activity.at}>{new Date(activity.at).toLocaleString()}</time>
-  if (activity.type === 'listing') {
+  const verb = activity.type === 'use' ? 'Started using' : 'Published'
+  const timestamp = <time dateTime={activity.at}>{new Date(activity.at).toLocaleString()}</time>
+  if ('category' in activity.item) {
     const item = activity.item as Extract<ProfileActivity['item'], { category: 'skill' | 'bundle' }>
-    return <article className="profile-activity-entry">
-      <p className="profile-activity-label">{item.author ? <><ActorIdentity person={item.author} /> listed</> : 'Listed'} a {item.category === 'skill' ? 'Skill' : 'Bundle'} {time}</p>
-      <h2>{dataSource.mode === 'preview' ? <span title="Artifact detail is unavailable in preview">{item.title || item.name}</span> : <a href={item.permalink || `/artifacts/${item.id}`}>{item.title || item.name}</a>}</h2>
-      {item.sourceUrl && <><p><a href={item.sourceUrl} target="_blank" rel="noreferrer">View on GitHub ↗</a></p>
-      <p className="listing-attribution">Source: {item.githubOwner}/{item.githubRepo}{item.githubFolder ? `/${item.githubFolder}` : ''}</p></>}
-    </article>
+    return <>
+      <p className="profile-activity-label">{verb} a {item.category === 'skill' ? 'Skill' : 'Bundle'} {timestamp}</p>
+      <ArtifactCard artifact={{ ...item, title: item.title || item.name, profileId: item.profileId || item.author?.id || '', author: item.author || { id: item.profileId || '', display_name: 'Open Practices contributor' }, createdAt: item.createdAt || activity.at } satisfies ArtifactCardItem} />
+    </>
   }
   const item = activity.item as PracticeItem
-  return <article className="profile-activity-entry">
-    <p className="profile-activity-label">{activity.type === 'use' ? 'Started using a Practice' : 'Published a Practice'} {time}</p>
+  return <>
+    <p className="profile-activity-label">{verb} a Practice {timestamp}</p>
     <PracticeCard item={item} />
-  </article>
+  </>
 }
 
 function ProfilePractices({ profileId }: { profileId: string }) {
   const dataSource = useAppDataSource()
+  const { session } = usePublicSession()
   const revision = useProfileRevision()
   const [items, setItems] = useState<PracticeItem[]>([])
+  const [artifacts, setArtifacts] = useState<ArtifactCardItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [composing, setComposing] = useState(false)
   useEffect(() => {
     let active = true
     setLoading(true); setError('')
-    dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/practices`, { cache: 'no-store', headers: { Accept: 'application/json' } })
-      .then(async response => {
-        const payload = await response.json()
-        if (!response.ok) throw new Error(payload.error || 'Could not load Practices.')
-        if (active) setItems(Array.isArray(payload.items) ? payload.items as PracticeItem[] : [])
+    Promise.all([
+      dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/practices`, { cache: 'no-store', headers: { Accept: 'application/json' } }),
+      dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/artifacts`, { cache: 'no-store', headers: { Accept: 'application/json' } }),
+    ])
+      .then(async ([practiceResponse, artifactResponse]) => {
+        const [practicePayload, artifactPayload] = await Promise.all([practiceResponse.json(), artifactResponse.json()])
+        if (!practiceResponse.ok) throw new Error(practicePayload.error || 'Could not load Practices.')
+        if (!artifactResponse.ok) throw new Error(artifactPayload.error || 'Could not load Skills and Bundles.')
+        if (active) {
+          setItems(Array.isArray(practicePayload.items) ? practicePayload.items as PracticeItem[] : [])
+          setArtifacts(Array.isArray(artifactPayload.items) ? artifactPayload.items as ArtifactCardItem[] : [])
+        }
       })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load Practices.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [dataSource, profileId, revision])
   return <section className="profile-practices" aria-label="Published Practices">
-    <h2>Practices</h2>
-    {loading ? <p role="status">Loading Practices…</p> : error ? <p role="alert">{error}</p> : items.length ? items.map(item => <PracticeCard key={item.id} item={item} />) : <p className="profile-empty">No Practices published yet.</p>}
+    <header className="profile-section-heading"><h2>Practices</h2>{session?.signedIn && session.profileId === profileId && (composing ? <button className="create-button" type="button" onClick={() => setComposing(false)}>Cancel</button> : <button className="create-button" type="button" onClick={() => setComposing(true)}><span aria-hidden="true">＋</span> New post</button>)}</header>
+    {composing && <PracticeEditor onPublished={() => { setComposing(false); void dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/practices`, { cache: 'no-store', headers: { Accept: 'application/json' } }).then(response => response.json()).then(payload => setItems(Array.isArray(payload.items) ? payload.items as PracticeItem[] : [])) }} />}
+    {session?.signedIn && session.profileId === profileId && <ArtifactAuthoring profileId={profileId} />}
+    {loading ? <p role="status">Loading Practices…</p> : error ? <p role="alert">{error}</p> : items.length || artifacts.length ? [...items.map(item => ({ kind: 'practice' as const, at: item.published_at, item })), ...artifacts.map(item => ({ kind: 'artifact' as const, at: item.createdAt || item.published_at || '', item }))].sort((a, b) => b.at.localeCompare(a.at)).map(entry => entry.kind === 'practice' ? <PracticeCard key={`practice-${entry.item.id}`} item={entry.item} /> : <ArtifactCard key={`artifact-${entry.item.id}`} artifact={{ ...entry.item, author: entry.item.author || { id: profileId, display_name: 'Open Practices contributor' } }} />) : <p className="profile-empty">No Practices, Skills or Bundles published yet.</p>}
   </section>
 }

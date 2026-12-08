@@ -94,6 +94,47 @@ class PracticesApiTests(unittest.TestCase):
             "permalink": "/artifacts/" + artifact,
         }])
 
+    def test_artifact_cards_support_reactions_and_discussion_comments(self):
+        from server import google_login
+        from server.db import get_db
+        profile_id = "12121212-1212-4212-8212-121212121212"
+        artifact_id = "23232323-2323-4232-8232-232323232323"
+        conn = get_db()
+        conn.execute("INSERT INTO profiles(id, google_subject, display_name) VALUES (?, 'artifact-reader', 'Ada')", (profile_id,))
+        conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug, description, instructions) VALUES (?, ?, 'skill', 'Review a patch', 'review-a-patch', 'Review changes carefully.', '{}')", (artifact_id, profile_id))
+        conn.commit()
+        conn.close()
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "artifact-reader", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "I use this Skill to review changes."}]}]}}
+
+        status, detail = self.request("GET", f"/api/artifacts/{artifact_id}?detail=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(detail["item"]["comment_count"], 0)
+        self.assertEqual(detail["replies"], [])
+        _, anonymous_actions = self.request("GET", f"/api/artifacts/{artifact_id}?actions=1")
+        self.assertFalse(anonymous_actions["item"]["viewer_can_edit"])
+        self.assertNotIn("instructions", anonymous_actions["item"])
+        _, owner_actions = self.request("GET", f"/api/artifacts/{artifact_id}?actions=1", cookie=cookie)
+        self.assertTrue(owner_actions["item"]["viewer_can_edit"])
+        self.assertTrue(owner_actions["item"]["viewer_can_react"])
+        self.assertNotIn("replies", owner_actions)
+        self.assertEqual(self.request("POST", f"/api/artifacts/{artifact_id}/like", cookie=cookie)[1]["count"], 1)
+        self.assertEqual(self.request("POST", f"/api/artifacts/{artifact_id}/use", cookie=cookie)[1]["count"], 1)
+
+        status, comment = self.request("POST", f"/api/artifacts/{artifact_id}/comments", {"body": body}, cookie)
+        self.assertEqual(status, 201, comment)
+        comment_id = comment["item"]["id"]
+        status, detail = self.request("GET", f"/api/artifacts/{artifact_id}?detail=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(detail["item"]["like_count"], 1)
+        self.assertEqual(detail["item"]["use_count"], 1)
+        self.assertEqual(detail["item"]["comment_count"], 1)
+        self.assertEqual(detail["replies"][0]["id"], comment_id)
+        changed = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "A revised comment."}]}]}}
+        status, edited = self.request("PATCH", f"/api/artifacts/{artifact_id}/comments/{comment_id}", {"body": changed}, cookie)
+        self.assertEqual(status, 200, edited)
+        self.assertEqual(self.request("DELETE", f"/api/artifacts/{artifact_id}/comments/{comment_id}", cookie=cookie)[0], 204)
+
     def test_write_requires_session_same_origin_and_nonempty_body(self):
         self.assertEqual(self.request("POST", "/api/practices", {"body": {} })[0], 401)
         from server import google_login
@@ -207,7 +248,7 @@ class PracticesApiTests(unittest.TestCase):
         status, published = self.request("POST", "/api/practices", {"body": body, "subject_artifact_id": artifact_id}, cookie)
         self.assertEqual(status, 201, published)
         practice_id = published["item"]["id"]
-        self.assertEqual(published["item"]["subject"], {"id": artifact_id, "title": "Review a patch", "permalink": f"/artifacts/{artifact_id}", "removed": False})
+        self.assertEqual(published["item"]["subject"], {"id": artifact_id, "title": "Review a patch", "permalink": f"/artifacts/{artifact_id}", "removed": False, "category": "skill"})
         _, context = self.request("GET", f"/api/practices/{practice_id}/context")
         self.assertEqual(context["subject"], {**published["item"]["subject"], "permalink": self.base + f"/artifacts/{artifact_id}"})
 
@@ -219,7 +260,7 @@ class PracticesApiTests(unittest.TestCase):
         finally:
             conn.close()
         _, context = self.request("GET", f"/api/practices/{practice_id}/context")
-        self.assertEqual(context["subject"], {"id": artifact_id, "title": "Review a patch carefully", "permalink": self.base + f"/artifacts/{artifact_id}", "removed": True})
+        self.assertEqual(context["subject"], {"id": artifact_id, "title": "Review a patch carefully", "permalink": self.base + f"/artifacts/{artifact_id}", "removed": True, "category": "skill"})
         self.assertEqual(self.request("POST", "/api/practices", {"body": body, "subject_artifact_id": "91919191-9191-4191-8191-919191919191"}, cookie)[0], 400)
 
     def test_reply_target_must_belong_to_discussion(self):
@@ -229,7 +270,7 @@ class PracticesApiTests(unittest.TestCase):
         _, original = self.request("POST", "/api/practices", {"body": body}, cookie)
         status, result = self.request("POST", f"/api/practices/{original['item']['id']}/replies", {"body": body, "reply_to_id": "00000000-0000-0000-0000-000000000000"}, cookie)
         self.assertEqual(status, 400)
-        self.assertIn("Reply target", result["error"])
+        self.assertIn("Comment not found in this discussion", result["error"])
 
     def test_read_write_bot_can_reply_but_read_only_bot_cannot(self):
         from server import google_login

@@ -54,6 +54,48 @@ class SchemaMigrationTests(unittest.TestCase):
         self.assertIsNotNone(conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='practice_replies'").fetchone())
         conn.close()
 
+    def test_discussion_migration_preserves_comment_ids_threads_and_reactions(self):
+        conn = sqlite3.connect(':memory:')
+        conn.row_factory = sqlite3.Row
+        initialize_schema(conn)
+        conn.execute("INSERT INTO profiles(id, google_subject) VALUES ('p1', 's1')")
+        conn.execute("INSERT INTO practices(id, author_profile_id, body, published_at, updated_at) VALUES ('practice-1', 'p1', '{}', '2026-12-07T00:00:00Z', '2026-12-07T00:00:00Z')")
+        conn.execute('DROP TABLE practice_replies')
+        conn.execute('''CREATE TABLE practice_replies (
+            id TEXT PRIMARY KEY, practice_id TEXT NOT NULL REFERENCES practices(id),
+            author_profile_id TEXT NOT NULL REFERENCES profiles(id), body TEXT NOT NULL,
+            published_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            reply_to_id TEXT REFERENCES practice_replies(id) ON DELETE SET NULL, deleted_at TEXT,
+            author_actor_type TEXT NOT NULL DEFAULT 'human', author_bot_id TEXT,
+            editor_actor_type TEXT, editor_bot_id TEXT, editor_profile_id TEXT)''')
+        conn.executemany('''INSERT INTO practice_replies
+            (id, practice_id, author_profile_id, body, published_at, updated_at, reply_to_id)
+            VALUES (?, 'practice-1', 'p1', '{}', ?, ?, ?)''', [
+            ('comment-1', '2026-12-07T00:01:00Z', '2026-12-07T00:01:00Z', None),
+            ('comment-2', '2026-12-07T00:02:00Z', '2026-12-07T00:02:00Z', 'comment-1'),
+        ])
+        conn.execute('DROP TABLE practice_reactions')
+        conn.execute('''CREATE TABLE practice_reactions (
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            target_type TEXT NOT NULL CHECK (target_type IN ('practice', 'reply')),
+            target_id TEXT NOT NULL, reaction TEXT NOT NULL CHECK (reaction IN ('like', 'use')),
+            created_at TEXT NOT NULL, PRIMARY KEY (profile_id, target_type, target_id, reaction))''')
+        conn.execute("INSERT INTO practice_reactions VALUES ('p1', 'practice', 'practice-1', 'like', '2026-12-07T00:03:00Z')")
+        conn.execute("INSERT INTO practice_reactions VALUES ('p1', 'reply', 'comment-1', 'like', '2026-12-07T00:04:00Z')")
+        conn.commit()
+
+        initialize_schema(conn)
+
+        comments = conn.execute('SELECT id, practice_id, reply_to_id FROM practice_replies ORDER BY id').fetchall()
+        self.assertEqual([tuple(row) for row in comments], [
+            ('comment-1', 'practice-1', None), ('comment-2', 'practice-1', 'comment-1'),
+        ])
+        reactions = conn.execute('SELECT target_type, target_id, reaction FROM practice_reactions ORDER BY target_type').fetchall()
+        self.assertEqual([tuple(row) for row in reactions], [
+            ('practice', 'practice-1', 'like'), ('reply', 'comment-1', 'like'),
+        ])
+        conn.close()
+
 
 if __name__ == '__main__':
     unittest.main()

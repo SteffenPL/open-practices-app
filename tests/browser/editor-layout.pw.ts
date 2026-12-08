@@ -6,6 +6,7 @@ test('the empty editor hint stays inside the writing area below the toolbar', as
   }))
   await page.route('**/api/practices', route => route.fulfill({ json: { items: [], has_more: false } }))
   await page.goto('/')
+  await page.getByRole('button', { name: 'New post' }).click()
   const toolbar = page.getByRole('toolbar', { name: 'Text formatting' })
   const editor = page.getByRole('textbox', { name: 'Practice text' })
   const hint = page.getByText('A sentence is enough to get started…', { exact: true })

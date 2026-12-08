@@ -33,6 +33,7 @@ test('removing the fourth card restores the static gallery and failed thumbnails
   await page.route('**/api/preview?*', route => route.fulfill({ json: {} }))
   await page.route('https://example.org/missing.png', route => route.fulfill({ status: 404, body: '' }))
   await page.goto('/')
+  await page.getByRole('button', { name: 'New post' }).click()
   const editor = page.getByRole('textbox', { name: 'Practice text' })
   const urls = ['https://example.org/missing.png', 'https://example.org/b', 'https://example.org/c', 'https://example.org/d']
   const failed = page.waitForResponse(urls[0])

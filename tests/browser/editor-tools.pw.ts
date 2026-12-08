@@ -8,6 +8,7 @@ test.beforeEach(async ({ page }) => {
   }))
   await page.route('**/api/practices', route => route.fulfill({ json: { items: [] } }))
   await page.goto('/')
+  await page.getByRole('button', { name: 'New post' }).click()
 })
 
 test('insert a mention and emoji at the caret and attach a local image', async ({ page }) => {

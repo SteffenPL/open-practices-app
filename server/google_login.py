@@ -252,15 +252,20 @@ def handle_google(handler, path):
         params = urlencode(dict(client_id=client_id, redirect_uri=CALLBACK, response_type="code",
                                 scope="openid profile", state=digest("state:" + verifier),
                                 code_challenge=digest(verifier), code_challenge_method="S256"))
-        about_query = parse_qs(urlsplit(handler.path).query).get("about", [])
-        about_id = about_query[0] if len(about_query) == 1 and ARTIFACT_ID.fullmatch(about_query[0]) else ""
-        about_cookie = cookie(ABOUT_FLOW, sign(ABOUT_FLOW, about_id, 600), 600) if about_id else cookie(ABOUT_FLOW, "", 0)
+        return_query = parse_qs(urlsplit(handler.path).query)
+        reply_target = ""
+        for key in ("about", "parent"):
+            ids = return_query.get(key, [])
+            if len(ids) == 1 and ARTIFACT_ID.fullmatch(ids[0]):
+                reply_target = key + "=" + ids[0]
+                break
+        about_cookie = cookie(ABOUT_FLOW, sign(ABOUT_FLOW, reply_target, 600), 600) if reply_target else cookie(ABOUT_FLOW, "", 0)
         reply(handler, 303, location="https://accounts.google.com/o/oauth2/v2/auth?" + params,
               cookies=[cookie(FLOW, sign(FLOW, verifier, 600), 600), about_cookie])
     else:
         query = parse_qs(urlsplit(handler.path).query)
         flow = verified(cookie_value(handler, FLOW), FLOW)
-        about_id = verified(cookie_value(handler, ABOUT_FLOW), ABOUT_FLOW)
+        reply_target = verified(cookie_value(handler, ABOUT_FLOW), ABOUT_FLOW) or ""
         link_flow = verified(cookie_value(handler, LINK_FLOW), LINK_FLOW)
         clear = cookie(FLOW, "", 0)
         clear_about = cookie(ABOUT_FLOW, "", 0)
@@ -321,6 +326,9 @@ def handle_google(handler, path):
             conn.commit()
         finally:
             conn.close()
-        subject_route = "/#/?about=" + about_id if about_id and ARTIFACT_ID.fullmatch(about_id) else "/"
+        if ARTIFACT_ID.fullmatch(reply_target):
+            reply_target = "about=" + reply_target
+        target_key, _, target_id = reply_target.partition("=")
+        subject_route = "/#/?" + reply_target if target_key in ("about", "parent") and ARTIFACT_ID.fullmatch(target_id) else "/"
         reply(handler, 303, location=subject_route, cookies=[clear, clear_about, cookie(SESSION, sign(SESSION, owner, 3600), 3600)])
     return True

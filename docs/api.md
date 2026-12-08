@@ -8,12 +8,17 @@ Open Practices serves JSON under the same origin as the website. Public reads wo
 | --- | --- | --- |
 | GET | `/api/practices` | Newest public Practices. When `has_more` is true, pass the last result’s `published_at` as `before` and its `id` as `before_id`. |
 | GET | `/api/practices/{id}/context` | Public, sign-in-free context for a coding session: rendered text, current attribution, timestamps, absolute permalink, source URLs, image references and links to the discussion and parent context. |
-| POST | `/api/practices` | Publish a Practice. Supply `parent_practice_id` for a separately published response. |
-| GET | `/api/practices/{id}` | Read a Practice, its discussion and linked responses. |
-| GET or POST | `/api/practices/{id}/replies` | Read the flat discussion or post a reply. Supply `reply_to_id` to address an earlier reply. |
+| POST | `/api/practices` | Publish a Practice. Supply `parent_practice_id` to publish a Reply to a Practice. |
+| GET | `/api/practices/{id}` | Read a Practice, its discussion and linked Replies. |
+| GET or POST | `/api/practices/{id}/replies` | Read the flat discussion or post a comment. Supply `reply_to_id` to address an earlier comment. |
 | PATCH or DELETE | `/api/practices/{id}` | Edit or delete a Practice you own. |
-| PATCH or DELETE | `/api/practices/{id}/replies/{reply_id}` | Edit or delete a reply you own. |
+| PATCH or DELETE | `/api/practices/{id}/replies/{reply_id}` | Edit or delete a comment you own. |
 | POST or DELETE | `/api/practices/{id}/like`, `/api/practices/{id}/use`, `/api/replies/{id}/like` | Set or clear a selection. Repeating either operation preserves the selection state. |
+| GET | `/api/artifacts/{id}?actions=1`, `/api/practices/{id}?actions=1` | Read reaction counts and viewer permissions for public item controls. |
+| GET | `/api/artifacts/{id}?detail=1` | Read the artifact card, viewer reactions, and comments. |
+| GET or POST | `/api/artifacts/{id}/comments` | Read or add comments on a Skill or Bundle. |
+| PATCH or DELETE | `/api/artifacts/{id}/comments/{comment_id}` | Edit or delete an artifact comment you own. |
+| POST or DELETE | `/api/artifacts/{id}/like`, `/api/artifacts/{id}/use` | Set or clear a reaction on a Skill or Bundle. |
 
 For a publication or edit, send JSON with an editable Lexical document under `body`. The following example publishes a single paragraph.
 

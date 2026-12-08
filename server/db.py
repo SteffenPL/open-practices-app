@@ -178,8 +178,46 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
     if "subject_artifact_id" not in practice_columns:
         conn.execute("ALTER TABLE practices ADD COLUMN subject_artifact_id TEXT REFERENCES artifacts(id)")
     conn.execute("CREATE INDEX IF NOT EXISTS practices_subject_order ON practices(subject_artifact_id, published_at DESC, id DESC)")
+    _enable_artifact_discussion(conn)
     _migrate_github_listings(conn)
     conn.commit()
+
+
+def _enable_artifact_discussion(conn: sqlite3.Connection) -> None:
+    """Extend both target constraints atomically, retaining IDs and nested comments."""
+    if any(row[1] == "artifact_id" for row in conn.execute("PRAGMA table_info(practice_replies)")):
+        return
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+        # Another process may have finished the migration while we waited.
+        if any(row[1] == "artifact_id" for row in conn.execute("PRAGMA table_info(practice_replies)")):
+            return
+    conn.execute("""CREATE TABLE item_comments (
+        id TEXT PRIMARY KEY, practice_id TEXT REFERENCES practices(id),
+        artifact_id TEXT REFERENCES artifacts(id),
+        author_profile_id TEXT NOT NULL REFERENCES profiles(id), body TEXT NOT NULL,
+        published_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        reply_to_id TEXT REFERENCES item_comments(id) ON DELETE SET NULL,
+        deleted_at TEXT, author_actor_type TEXT NOT NULL DEFAULT 'human', author_bot_id TEXT,
+        editor_actor_type TEXT, editor_bot_id TEXT, editor_profile_id TEXT,
+        CHECK ((practice_id IS NULL) != (artifact_id IS NULL)))""")
+    columns = ("id,practice_id,author_profile_id,body,published_at,updated_at,reply_to_id,"
+               "deleted_at,author_actor_type,author_bot_id,editor_actor_type,editor_bot_id,editor_profile_id")
+    conn.execute(f"INSERT INTO item_comments ({columns}) SELECT {columns} FROM practice_replies")
+    conn.execute("DROP TABLE practice_replies")
+    conn.execute("ALTER TABLE item_comments RENAME TO practice_replies")
+    for key, index in (("practice_id", "practice_replies_order"), ("artifact_id", "artifact_comments_order")):
+        conn.execute(f"CREATE INDEX {index} ON practice_replies({key},published_at,id)")
+    conn.execute("""CREATE TABLE item_reactions (
+        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        target_type TEXT NOT NULL CHECK (target_type IN ('practice','reply','artifact')),
+        target_id TEXT NOT NULL, reaction TEXT NOT NULL CHECK (reaction IN ('like','use')),
+        created_at TEXT NOT NULL, PRIMARY KEY (profile_id,target_type,target_id,reaction))""")
+    conn.execute("INSERT INTO item_reactions SELECT profile_id,target_type,target_id,reaction,created_at FROM practice_reactions")
+    conn.execute("DROP TABLE practice_reactions")
+    conn.execute("ALTER TABLE item_reactions RENAME TO practice_reactions")
+    conn.execute("CREATE INDEX practice_reactions_target ON practice_reactions(target_type,target_id,reaction,created_at)")
+    conn.execute("CREATE INDEX practice_reactions_profile_use ON practice_reactions(profile_id,reaction,created_at DESC)")
 
 
 def _artifact_slug(title: str) -> str:

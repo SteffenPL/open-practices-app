@@ -24,7 +24,7 @@ def build_export(conn, profile_ids: list[str], *, include_identity_preferences: 
         f"SELECT id, author_profile_id AS profile_id, body, published_at, updated_at, parent_practice_id, deleted_at, author_actor_type, author_bot_id, editor_actor_type, editor_bot_id, editor_profile_id FROM practices WHERE author_profile_id IN ({marks}) ORDER BY published_at, id",
         profile_ids, body=True)
     replies = _rows(conn,
-        f"SELECT id, author_profile_id AS profile_id, practice_id, body, published_at, updated_at, reply_to_id, deleted_at, author_actor_type, author_bot_id, editor_actor_type, editor_bot_id, editor_profile_id FROM practice_replies WHERE author_profile_id IN ({marks}) ORDER BY published_at, id",
+        f"SELECT id, author_profile_id AS profile_id, practice_id, artifact_id, body, published_at, updated_at, reply_to_id, deleted_at, author_actor_type, author_bot_id, editor_actor_type, editor_bot_id, editor_profile_id FROM practice_replies WHERE author_profile_id IN ({marks}) ORDER BY published_at, id",
         profile_ids, body=True)
     listings = _rows(conn,
         f"SELECT id, profile_id, category, name, source_url, github_owner, github_repo, github_folder, github_ref, created_at, actor_type, actor_bot_id FROM github_listings WHERE profile_id IN ({marks}) ORDER BY created_at, id",
