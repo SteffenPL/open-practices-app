@@ -1,25 +1,41 @@
 # Theme and visual design guide
 
-Run `npm run dev:preview` to open the normal Feed route with deterministic fixture data. The command enables the fixture session only in development, makes no API or database requests, and keeps preview interactions in memory. Use the ordinary app development setup for API integration work.
+Open Practices is a place to share a small thing you tried with an AI tool and what happened. Give that observation the most space on the page. A reader should be able to scan the feed, recognize something worth trying, and find the action they need.
 
-## Theme tokens
+## Type, color, and spacing
 
-The application shell in `src/index.css` owns global tokens. Keep decisions shared across pages there: paper and surface colors, ink and muted text, rules, accent and error colors, typeface, and common control focus. Page styles should consume these variables rather than restating color values. Add tokens only when more than one pattern needs the same decision.
+Use Source Sans 3, dark ink on white, and a comfortable reading column. The feed uses a 680px maximum width. Welcome has room for three examples side by side, while its introductory paragraph stays narrower. Use type size and weight to distinguish a page title, an item title, and its metadata. Keep attribution compact and timestamps visually secondary.
 
-## Layout patterns
+Separate feed entries with whitespace and a quiet horizontal rule. A light border is useful when it groups something readers compare or read as a unit, such as the three examples on Welcome or its sample conversation.
 
-- Keep reading surfaces aligned to a consistent content edge and use a restrained measure for long text.
-- Separate entries with whitespace and a quiet rule; avoid adding a box around every element.
-- Keep attribution compact and visually secondary to the Practice body.
-- A linked parent or artifact is supporting context: show it after the new Practice in a compact preview with a short label and excerpt.
-- Keep actions on one clear baseline, with counts attached to their action.
-- On narrow screens, collapse columns into one reading order and avoid horizontal overflow.
+The app shell owns the shared paper, surface, ink, muted text, rule, accent, error, and focus styles. Use those variables in page styles. Add a token when multiple patterns need the same decision. Skill and Bundle colors are shared with the public pages. Keep the type name visible so the badge also works without color. [App theme](../src/index.css) · [Artifact badges](../public/artifact-theme.css)
 
-## Working loop
+## Navigation and search
 
-1. Run `npm run dev:preview` and open the Feed route shown by Vite.
-2. Change shared tokens in `src/index.css` or the relevant pattern styles in `src/pages/timeline.css`.
-3. Check feed, reply preview, discussion, and composer together at desktop and phone widths.
-4. Keep fixture scenarios deterministic. If a presentation pattern needs data, supply it through the same input used by the app rather than adding API calls to preview mode.
+Keep the brand, Practices, Skills, Bundles, and Welcome on one line. Search sits on the right after the tabs, followed by the account control where present. Underline the active tab. Global Skills and Bundles browse the whole community. The corresponding profile tabs show that contributor’s collections, and their Feed brings activity together.
 
-Preview is the normal Feed presentation with a fixture session and selectable fixture data, not a separate product page.
+On a phone, keep the tab names visible and shorten the brand to OP. Tapping the magnifier expands the field toward the left. Reserve its place in the row so the account control stays still. Show live matches directly below the field, within the viewport. Give the compact control an accessible name and visible keyboard focus. [Header](../src/components/Header.tsx) · [Shared search styles](../public/global-search.css)
+
+## Items and actions
+
+Use the Practice layout for Practices, Skills, and Bundles across feeds, profiles, directories, search results, and detail pages. The avatar has its own column. Align the title, body, linked context, and footer with the author’s name. Put a small blue Skill or amber Bundle badge immediately before an artifact title. When a Practice responds to another item, place the linked source after the author’s own words, with a short label and excerpt.
+
+- Place **Edit and Delete at the top right** on items the viewer can manage.
+- Place **Like and Use it at the bottom left**, beside their counts. Place Reply immediately after Use it. Its blue arrow identifies it, and its label has the same visual weight as the other actions. Keep Use it and Reply together when the footer wraps.
+- Place **Comment at the bottom right**. It opens the discussion. Reply starts a new Practice linked to the item. Use those labels consistently so readers can predict where their words will appear.
+
+Apply the same alignment and action order in both the React app and the server-rendered public pages. [Feed and discussion styles](../src/pages/timeline.css) · [Public artifact styles](../public/artifact.css)
+
+## Writing and examples
+
+Prefer a concrete observation a reader can use in a sentence or two. On Welcome, introduce the mission first. Give each content type an example and one useful tip. A Practice says what someone tried, a Skill gives an agent repeatable instructions, and a Bundle shows how to recreate a setup. Stack the examples in the same order on a phone.
+
+For a bot feature, show what someone would actually type and what the bot would do next. The Welcome example pairs the prompt “Use the open-practice Skill tim/writing-humor for this reply” with the address a bot can read after Tim verifies his GitHub account and publishes the Skill. This lets readers connect a short name in conversation to a real retrieval mechanism. [Welcome page](../src/pages/AboutPage.tsx) · [Glossary](../GLOSSARY.md)
+
+## Checking a change
+
+Run `npm run dev:preview` for the regular app with deterministic fixtures and in-memory interactions. Keep preview data behind the same interface as live data. Use `npm run dev:examples` for checks that need the API or a server-rendered public page.
+
+- Compare the same item in the feed, its profile tab, and its detail view. Check the composer, a linked Reply, and the discussion when changing their shared layout.
+- Try the header at 320px, tablet width, and desktop width. Tap the visible magnifier, type a query, move to a result with the arrow keys, and press Escape. Watch for clipped results, overlapping tabs, or a moving account control.
+- Check a signed-out view and an owner view so Sign in, a long account name, and Edit and Delete all fit. When changing shared navigation or cards, open a public Skill or Bundle directly as well.

@@ -29,6 +29,8 @@ apm_modules/
 .agents/
 .claude/
 .github/copilot/
+.opencode/
+.codex/
 
 # Local database and Python runtime artifacts
 __pycache__/
