@@ -17,17 +17,12 @@ describe('public About page', () => {
 
     expect(await screen.findByRole('heading', { name: 'Welcome to Open Practices' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'What you can share' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Practice What you tried' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Skill How to do it again' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Bundle Your working setup' })).toBeTruthy()
-    expect(screen.getByRole('group', { name: 'In a session' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Use a Skill in a session' })).toBeTruthy()
-    expect(screen.getByText(/share a spark/i)).toBeTruthy()
-    expect(screen.getByText(/meeting follow-up/i)).toBeTruthy()
-    expect(screen.getByText(/newsletter Bundle/i)).toBeTruthy()
-    expect(screen.getAllByText(/writing-humor/i)).toHaveLength(2)
-    expect(screen.getByText(/available at/i)).toBeTruthy()
-    expect(screen.getAllByRole('link', { name: 'Profile settings' })).toHaveLength(2)
+    for (const [name, path] of [['Browse Practices', '/'], ['Browse Skills', '/skills'], ['Browse Bundles', '/bundles']]) {
+      expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(`#${path}`)
+    }
+    expect(screen.getByText(/paste a tool’s URL/i)).toBeTruthy()
+    expect(screen.getByText(/for an hour after publishing/i)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/api')
   })
 
   it('can be reached from the home page through site navigation', async () => {

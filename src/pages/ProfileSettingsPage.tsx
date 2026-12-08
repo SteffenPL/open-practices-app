@@ -284,7 +284,7 @@ export function ProfileSettingsPage() {
             </>}
           </section>
           <section className="grid min-w-0 gap-4" hidden={!showAgent}>
-            {agentSettingsMounted && (dataSource.mode === 'preview' ? <p className="text-sm text-muted-foreground">Bot and API access settings are unavailable in preview.</p> : <BotTokenSettings key={`${profile?.id || ''}-${scopeGeneration}`} section={agentSection} ownerNames={ownerNames} ownerProfileId={profile?.id} showOwner={members.length > 1} onIssued={token => {
+            {agentSettingsMounted && (dataSource.mode === 'preview' ? <p className="text-sm text-muted-foreground">Bot and API access settings are unavailable in preview.</p> : <BotTokenSettings key={`${profile?.id || ''}-${scopeGeneration}`} section={agentSection} defaultIssueToken={activeTab === 'api' && location.state?.createToken === true} ownerNames={ownerNames} ownerProfileId={profile?.id} showOwner={members.length > 1} onIssued={token => {
               setIssuedToken(token)
               navigate('?tab=setup')
             }} />)}

@@ -32,7 +32,7 @@ const contentScopeLabels: Record<string, string> = {
   all: 'All content',
 }
 
-export function BotTokenSettings({ section, onIssued, ownerNames = {}, showOwner = false, ownerProfileId = '' }: { section: SettingsSection; onIssued?: (token: string) => void; ownerNames?: Record<string, string>; showOwner?: boolean; ownerProfileId?: string }) {
+export function BotTokenSettings({ section, onIssued, defaultIssueToken = false, ownerNames = {}, showOwner = false, ownerProfileId = '' }: { section: SettingsSection; defaultIssueToken?: boolean; onIssued?: (token: string) => void; ownerNames?: Record<string, string>; showOwner?: boolean; ownerProfileId?: string }) {
   const [bots, setBots] = useState<Bot[]>([])
   const [tokens, setTokens] = useState<Token[]>([])
   const [name, setName] = useState('')
@@ -60,7 +60,7 @@ export function BotTokenSettings({ section, onIssued, ownerNames = {}, showOwner
   const [editingName, setEditingName] = useState('')
   const [editingPictureUrl, setEditingPictureUrl] = useState('')
   const focusIssuedToken = useRef(false)
-  const [issuingToken, setIssuingToken] = useState(false)
+  const [issuingToken, setIssuingToken] = useState(defaultIssueToken)
   const [clock, setClock] = useState(() => Date.now())
 
   useEffect(() => {
