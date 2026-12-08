@@ -10,6 +10,12 @@ Separate feed entries with whitespace and a quiet horizontal rule. A light borde
 
 The app shell owns the shared paper, surface, ink, muted text, rule, accent, error, and focus styles. Use those variables in page styles. Add a token when multiple patterns need the same decision. Skill and Bundle colors are shared with the public pages. Keep the type name visible so the badge also works without color. [App theme](../src/index.css) · [Artifact badges](../public/artifact-theme.css)
 
+## Shared controls
+
+Use the local [shadcn/ui Button](../src/components/ui/button.tsx) for form and page actions. Use the default variant for New post and Publish, outline for Cancel and Load more, and link for an inline action such as Read more. Use `asChild` with an anchor when an action navigates or downloads a file. Public HTML can use the same `ui-button` and variant classes from [the shared stylesheet](../public/artifact-theme.css).
+
+Use the [Avatar](../src/components/ui/avatar.tsx) for contributor pictures. It supplies the initial while the picture loads or if it fails. These components adapt the [shadcn/ui registry](https://ui.shadcn.com/docs) to the app’s CSS tokens.
+
 ## Navigation and search
 
 Keep the brand, Practices, Skills, Bundles, and Welcome on one line. Search sits on the right after the tabs, followed by the account control where present. Underline the active tab. Global Skills and Bundles browse the whole community. The corresponding profile tabs show that contributor’s collections, and their Feed brings activity together.

@@ -21,8 +21,6 @@
 }
 .feed-heading h1 { margin: 0; font-size: 1.5rem; }
 .feed-heading > .create-button { margin-inline-start: auto; white-space: nowrap; }
-.create-button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2.35rem; padding: .45rem .85rem; border: 1px solid var(--app-rule); border-radius: .35rem; color: var(--app-ink); background: var(--app-paper); font: inherit; font-size: .92rem; cursor: pointer; }
-.create-button:hover { background: #f4f5f3; }
 .create-button > span { font-size: 1.25rem; line-height: .8; }
 .preview-scenario-picker { display: flex; align-items: center; gap: .5rem; color: var(--app-muted); font-size: .82rem; }
 .preview-scenario-picker select { min-height: 2rem; max-width: 15rem; padding: .3rem .5rem; border: 1px solid var(--app-rule); border-radius: 3px; color: var(--app-ink); background: var(--app-paper); font: inherit; }
@@ -94,7 +92,6 @@
 .practice-editor-placeholder { position: absolute; top: .8rem; left: .9rem; color: var(--app-muted); pointer-events: none; }
 .practice-editor-paragraph, .practice-body p { margin: 0 0 .7rem; }
 .composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: .7rem; color: var(--app-muted); font-size: .85rem; }
-.composer-actions button { border: 0; border-radius: 2rem; padding: .65rem 1rem; color: white; background: var(--app-ink); font: inherit; cursor: pointer; }
 .composer-actions button:disabled { opacity: .55; cursor: wait; }
 .composer-signin { margin: .5rem 0 0; color: var(--app-muted); }
 .practice-card { display: grid; grid-template-columns: 2rem minmax(0, 1fr); column-gap: .65rem; padding: 1rem 0; border-bottom: 1px solid var(--app-rule); }
@@ -144,7 +141,7 @@
 .practice-editor .rich-inline-link { color: #4b5563; }
 .rich-image { display: block; max-width: 100%; max-height: 32rem; object-fit: contain; margin: .6rem 0; border-radius: .35rem; }
 .read-more-shell { position: relative; }
-.read-more-toggle { margin-top: .35rem; padding: 0; border: 0; background: transparent; color: #235c43; font: inherit; font-weight: 600; cursor: pointer; }
+.read-more-toggle { margin-top: .35rem; }
 .practice-body-fallback { color: var(--app-muted); }
 .practice-actions { display: flex; align-items: center; gap: .8rem; padding-top: .55rem; font-size: .85rem; }
 .practice-actions-primary { display: flex; align-items: center; gap: .8rem; min-width: 0; }

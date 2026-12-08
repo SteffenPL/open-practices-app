@@ -1,3 +1,4 @@
+import { Button } from '../components/ui/button'
 import { urlLabelRange } from './compactLinks'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -87,7 +88,7 @@ function ReadMore({ children }: { children: ReactNode }) {
       document.fonts?.removeEventListener?.('loadingdone', check)
     }
   }, [children])
-  return <div className="read-more-shell"><div className={`read-more-content${expanded ? ' is-expanded' : ' is-clamped'}`} ref={ref} style={!expanded && clampHeight !== null ? { maxHeight: `${clampHeight}px`, overflow: 'hidden' } : undefined}>{children}</div>{overflow && <button className="read-more-toggle" type="button" onClick={() => setExpanded(value => !value)}>{expanded ? 'Read less' : 'Read more'}</button>}</div>
+  return <div className="read-more-shell"><div className={`read-more-content${expanded ? ' is-expanded' : ' is-clamped'}`} ref={ref} style={!expanded && clampHeight !== null ? { maxHeight: `${clampHeight}px`, overflow: 'hidden' } : undefined}>{children}</div>{overflow && <Button variant="link" aria-expanded={expanded} className="read-more-toggle" type="button" onClick={() => setExpanded(value => !value)}>{expanded ? 'Read less' : 'Read more'}</Button>}</div>
 }
 
 function safeHref(value: string): string | null {

@@ -1,3 +1,4 @@
+import { Button } from '../components/ui/button'
 import './timeline.css'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -126,12 +127,12 @@ export function TimelineFeed() {
       <div className="timeline-main">
       <header className="feed-heading">
         <h1>Feed</h1>
-        <button className="create-button" type="button" aria-expanded={composing} onClick={() => {
+        <Button variant={composing ? 'outline' : 'default'} className="create-button" type="button" aria-expanded={composing} onClick={() => {
           if (composing) setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('source'); next.delete('about'); next.delete('parent'); return next })
           setComposing(!composing)
         }}>
           {composing ? 'Cancel' : <><span aria-hidden="true">＋</span> New post</>}
-        </button>
+        </Button>
         {dataSource.mode === 'preview' && <label className="preview-scenario-picker">Example state<select aria-label="Feed example state" value={scenario} onChange={event => dataSource.setScenario(event.target.value as FeedPreviewScenario)}><option value="typical">Typical feed</option><option value="long">Long content</option><option value="empty">Empty feed</option><option value="linked-parent">Practice responding to a Skill</option></select></label>}
       </header>
       {composing && <div ref={composerRef} tabIndex={-1}>
@@ -149,7 +150,7 @@ export function TimelineFeed() {
           itemsRef.current = nextItems
           setItems(nextItems)
         }} onOpenReplies={id => void openDiscussion(id)} repliesOpen={discussion?.id === item.id} />)}
-        {hasMore && <button type="button" disabled={loadingMore} onClick={() => void load(items[items.length - 1])}>{loadingMore ? 'Loading…' : 'Load more practices'}</button>}
+        {hasMore && <Button variant="outline" type="button" disabled={loadingMore} onClick={() => void load(items[items.length - 1])}>{loadingMore ? 'Loading…' : 'Load more practices'}</Button>}
       </section>
       </div>
       {discussion && <div className="feed-discussion-slot">

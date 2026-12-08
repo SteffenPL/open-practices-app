@@ -1,4 +1,5 @@
 :root {
+  --app-ink: #171717; --app-paper: #fff; --app-rule: #dedede; --app-accent: #171717;
   color-scheme: light;
   font-family: "Source Sans 3", system-ui, sans-serif;
   color: #171717;
@@ -70,7 +71,6 @@ p { margin: .7rem 0; }
 .artifact-actions { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1.5rem; padding: .85rem 0; border-top: 1px solid #dedede; border-bottom: 1px solid #dedede; }
 .artifact-comment { margin-inline-start: auto; color: #656565; font-size: .9rem; text-decoration: none; }
 .artifact-comment:hover { color: #171717; text-decoration: underline; }
-.artifact-actions button { padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
 .artifact-addresses { margin-top: 1.25rem; }
 .artifact-addresses p { margin: .25rem 0; }
 .artifact-practices { margin-top: 2rem; }

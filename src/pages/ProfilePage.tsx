@@ -1,3 +1,5 @@
+import { Avatar } from '../components/ui/avatar'
+import { Button } from '../components/ui/button'
 import { type ContributorIdentity } from './PracticeEditor'
 import { useProfileRevision } from './useProfileRevision'
 import { useEffect, useState } from 'react'
@@ -57,7 +59,7 @@ export function ProfilePage() {
   return <main className="profile-page">
     {loading ? <p role="status">Loading profile…</p> : profile ? <>
       <section className="profile-identity" aria-label="Public profile">
-        {profile.pictureUrl ? <img className="profile-picture" src={profile.pictureUrl} alt={profile.displayName || 'Profile'} /> : <span className="profile-picture profile-placeholder" aria-hidden="true">{profile.displayName?.trim().slice(0, 1).toUpperCase() || '◉'}</span>}
+        <Avatar className="profile-picture" alt={profile.displayName || 'Profile'} src={profile.pictureUrl} name={profile.displayName} />
         <div>
           <h1>{profile.displayName?.trim() || 'Profile'}</h1>
           {profile.githubHandle && <a className="profile-github" href={`https://github.com/${encodeURIComponent(profile.githubHandle.replace(/^@/, ''))}`} rel="me">@{profile.githubHandle.replace(/^@/, '')}</a>}
@@ -135,7 +137,7 @@ function ProfilePractices({ profileId }: { profileId: string }) {
     return () => { active = false }
   }, [dataSource, profileId, revision])
   return <section className="profile-practices" aria-label="Published Practices">
-    <header className="profile-section-heading"><h2>Practices</h2>{session?.signedIn && session.profileId === profileId && (composing ? <button className="create-button" type="button" onClick={() => setComposing(false)}>Cancel</button> : <button className="create-button" type="button" onClick={() => setComposing(true)}><span aria-hidden="true">＋</span> New post</button>)}</header>
+    <header className="profile-section-heading"><h2>Practices</h2>{session?.signedIn && session.profileId === profileId && (composing ? <Button variant="outline" className="create-button" type="button" onClick={() => setComposing(false)}>Cancel</Button> : <Button className="create-button" type="button" onClick={() => setComposing(true)}><span aria-hidden="true">＋</span> New post</Button>)}</header>
     {composing && <PracticeEditor onPublished={() => { setComposing(false); void dataSource.request(`/api/profile/${encodeURIComponent(profileId)}/practices`, { cache: 'no-store', headers: { Accept: 'application/json' } }).then(response => response.json()).then(payload => setItems(Array.isArray(payload.items) ? payload.items as PracticeItem[] : [])) }} />}
     {loading ? <p role="status">Loading Practices…</p> : error ? <p role="alert">{error}</p> : items.length ? items.map(item => <PracticeCard key={item.id} item={item} />) : <p className="profile-empty">No Practices published yet.</p>}
   </section>

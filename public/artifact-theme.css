@@ -19,3 +19,16 @@
 
 .artifact-kind-skill { color: var(--artifact-skill-ink); background: var(--artifact-skill-surface); }
 .artifact-kind-bundle { color: var(--artifact-bundle-ink); background: var(--artifact-bundle-surface); }
+
+/* Shared shadcn/ui controls use the same tokens as the surrounding page. */
+:is(.app-shell, .artifact-actions) .ui-button {
+  cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  min-height: 2.45rem; padding: .45rem .85rem; border: 1px solid var(--app-rule);
+  border-radius: 3px; background: var(--app-paper); color: var(--app-ink);
+  font: inherit; font-size: .92rem; font-weight: 600; line-height: 1.25; text-decoration: none;
+}
+:is(.app-shell, .artifact-actions) .ui-button-primary { background: var(--app-ink); border-color: var(--app-ink); color: var(--app-paper); }
+:is(.app-shell, .artifact-actions) .ui-button-primary:enabled:hover { background: color-mix(in srgb, var(--app-ink) 85%, var(--app-paper)); }
+:is(.app-shell, .artifact-actions) .ui-button-outline:hover { border-color: var(--app-accent); }
+:is(.app-shell, .artifact-actions) .ui-button-link { min-height: 1.75rem; padding: 0; border: 0; background: transparent; text-decoration: underline; text-underline-offset: .2em; }

@@ -1,3 +1,5 @@
+import { Avatar } from '../components/ui/avatar'
+import { Button } from '../components/ui/button'
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
@@ -229,7 +231,7 @@ export function ProfileSettingsPage() {
 
   return <main className="profile-page settings-page">
     <header className="settings-heading"><div className="settings-owner">
-      {profile?.pictureUrl ? <img className="settings-owner-avatar" src={profile.pictureUrl} alt="" /> : <span className="settings-owner-avatar settings-owner-initial" aria-hidden="true">{profile?.displayName?.trim().slice(0, 1).toUpperCase() || '◉'}</span>}
+      <Avatar className="settings-owner-avatar settings-owner-initial" src={profile?.pictureUrl} name={profile?.displayName} />
       <div><h1>Settings</h1><p>{profile?.displayName || 'Your profile'}</p></div>
     </div>
       {profile && <Link className="settings-public-link" to={`/profile/${encodeURIComponent(profile.id)}`}>View public profile</Link>}
@@ -248,7 +250,7 @@ export function ProfileSettingsPage() {
       <label>Profile picture URL<input aria-label="Profile picture URL" type="url" value={pictureUrl} maxLength={2048} onChange={event => setPictureUrl(event.target.value)} placeholder="https://example.com/photo.png" /></label>
       {error && <p role="alert" className="profile-error">{error}</p>}
       {saved && <p role="status">Profile updated.</p>}
-      <button className="primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+      <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
     </form>
     </section>
     <section id="settings-panel-accounts" className="settings-panel settings-account-panel" role="tabpanel" aria-labelledby="settings-tab-accounts" hidden={activeTab !== 'accounts'}>
@@ -256,7 +258,7 @@ export function ProfileSettingsPage() {
       <div className="settings-section-heading"><h2>GitHub account</h2><p>GitHub is optional. The shared profile shows its primary profile’s verified login, which also provides short Skill and Bundle addresses.</p></div>
       <div className="github-verification">
         <p>{verifiedGithub ? <>Connected as <strong>@{verifiedGithub}</strong>. This verifies your account only; it does not list repositories or imply repository ownership.</> : 'Verify control of your GitHub account to claim its current login.'}</p>
-        {dataSource.mode === 'preview' ? <button type="button" disabled title="GitHub verification is unavailable in preview">{verifiedGithub ? 'Disconnect GitHub' : 'Verify with GitHub'} · unavailable in preview</button> : verifiedGithub ? <button type="button" disabled={githubBusy} onClick={() => void disconnectGithub()}>{githubBusy ? 'Disconnecting…' : 'Disconnect GitHub'}</button> : <a className="button-link" href="/auth/github/claim/start">Verify with GitHub</a>}
+        {dataSource.mode === 'preview' ? <Button variant="outline" type="button" disabled title="GitHub verification is unavailable in preview">{verifiedGithub ? 'Disconnect GitHub' : 'Verify with GitHub'} · unavailable in preview</Button> : verifiedGithub ? <Button variant="outline" type="button" disabled={githubBusy} onClick={() => void disconnectGithub()}>{githubBusy ? 'Disconnecting…' : 'Disconnect GitHub'}</Button> : <Button asChild variant="outline"><a href="/auth/github/claim/start">Verify with GitHub</a></Button>}
         {githubError && <p role="alert" className="profile-error">{githubError}</p>}
         {githubStatusError && <p role="alert" className="profile-error">{githubStatusError}</p>}
         {accountNotice && <p role="status">{accountNotice}</p>}
@@ -268,16 +270,16 @@ export function ProfileSettingsPage() {
       <p>Link another Google account after signing in to that account. Both identities must be verified with Google.</p>
       {members.map(member => <div className="linked-profile" key={member.id}>
         <span>{member.displayName || 'Profile'} {member.primary && <strong>(primary)</strong>}</span>
-        {!member.primary && <button type="button" disabled={groupBusy || dataSource.mode === 'preview'} onClick={() => void groupAction('/api/profile/groups/primary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ primaryId: member.id }) })}>Make primary</button>}
-        {members.length > 1 && <button type="button" disabled={groupBusy || dataSource.mode === 'preview'} onClick={() => void groupAction(`/api/profile/groups/${encodeURIComponent(member.id)}`, { method: 'DELETE' })}>Unlink</button>}
+        {!member.primary && <Button variant="outline" type="button" disabled={groupBusy || dataSource.mode === 'preview'} onClick={() => void groupAction('/api/profile/groups/primary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ primaryId: member.id }) })}>Make primary</Button>}
+        {members.length > 1 && <Button variant="outline" type="button" disabled={groupBusy || dataSource.mode === 'preview'} onClick={() => void groupAction(`/api/profile/groups/${encodeURIComponent(member.id)}`, { method: 'DELETE' })}>Unlink</Button>}
       </div>)}
-      {dataSource.mode === 'preview' ? <button type="button" disabled title="Account linking is unavailable in preview">Link another Google account · unavailable in preview</button> : <a className="button-link" href="/auth/google/link/start">Link another Google account</a>}
+      {dataSource.mode === 'preview' ? <Button variant="outline" type="button" disabled title="Account linking is unavailable in preview">Link another Google account · unavailable in preview</Button> : <Button asChild variant="outline"><a href="/auth/google/link/start">Link another Google account</a></Button>}
       {groupError && <p role="alert" className="profile-error">{groupError}</p>}
       </section>
       <section aria-labelledby="export-title" className="settings-section linked-profiles">
       <h2 id="export-title">Export your data</h2>
       <p>Download a JSON file with data from all currently linked profiles. Access token secrets are never included.</p>
-      {dataSource.mode === 'preview' ? <button type="button" disabled title="Data export is unavailable in preview">Download data export · unavailable in preview</button> : <a className="button-link" href="/api/profile/export" download="open-practices-export.json">Download data export</a>}
+      {dataSource.mode === 'preview' ? <Button variant="outline" type="button" disabled title="Data export is unavailable in preview">Download data export · unavailable in preview</Button> : <Button asChild variant="outline"><a href="/api/profile/export" download="open-practices-export.json">Download data export</a></Button>}
       </section>
     </section>
     <section id="settings-panel-agent" className="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab === 'api' ? 'api' : 'bots'}`} hidden={activeTab !== 'bots' && activeTab !== 'api'}>

@@ -1,3 +1,5 @@
+import { Avatar } from '../components/ui/avatar'
+import { Button } from '../components/ui/button'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import './bot-token-settings.css'
 import { AgentSetup } from './AgentSetup'
@@ -333,16 +335,16 @@ export function BotTokenSettings({ section, ownerNames = {}, showOwner = false, 
   if (!loaded && loadError) return <section className="bot-access-panel" aria-labelledby={section === 'bots' ? 'bots-panel-title' : 'tokens-panel-title'}>
     <h2 id={section === 'bots' ? 'bots-panel-title' : 'tokens-panel-title'}>{section === 'bots' ? 'Bots' : 'API access'}</h2>
     <p role="alert" className="profile-error">{loadError}</p>
-    <button type="button" onClick={() => void retryLoad()}>Retry</button>
+    <Button variant="outline" type="button" onClick={() => void retryLoad()}>Retry</Button>
   </section>
 
   return <section className="bot-access-panel" aria-labelledby={section === 'bots' ? 'bots-panel-title' : 'tokens-panel-title'}>
     {error && <p role="alert" className="profile-error">{error}</p>}
-    {loadError && loaded && <div role="alert" className="bot-access-refresh-error"><span>{loadError}</span><button type="button" onClick={() => void retryLoad()}>Retry</button></div>}
+    {loadError && loaded && <div role="alert" className="bot-access-refresh-error"><span>{loadError}</span><Button variant="outline" type="button" onClick={() => void retryLoad()}>Retry</Button></div>}
     {section === 'bots' ? <>
       <header className="bot-access-heading">
         <div><h2 id="bots-panel-title">Bots</h2><p>Bots give your contributions a name. Every profile starts with a default bot.</p></div>
-        {!addingBot && <button type="button" onClick={() => { setAddingBot(true); setEditingBotId(null) }}>Add bot</button>}
+        {!addingBot && <Button variant="outline" type="button" onClick={() => { setAddingBot(true); setEditingBotId(null) }}>Add bot</Button>}
       </header>
 
       {bots.length === 0 ? <p className="bot-access-empty">No bots yet.</p> : <ul className="bot-access-list">
@@ -352,14 +354,14 @@ export function BotTokenSettings({ section, ownerNames = {}, showOwner = false, 
                 <h3>Edit {bot.isDefault ? 'default bot' : 'bot'}</h3>
                 <label>Bot name<input name="name" value={editingName} onChange={event => setEditingName(event.target.value)} maxLength={80} required /></label>
                 <label>Bot picture URL<input name="pictureUrl" type="url" value={editingPictureUrl} onChange={event => setEditingPictureUrl(event.target.value)} maxLength={2048} placeholder="https://example.com/bot.png" /></label>
-                <div className="bot-access-actions"><button type="submit" disabled={busy}>Save bot</button><button type="button" disabled={busy} onClick={() => { setEditingBotId(null); setEditingName(''); setEditingPictureUrl('') }}>Cancel</button></div>
+                <div className="bot-access-actions"><Button type="submit" disabled={busy}>Save bot</Button><Button variant="outline" type="button" disabled={busy} onClick={() => { setEditingBotId(null); setEditingName(''); setEditingPictureUrl('') }}>Cancel</Button></div>
               </form>
             : <>
                 <div className="bot-access-identity">
-                  <span className="bot-access-avatar" aria-hidden="true">{bot.pictureUrl ? <img src={bot.pictureUrl} alt="" /> : bot.name.slice(0, 1).toUpperCase()}</span>
+                  <Avatar className="bot-access-avatar" src={bot.pictureUrl} name={bot.name} />
                   <div><h3>{bot.name}</h3><p>{bot.isDefault ? 'Default bot' : 'Additional bot'}{showOwner ? ` · Owned by ${ownerLabel(bot.ownerProfileId)}` : ''}</p></div>
                 </div>
-                <button type="button" disabled={busy} onClick={() => { setEditingBotId(bot.id); setEditingName(bot.name); setEditingPictureUrl(bot.pictureUrl || ''); setAddingBot(false) }}>Edit</button>
+                <Button variant="outline" type="button" disabled={busy} onClick={() => { setEditingBotId(bot.id); setEditingName(bot.name); setEditingPictureUrl(bot.pictureUrl || ''); setAddingBot(false) }}>Edit</Button>
               </>}
         </li>)}
       </ul>}
@@ -369,12 +371,12 @@ export function BotTokenSettings({ section, ownerNames = {}, showOwner = false, 
         {showOwner && <p className="bot-access-form-note">This bot will belong to {ownerLabel()}.</p>}
         <label>Bot name<input value={name} onChange={event => setName(event.target.value)} maxLength={80} required /></label>
         <label>Bot picture URL<input type="url" value={pictureUrl} onChange={event => setPictureUrl(event.target.value)} maxLength={2048} placeholder="https://example.com/bot.png" /></label>
-        <div className="bot-access-actions"><button type="submit" disabled={busy}>Add bot</button><button type="button" disabled={busy} onClick={() => { setAddingBot(false); setName(''); setPictureUrl('') }}>Cancel</button></div>
+        <div className="bot-access-actions"><Button type="submit" disabled={busy}>Add bot</Button><Button variant="outline" type="button" disabled={busy} onClick={() => { setAddingBot(false); setName(''); setPictureUrl('') }}>Cancel</Button></div>
       </form>}
     </> : <>
       <header className="bot-access-heading">
         <div><h2 id="tokens-panel-title">API access</h2><p>Public Practices, Skills, and Bundles can be read without a token. Use a token for actions as one of your bots.</p></div>
-        {!issuingToken && <button type="button" disabled={bots.length === 0} onClick={() => setIssuingToken(true)}>Issue token</button>}
+        {!issuingToken && <Button variant="outline" type="button" disabled={bots.length === 0} onClick={() => setIssuingToken(true)}>Issue token</Button>}
       </header>
       {issuingToken && <form onSubmit={createToken} className="bot-access-form">
         <h3>Issue an access token</h3>
@@ -397,13 +399,13 @@ export function BotTokenSettings({ section, ownerNames = {}, showOwner = false, 
           {multipleOwners && <p>These limits use the selected bot’s original profile. Trust choices are managed separately for each linked profile above.</p>}
         </fieldset>
         <label>Expiry date (UTC) <span>(optional, defaults to 30 days; expires at the end of this day in UTC)</span><input type="date" value={expiresAt} onChange={event => setExpiresAt(event.target.value)} /></label>
-        <div className="bot-access-actions"><button type="submit" disabled={busy || bots.length === 0}>Create token</button><button type="button" disabled={busy} onClick={() => setIssuingToken(false)}>Cancel</button></div>
+        <div className="bot-access-actions"><Button type="submit" disabled={busy || bots.length === 0}>Create token</Button><Button variant="outline" type="button" disabled={busy} onClick={() => setIssuingToken(false)}>Cancel</Button></div>
       </form>}
 
       {secret && <div className="issued-token" role="region" aria-live="polite" aria-labelledby="issued-token-title">
         <div><h3 id="issued-token-title">Copy this token now</h3><p>The secret cannot be viewed again.</p></div>
         <input ref={issuedTokenRef} aria-label="New access token" readOnly value={secret} onFocus={event => event.currentTarget.select()} />
-        <button type="button" onClick={() => setSecret('')}>Dismiss</button>
+        <Button variant="outline" type="button" onClick={() => setSecret('')}>Dismiss</Button>
       </div>}
 
       <AgentSetup />
@@ -414,17 +416,17 @@ export function BotTokenSettings({ section, ownerNames = {}, showOwner = false, 
         {multipleOwners && <label>Profile to manage<select aria-label="Profile to manage trust for" disabled={trustBusy} value={trustOwnerId} onChange={event => setTrustOwnerId(event.target.value)}>
           {ownerProfileIds.map(id => <option key={id} value={id}>{ownerLabel(id)}</option>)}
         </select></label>}
-        {trustError ? <div><p role="alert" className="profile-error">{trustError}</p><button type="button" onClick={() => void retryTrustedUsers()}>Retry</button></div> : <>
+        {trustError ? <div><p role="alert" className="profile-error">{trustError}</p><Button variant="outline" type="button" onClick={() => void retryTrustedUsers()}>Retry</Button></div> : <>
         <label>Find a person<input aria-label="Find a person to trust" value={trustQuery} onChange={event => setTrustQuery(event.target.value)} placeholder="Search by name or verified GitHub login" /></label>
         {profileResults.length > 0 && <ul className="bot-trust-search-results" aria-label="Matching people">
           {profileResults.filter(profile => !Object.hasOwn(ownerNames, profile.id) && !trustedUsers.some(user => user.profileId === profile.id)).map(profile => <li key={profile.id}>
-            <a href={`/profile/${encodeURIComponent(profile.id)}`}>{profile.display_name}</a><button type="button" disabled={trustBusy} onClick={() => addTrustedUser(profile)}>Trust</button>
+            <a href={`/profile/${encodeURIComponent(profile.id)}`}>{profile.display_name}</a><Button variant="outline" type="button" disabled={trustBusy} onClick={() => addTrustedUser(profile)}>Trust</Button>
           </li>)}
         </ul>}
         {trustedUsers.length > 0
           ? <ul className="bot-trusted-list" aria-label="Trusted people">{trustedUsers.map(user => <li key={user.profileId}>
               <a href={`/profile/${encodeURIComponent(user.profileId)}`}>{user.displayName || user.githubHandle || 'Profile'}</a>
-              <button type="button" disabled={trustBusy} onClick={() => removeTrustedUser(user.profileId)}>Remove</button>
+              <Button variant="outline" type="button" disabled={trustBusy} onClick={() => removeTrustedUser(user.profileId)}>Remove</Button>
             </li>)}</ul>
           : <p className="bot-access-empty">No trusted people yet.</p>}
         </>}
@@ -445,7 +447,7 @@ export function BotTokenSettings({ section, ownerNames = {}, showOwner = false, 
                 <div><h4>{token.name}</h4><p>{bot?.name || 'Bot'}{owner ? ` · Owned by ${owner}` : ''} · {tierLabels[token.tier] || token.tier} · {userScopeLabels[token.userScope || 'all'] || token.userScope} · {contentScopeLabels[token.contentScope || 'all'] || token.contentScope}</p></div>
                 <div className="bot-token-meta"><span className={token.revoked || expired ? 'bot-token-status inactive' : 'bot-token-status'}>{status}</span><time dateTime={token.expiresAt}>Expires {formatUtcDate(token.expiresAt)}</time></div>
               </div>
-              {!token.revoked && <button type="button" disabled={busy} onClick={() => void revoke(token)}>Revoke</button>}
+              {!token.revoked && <Button variant="outline" type="button" disabled={busy} onClick={() => void revoke(token)}>Revoke</Button>}
             </li>
           })}
         </ul>}

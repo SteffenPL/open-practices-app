@@ -1,3 +1,5 @@
+import { Avatar } from './ui/avatar'
+import { Button } from './ui/button'
 import { useEffect, useRef } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
@@ -29,14 +31,14 @@ function AccountMenu() {
   const displayName = session.displayName?.trim() || 'Profile'
   return <details className="account-dropdown" ref={details}>
     <summary className="account-trigger" aria-label={`Account profile menu, ${displayName}`}>
-      <span className="account-avatar" aria-hidden="true">{session.avatarUrl ? <img src={session.avatarUrl} alt="" /> : session?.displayName?.trim().slice(0, 1).toUpperCase() || '◉'}</span>
+      <Avatar className="account-avatar" src={session.avatarUrl} name={session.displayName} />
       <span className="account-trigger-label">{displayName}</span>
       <span className="account-chevron" aria-hidden="true">⌄</span>
     </summary>
     <div className="account-panel">
       {session.profileId && <Link to={`/profile/${encodeURIComponent(session.profileId)}`}>View profile</Link>}
       <Link to="/settings">Settings</Link>
-      <form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
+      <form method="post" action="/auth/logout"><Button variant="outline" type="submit">Sign out</Button></form>
     </div>
   </details>
 }

@@ -318,7 +318,7 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None) -> 
     category_label = "Bundle" if row["category"] == "bundle" else "Skill"
     artifact_id = quote(row["id"], safe="")
     actions = (f'<nav class="artifact-actions" aria-label="Artifact links">'
-               f'<button type="button" data-copy-link="{link}">Copy link</button></nav>')
+               f'<button class="ui-button ui-button-link" type="button" data-copy-link="{link}">Copy link</button></nav>')
     comments = f'<a class="artifact-comment" href="/#/artifacts/{artifact_id}?comments=1">Comment</a>'
     body = (f'<article class="artifact-document" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><header class="artifact-document-header">'
             f'<div class="artifact-attribution-row">{attribution}{edited}<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav></div>'

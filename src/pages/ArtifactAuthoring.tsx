@@ -1,3 +1,4 @@
+import { Button } from '../components/ui/button'
 import { useEffect, useState } from 'react'
 import { PracticeEditor, type ArtifactCardItem } from './PracticeEditor'
 import { notifyProfileActivity } from './useProfileRevision'
@@ -65,14 +66,14 @@ export function ArtifactAuthoring({ profileId, artifact, category: fixedCategory
   }
 
   return <section className="artifact-authoring-section" aria-label="Create a Skill or Bundle">
-    {!artifact && !composing && <div className="artifact-create-actions">{createCategories.map(value => <button key={value} className="create-button" type="button" disabled={dataSource.mode === 'preview'} onClick={() => start(value)}>＋ New {value === 'skill' ? 'Skill' : 'Bundle'}</button>)}</div>}
+    {!artifact && !composing && <div className="artifact-create-actions">{createCategories.map(value => <Button key={value} className="create-button" type="button" disabled={dataSource.mode === 'preview'} onClick={() => start(value)}>＋ New {value === 'skill' ? 'Skill' : 'Bundle'}</Button>)}</div>}
     {composing && <div className="artifact-authoring">
       <label>Title<input required value={title} onChange={event => setTitle(event.target.value)} /></label>
       <p>Short address: {sharePath || '…'}</p>
       {category === 'skill' && <label>When should an agent use this skill?<input value={description} onChange={event => setDescription(event.target.value)} /></label>}
       <PracticeEditor key={artifact?.id || `new-${category}`} initialBody={artifactBody(artifact?.instructions)} artifactCategory={category} artifactTitle={title} artifactDescription={description} artifactSource={source} artifactSourceControl={<details className="artifact-github"><summary>Link GitHub (optional)</summary><label>Public repository or folder URL<input type="url" value={source} onChange={event => setSource(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" /></label>{source && <p>Agents use GitHub first for the current version. Put human documentation in open-practices.md or README.md.</p>}</details>} editUrl={artifact ? `/api/artifacts/${encodeURIComponent(artifact.id)}` : undefined} onArtifactSaved={() => { setComposing(false); setError(''); notifyProfileActivity(); onSaved?.() }} onPublished={() => {}} />
       {!artifact && !hasCategoryItems[category] && examples[category].length > 0 && <div className="listing-empty"><h3>Examples</h3><ul>{examples[category].map(example => <li key={example.url}><a href={example.url} target="_blank" rel="noreferrer">{example.name}</a></li>)}</ul></div>}
-      <button type="button" onClick={close}>Cancel</button>
+      <Button variant="outline" type="button" onClick={close}>Cancel</Button>
       {error && <p role="alert" className="listing-error">{error}</p>}
     </div>}
   </section>

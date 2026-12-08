@@ -6,6 +6,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('profile identity', () => {
   it('shows the public identity associated with the profile URL', async () => {
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true)
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(64)
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
       if (url === '/auth/session') return new Response(JSON.stringify({ signedIn: false }), { status: 200 })

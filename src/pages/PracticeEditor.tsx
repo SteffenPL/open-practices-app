@@ -1,3 +1,5 @@
+import { Button } from '../components/ui/button'
+import { Avatar } from '../components/ui/avatar'
 import { notifyProfileActivity } from './useProfileRevision'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
@@ -148,7 +150,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, commentAr
         </div>
       </LexicalComposer>
       {artifactSourceControl}
-      <div className="composer-actions"><span>{pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : replying ? 'Comments appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><button type="button" onClick={publish} disabled={busy || pendingArtifactCitation}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Post comment' : 'Publish practice'}</button></div>
+      <div className="composer-actions"><span>{pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : replying ? 'Comments appear in this discussion.' : 'Keep it simple. Tools and links are optional.'}</span><Button type="button" onClick={publish} disabled={busy || pendingArtifactCitation}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Post comment' : 'Publish practice'}</Button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
     </>}
   </section>
@@ -212,7 +214,7 @@ export interface ContributorIdentity {
 
 export function ActorIdentity({ person }: { person: ContributorIdentity }) {
   return <>
-    {person.picture_url ? <img className={`practice-avatar${person.is_bot ? ' practice-avatar-bot' : ''}`} src={person.picture_url} alt="" /> : <span className={`practice-avatar${person.is_bot ? ' practice-avatar-bot' : ''}`} aria-label={person.is_bot ? 'Bot' : undefined}>{person.is_bot ? 'B' : person.display_name.slice(0, 1).toUpperCase()}</span>}
+    <Avatar className={`practice-avatar${person.is_bot ? ' practice-avatar-bot' : ''}`} src={person.picture_url} name={person.display_name} fallback={person.is_bot ? 'B' : undefined} />
     <Link to={person.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.display_name}</Link>
     {person.is_bot && <span className="bot-owner">Bot · owned by <Link to={person.owner?.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.owner?.display_name || 'profile owner'}</Link></span>}
   </>
