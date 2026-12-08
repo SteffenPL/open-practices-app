@@ -266,7 +266,7 @@ def _reply_dto(row) -> dict:
     return {
         "id": row["id"], "practice_id": row["practice_id"], "artifact_id": artifact_id, "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
         "published_at": row["published_at"], "updated_at": row["updated_at"],
-        "permalink": f"/#/{route}/{parent}?reply={row['id']}",
+        "permalink": f"/#/{route}/{parent}?reply={row['id']}" if parent else None,
         "reply_to_id": row["reply_to_id"],
         "deleted": row["deleted_at"] is not None,
         "deleted_at": row["deleted_at"],

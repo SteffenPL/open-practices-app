@@ -69,7 +69,7 @@ def decorate_replies(conn: sqlite3.Connection, items: list[dict], viewer_id: str
     return items
 
 
-def set_reaction(conn: sqlite3.Connection, profile_id: str, target_type: str, target_id: str, reaction: str, active: bool, grouped: bool = True) -> dict:
+def set_reaction(conn: sqlite3.Connection, profile_id: str, target_type: str, target_id: str, reaction: str, active: bool, grouped: bool = True, *, human: bool = True) -> dict:
     from server.groups import member_ids, primary_id
     if not conn.in_transaction:
         conn.execute("BEGIN IMMEDIATE")
@@ -80,10 +80,13 @@ def set_reaction(conn: sqlite3.Connection, profile_id: str, target_type: str, ta
     if active:
         owner = primary_id(conn, profile_id) if grouped else profile_id
         conn.execute(
-            f"INSERT INTO practice_reactions(profile_id,target_type,target_id,reaction,created_at) "
-            f"SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM practice_reactions WHERE {selector})",
-            (owner, target_type, target_id, reaction, _now(), *params),
+            f"INSERT INTO practice_reactions(profile_id,target_type,target_id,reaction,created_at,human_selected) "
+            f"SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM practice_reactions WHERE {selector})",
+            (owner, target_type, target_id, reaction, _now(), int(human), *params),
         )
+        if human and reaction == "use":
+            conn.execute("UPDATE practice_reactions SET human_selected=1 WHERE profile_id=? AND target_type=? AND target_id=? AND reaction='use'",
+                         (owner, target_type, target_id))
     else:
         conn.execute(f"DELETE FROM practice_reactions WHERE {selector}", params)
     row = conn.execute(f"SELECT created_at FROM practice_reactions WHERE {selector} ORDER BY created_at DESC LIMIT 1", params).fetchone()
@@ -176,7 +179,8 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
             if subject:
                 from server.groups import primary_id
                 viewer_id = primary_id(conn, ensure_profile(conn, subject)["id"])
-        handler.send_json(200, {"items": list_used(conn, profile_id, viewer_id, viewer_grouped=viewer_grouped)})
+        items = list_used(conn, profile_id, viewer_id, viewer_grouped=viewer_grouped)
+        handler.send_json(200, {"items": items})
         return True
     kind, target_id, reaction = reaction_route.groups()
     target_type = {"practices": "practice", "artifacts": "artifact", "replies": "reply"}[kind]
@@ -203,7 +207,11 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
         handler.send_response(405); handler.send_header("Allow", "POST, DELETE"); handler.end_headers(); return True
     if _is_deleted(conn, target_type, target_id):
         handler.send_json(404, {"error": "Reaction target not found."}); return True
-    result = set_reaction(conn, profile["id"], target_type, target_id, reaction, handler.command == "POST", grouped=actor is None)
+    if actor:
+        from server.bots import can_read_item
+        if not can_read_item(conn, actor, target_type, target_id):
+            handler.send_json(404, {"error": "Reaction target not found."}); return True
+    result = set_reaction(conn, profile["id"], target_type, target_id, reaction, handler.command == "POST", grouped=actor is None, human=actor is None)
     conn.commit()
     handler.send_json(200, result)
     return True

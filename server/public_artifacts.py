@@ -62,8 +62,11 @@ def _referring_practices(conn: sqlite3.Connection, artifact: sqlite3.Row | dict)
             [row for row in rows if row["author_profile_id"] != artifact["profile_id"]])
 
 
-def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | dict) -> str:
+def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | dict, actor=None) -> str:
+    from server.bots import filter_items
     owner_rows, other_rows = _referring_practices(conn, artifact)
+    owner_rows = filter_items(conn, actor, "practice", owner_rows)
+    other_rows = filter_items(conn, actor, "practice", other_rows)
     if not owner_rows and not other_rows:
         return ""
     groups = []
@@ -122,7 +125,7 @@ def _page(title: str, body: str) -> str:
               '<a class="artifact-brand" href="/" aria-label="Open Practices home"><span class="artifact-brand-mark" aria-hidden="true">OP</span><span class="artifact-brand-name">Open Practices</span></a>'
               '<nav aria-label="Open Practices"><a href="/">Practices</a>'
               '<a href="/#/skills">Skills</a><a href="/#/bundles">Bundles</a>'
-              '<a href="/#/about">Welcome</a></nav>'
+              '<a href="/#/about">Welcome</a><a href="/#/api">API</a></nav>'
               '<div id="public-search"><a href="/#/search" aria-label="Search">Search</a></div></div></header>')
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<link rel=\"stylesheet\" href=\"/artifact-theme.css\"><link rel=\"stylesheet\" href=\"/artifact.css\"><script src=\"/artifact-copy-link.js\" defer></script>"
@@ -139,8 +142,8 @@ def _send_html(handler, status: int, body: str) -> None:
     handler.send_header("X-Content-Type-Options", "nosniff")
     # Require a fresh response so edits, deletions, and visibility changes are
     # reflected on the next navigation.
-    handler.send_header("Cache-Control", "public, max-age=0, must-revalidate")
-    handler.send_header("Vary", "Accept")
+    handler.send_header("Cache-Control", "private, no-store" if handler.headers.get("Authorization") is not None else "public, max-age=0, must-revalidate")
+    handler.send_header("Vary", "Accept, Authorization")
     handler.end_headers()
     if handler.command != "HEAD":
         handler.wfile.write(encoded)
@@ -268,7 +271,7 @@ def _prefers_markdown(accept: str) -> bool:
     return markdown > html
 
 
-def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None) -> None:
     link = f"/artifacts/{quote(row['id'], safe='')}"
     short = row.get("share_path") if isinstance(row, dict) else None
     address = f'<p class="artifact-address">Current address: <a href="{_escape(short)}">{_escape(short)}</a></p>' if short else ""
@@ -322,7 +325,7 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
             f'<div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(row["category"])}">{category_label}</span><h1>{_escape(title)}</h1></div>{description}</div></header>'
             f'<div class="artifact-card-content">{source}{fallback}{human_docs}{addresses}{actions}</div>'
             f'<footer class="artifact-card-content artifact-interaction-footer"><nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions"><a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>{comments}</footer>'
-            f'<div class="artifact-card-content">{_referring_practices_html(conn, row)}</div></article>')
+            f'<div class="artifact-card-content">{_referring_practices_html(conn, row, actor)}</div></article>')
     _send_html(handler, 200, _page(title, body))
 
 
@@ -361,7 +364,7 @@ def resolve_public_artifact(conn: sqlite3.Connection, path: str) -> dict | None:
         "SELECT a.*, p.display_name, p.picture_url, b.name AS bot_name, b.picture_url AS bot_picture, eb.name AS editor_bot_name, eb.picture_url AS editor_bot_picture, ep.display_name AS editor_profile_name, ep.picture_url AS editor_profile_picture FROM artifacts a JOIN profiles p ON p.id=a.profile_id LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id LEFT JOIN profiles ep ON ep.id=a.editor_profile_id WHERE a.profile_id IN (" + ",".join("?" for _ in members) + ") AND a.category=? AND a.deleted_at IS NULL ORDER BY a.created_at DESC, a.id",
         (*members, category),
     ).fetchall()
-    labeled_rows = _combined_slugs(rows)
+    labeled_rows = _visible_slugs(conn, rows)
     if slug is not None:
         row = next((row for row, current in labeled_rows if current == slug), None)
         return {"type": "detail", "artifact": share_labeled_artifact(conn, row)} if row else {"type": "missing", "title": "Artifact not found"}
@@ -385,6 +388,21 @@ def _combined_slugs(rows):
     return labeled
 
 
+def _visible_slugs(conn, rows):
+    """Keep shared addresses stable when a token can only see part of a merged collection."""
+    if not rows or not conn.execute("SELECT 1 FROM sqlite_temp_master WHERE type='view' AND name='artifacts'").fetchone():
+        return _combined_slugs(rows)
+    members = member_ids(conn, rows[0]["profile_id"])
+    marks = ",".join("?" for _ in members)
+    # Only identifiers used for slug allocation come from the full collection.
+    namespace = conn.execute(
+        f"SELECT id, slug, created_at FROM main.artifacts WHERE profile_id IN ({marks}) AND category=? AND deleted_at IS NULL",
+        (*members, rows[0]["category"]),
+    )
+    visible = {row["id"]: row for row in rows}
+    return [(visible[row["id"]], slug) for row, slug in _combined_slugs(namespace) if row["id"] in visible]
+
+
 def share_labeled_artifacts(conn: sqlite3.Connection, rows) -> dict[str, dict]:
     """Label a whole combined collection with one slug assignment pass."""
     if not rows:
@@ -394,7 +412,7 @@ def share_labeled_artifacts(conn: sqlite3.Connection, rows) -> dict[str, dict]:
     claim = conn.execute("SELECT github_login FROM github_account_claims WHERE profile_id=?", (primary,)).fetchone()
     share_profile = claim[0] if claim else primary
     labeled = {}
-    for row, current_slug in _combined_slugs(rows):
+    for row, current_slug in _visible_slugs(conn, rows):
         collection = "skills" if row["category"] == "skill" else "bundles"
         path = f"/u/{quote(share_profile, safe='')}/{collection}/{quote(current_slug, safe='')}"
         labeled[row["id"]] = dict(row, share_path=path)
@@ -422,8 +440,8 @@ def _send_markdown(handler, status: int, body: str, download: bool = False) -> N
     handler.send_header("Content-Type", "text/markdown; charset=utf-8")
     handler.send_header("Content-Length", str(len(encoded)))
     handler.send_header("X-Content-Type-Options", "nosniff")
-    handler.send_header("Cache-Control", "public, max-age=0, must-revalidate")
-    handler.send_header("Vary", "Accept")
+    handler.send_header("Cache-Control", "private, no-store" if handler.headers.get("Authorization") is not None else "public, max-age=0, must-revalidate")
+    handler.send_header("Vary", "Accept, Authorization")
     if download:
         handler.send_header("Content-Disposition", 'attachment; filename="SKILL.md"')
     handler.end_headers()
@@ -433,6 +451,14 @@ def _send_markdown(handler, status: int, body: str, download: bool = False) -> N
 
 def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") -> bool:
     """Serve public collection, title address, and immutable artifact pages."""
+    from server.api import _bearer_actor
+    from server.bots import can_read_author, can_read_profile, filter_items
+    if handler.headers.get("Authorization") is not None and not conn.in_transaction:
+        conn.execute("BEGIN")
+    actor = _bearer_actor(handler, conn)
+    if actor is False:
+        handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
+        return True
     resolved = resolve_public_artifact(conn, path)
     if resolved is None:
         return False
@@ -441,6 +467,14 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
         handler.send_header("Allow", "GET, HEAD")
         handler.end_headers()
         return True
+    if actor and resolved["type"] in ("detail", "removed"):
+        row = resolved["artifact"]
+        if not can_read_author(conn, actor, row["profile_id"], kind="artifact", item_id=row["id"]):
+            resolved = {"type": "missing", "title": "Artifact not found"}
+    elif actor and resolved["type"] == "collection":
+        resolved["rows"] = filter_items(conn, actor, "artifact", resolved["rows"])
+        if not resolved["rows"] and not can_read_profile(conn, actor, resolved["profile"]["id"]):
+            resolved = {"type": "missing", "title": "Collection not found"}
     download = parse_qs(query).get("download") == ["1"]
     accepts_markdown = _prefers_markdown(handler.headers.get("Accept", ""))
     from server.artifact_markdown import artifact_markdown, collection_markdown
@@ -463,7 +497,7 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
     if resolved["type"] == "missing":
         _send_html(handler, 404, _page(resolved["title"], "<p>This artifact or collection is unavailable.</p>"))
     elif resolved["type"] == "detail":
-        _detail(handler, conn, resolved["artifact"])
+        _detail(handler, conn, resolved["artifact"], actor)
     elif resolved["type"] == "removed":
         row = resolved["artifact"]
         _send_html(handler, 200, _page(row["title"], "<p>This artifact has been removed by its owner.</p>"))

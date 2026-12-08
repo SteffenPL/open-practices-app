@@ -292,7 +292,7 @@ class PracticesApiTests(unittest.TestCase):
         owner_cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "scope-owner", 3600)
         linked_cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "scope-linked", 3600)
         author_cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "scope-author", 3600)
-        _, token = self.request("POST", "/api/tokens", {"tier": "read-only"}, owner_cookie)
+        _, token = self.request("POST", "/api/tokens", {"tier": "read-only", "userScope": "all"}, owner_cookie)
         content = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Viewer scope."}]}]}}
         _, created = self.request("POST", "/api/practices", {"body": content}, author_cookie)
         practice_id = created["item"]["id"]

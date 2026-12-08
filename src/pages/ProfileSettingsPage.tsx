@@ -288,7 +288,7 @@ export function ProfileSettingsPage() {
       </section>
     </section>
     <section id="settings-panel-agent" className="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab === 'api' ? 'api' : 'bots'}`} hidden={activeTab !== 'bots' && activeTab !== 'api'}>
-      {agentSettingsMounted && (dataSource.mode === 'preview' ? <p className="settings-unavailable">Bot and API access settings are unavailable in preview.</p> : <BotTokenSettings key={`${profile?.id || ''}-${scopeGeneration}`} section={activeTab === 'api' ? 'tokens' : 'bots'} ownerNames={ownerNames} showOwner={members.length > 1} />)}
+      {agentSettingsMounted && (dataSource.mode === 'preview' ? <p className="settings-unavailable">Bot and API access settings are unavailable in preview.</p> : <BotTokenSettings key={`${profile?.id || ''}-${scopeGeneration}`} section={activeTab === 'api' ? 'tokens' : 'bots'} ownerNames={ownerNames} ownerProfileId={profile?.id} showOwner={members.length > 1} />)}
     </section>
   </main>
 }

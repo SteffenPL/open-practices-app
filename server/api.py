@@ -7,7 +7,7 @@ from urllib.parse import parse_qs
 
 from server import google_login
 from server.db import get_db
-from server.practices import (MAX_DOCUMENT_BYTES, create_practice, create_reply, delete_contribution, get_practice,
+from server.practices import (MAX_DOCUMENT_BYTES, create_practice, create_reply, delete_contribution, get_practice, get_reply,
                               list_children, list_practices, list_replies, update_contribution)
 
 MAX_REQUEST_BYTES = 1_050_000
@@ -124,7 +124,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         return False
     query = parse_qs(query_string)
     from server.preview import handle_routes as handle_preview_routes
-    if handle_preview_routes(handler, path, query):
+    if handler.headers.get("Authorization") is None and handle_preview_routes(handler, path, query):
         return True
     conn = get_db()
     try:
@@ -174,6 +174,21 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         from server.bots import handle_routes as handle_bot_routes
         if handle_bot_routes(handler, conn, path, query):
             return True
+        reader = None
+        if handler.command in ("GET", "HEAD") and handler.headers.get("Authorization") is not None:
+            if not conn.in_transaction:
+                conn.execute("BEGIN")
+            reader = _bearer_actor(handler, conn)
+            if not reader:
+                handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
+                return True
+            from server.token_scope import restrict_read_connection
+            restrict_read_connection(conn, reader)
+            if path == "/api/preview":
+                if reader["user_scope"] != "all" or reader["content_scope"] != "all":
+                    handler.send_json(403, {"error": "URL previews require an unrestricted read scope."})
+                    return True
+                return handle_preview_routes(handler, path, query)
         from server.reactions import handle_routes as handle_reaction_routes
         if handle_reaction_routes(handler, conn, path, query):
             return True
@@ -247,6 +262,10 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         parent = get_practice(conn, parent_id) if isinstance(parent_id, str) and PRACTICE_ID.fullmatch(parent_id) else None
                         if parent is None or parent["deleted"]:
                             raise ValueError("Parent Practice not found.")
+                        if actor:
+                            from server.bots import can_read_item
+                            if not can_read_item(conn, actor, "practice", parent_id):
+                                raise ValueError("Parent Practice not found.")
                     subject_id = data.get("subject_artifact_id")
                     if subject_id is not None:
                         if not isinstance(subject_id, str) or not PRACTICE_ID.fullmatch(subject_id):
@@ -254,6 +273,10 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         subject = conn.execute("SELECT id FROM artifacts WHERE id=? AND deleted_at IS NULL", (subject_id,)).fetchone()
                         if subject is None:
                             raise ValueError("Artifact subject not found.")
+                        if actor:
+                            from server.bots import can_read_item
+                            if not can_read_item(conn, actor, "artifact", subject_id):
+                                raise ValueError("Artifact subject not found.")
                     item = create_practice(conn, profile, data.get("body"), parent_id, actor, subject_id)
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     conn.rollback()
@@ -354,6 +377,10 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                             raise ValueError("Only the body can be changed.")
                         status, item = update_contribution(conn, kind, item_id, profile["id"], data["body"], actor)
                         if status == 200:
+                            if actor and (actor["user_scope"] != "all" or actor["content_scope"] != "all"):
+                                from server.token_scope import restrict_read_connection
+                                restrict_read_connection(conn, actor)
+                                item = get_practice(conn, item_id) if kind == "practice" else get_reply(conn, item_id)
                             conn.commit()
                             handler.send_json(200, {"item": item})
                         elif status == 409:
@@ -409,12 +436,22 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     if parent is None:
                         handler.send_json(404, {"error": "Discussion not found."})
                         return True
+                    if actor:
+                        from server.bots import can_read_item
+                        target_kind = "artifact" if artifact_comments else "practice"
+                        if not can_read_item(conn, actor, target_kind, practice_id):
+                            handler.send_json(404, {"error": "Discussion not found."})
+                            return True
                     try:
                         reply_to = data.get("reply_to_id")
                         if reply_to is not None:
                             target = next((item for item in list_replies(conn, practice_id, artifact=bool(artifact_comments)) if item["id"] == reply_to), None)
                             if target is None:
                                 raise ValueError("Comment not found in this discussion.")
+                            if actor:
+                                from server.bots import can_read_item
+                                if not can_read_item(conn, actor, "reply", reply_to):
+                                    raise ValueError("Comment not found in this discussion.")
                         item = create_reply(conn, profile, practice_id, data.get("body"), reply_to, actor, artifact=bool(artifact_comments))
                     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                         conn.rollback()
@@ -514,10 +551,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 _method_not_allowed(handler, "GET, HEAD")
                 return True
             from server.profiles import get_profile
-            from server.groups import primary_id
             requested_id = path[len("/api/profile/"):]
             from server.profiles import get_group_profile
-            profile = get_group_profile(conn, requested_id)
+            profile = get_profile(conn, requested_id) if reader and reader["user_scope"] != "all" else get_group_profile(conn, requested_id)
             if profile:
                 handler.send_json(200, _profile_dto(profile))
             else:

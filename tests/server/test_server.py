@@ -19,6 +19,7 @@ class MinimalServerTests(unittest.TestCase):
         cls.dist_dir.mkdir()
         (cls.dist_dir / "index.html").write_text("<h1>Open Practices</h1>")
         (cls.dist_dir / "main.js").write_text("ok")
+        (cls.dist_dir / "op-skill.md").write_text("---\nname: open-practices\n---\n")
         # A legacy database is intentionally present and must never be read.
         legacy = Path(cls.temp_dir.name) / "legacy.sqlite"
         legacy.write_bytes(b"not a database")
@@ -46,6 +47,44 @@ class MinimalServerTests(unittest.TestCase):
         request = urllib.request.Request(self.base + path, headers=headers or {})
         with urllib.request.urlopen(request) as response:
             return response.status, response.headers, response.read()
+
+    def test_scoped_agent_reads_only_eligible_markdown_and_html_references(self):
+        from uuid import uuid4
+        from server.bots import issue_token
+        from server.db import get_db
+        from server.profiles import ensure_profile
+
+        conn = get_db()
+        with conn:
+            owner = ensure_profile(conn, "markdown-agent", "Markdown owner")
+            stranger = ensure_profile(conn, "markdown-stranger", "Other author")
+            artifact_id, other_id = str(uuid4()), str(uuid4())
+            for profile, identifier, title in ((owner, artifact_id, "Owned guide"), (stranger, other_id, "Other guide")):
+                conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug) VALUES(?,?,'skill',?,'guide')",
+                             (identifier, profile["id"], title))
+            document = {"root": {"type": "root", "version": 1, "children": [{"type": "paragraph", "version": 1,
+                        "children": [{"type": "text", "version": 1, "text": "A reply outside the selected scope"}]}]}}
+            conn.execute("INSERT INTO practices(id,author_profile_id,body,published_at,updated_at,subject_artifact_id) VALUES(?,?,?,'now','now',?)",
+                         (str(uuid4()), stranger["id"], json.dumps(document), artifact_id))
+            _, secret = issue_token(conn, owner["id"], {})
+        conn.close()
+
+        headers = {"Authorization": "Bearer " + secret}
+        path = "/artifacts/" + artifact_id
+        self.assertIn(b"A reply outside the selected scope", self.get(path)[2])
+        status, metadata, html = self.get(path, headers)
+        self.assertEqual(status, 200)
+        self.assertIn("no-store", metadata["Cache-Control"])
+        self.assertNotIn(b"A reply outside the selected scope", html)
+        for route in ("/artifacts/" + other_id, "/artifacts/" + other_id + "?download=1",
+                      "/u/" + stranger["id"] + "/skills/guide"):
+            with self.subTest(route=route), self.assertRaises(urllib.error.HTTPError) as denied:
+                self.get(route, {**headers, "Accept": "text/markdown"})
+            self.assertEqual(denied.exception.code, 404)
+        self.assertIn(b"Owned guide", self.get(path, {**headers, "Accept": "text/markdown"})[2])
+        with self.assertRaises(urllib.error.HTTPError) as invalid:
+            self.get(path, {"Authorization": "Bearer invalid"})
+        self.assertEqual(invalid.exception.code, 401)
 
     def test_empty_feed_and_retired_api_boundary(self):
         # This endpoint is global. Use an isolated empty database so other tests
@@ -441,6 +480,10 @@ class MinimalServerTests(unittest.TestCase):
     def test_static_files_and_traversal_boundary(self):
         self.assertEqual(self.get("/")[0], 200)
         self.assertEqual(self.get("/main.js")[0], 200)
+        status, headers, body = self.get("/op-skill.md")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get_content_type(), "text/markdown")
+        self.assertIn(b"name: open-practices", body)
         for path in ("/%2e%2e/legacy.sqlite", "/%2e%2e%2flegacy.sqlite", "/missing.js"):
             with self.subTest(path=path), self.assertRaises(urllib.error.HTTPError) as error:
                 urllib.request.urlopen(self.base + path)

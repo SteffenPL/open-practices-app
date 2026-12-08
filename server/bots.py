@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import sqlite3
 import uuid
@@ -10,7 +11,10 @@ from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import unquote
 
 TIERS = ("read-only", "read-write", "read-write-admin")
+USER_SCOPES = ("own", "trusted", "all")
+CONTENT_SCOPES = ("trusted", "trusted_and_used", "all")
 DEFAULT_EXPIRY = timedelta(days=30)
+MAX_TRUSTED_PROFILES = 500
 BOT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS bots (
     id TEXT PRIMARY KEY,
@@ -32,10 +36,20 @@ CREATE TABLE IF NOT EXISTS access_tokens (
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     parent_token_id TEXT REFERENCES access_tokens(id),
-    revoked_at TEXT
+    revoked_at TEXT,
+    user_scope TEXT NOT NULL DEFAULT 'all' CHECK (user_scope IN ('own', 'trusted', 'all')),
+    content_scope TEXT NOT NULL DEFAULT 'all' CHECK (content_scope IN ('all', 'trusted', 'trusted_and_used'))
 );
 CREATE INDEX IF NOT EXISTS access_tokens_owner ON access_tokens(owner_profile_id);
 CREATE INDEX IF NOT EXISTS access_tokens_parent ON access_tokens(parent_token_id);
+CREATE TABLE IF NOT EXISTS trusted_profiles (
+    owner_profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    trusted_profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (owner_profile_id, trusted_profile_id),
+    CHECK (owner_profile_id != trusted_profile_id)
+);
+CREATE INDEX IF NOT EXISTS trusted_profiles_lookup ON trusted_profiles(owner_profile_id, trusted_profile_id);
 """
 
 
@@ -58,6 +72,34 @@ def _dict(row, columns):
 
 def initialize_bot_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(BOT_SCHEMA)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(access_tokens)")}
+    if "user_scope" not in columns:
+        conn.execute("ALTER TABLE access_tokens ADD COLUMN user_scope TEXT NOT NULL DEFAULT 'all'")
+    if "content_scope" not in columns:
+        conn.execute("ALTER TABLE access_tokens ADD COLUMN content_scope TEXT NOT NULL DEFAULT 'all'")
+
+
+def _default_bot_name(conn: sqlite3.Connection, profile_id: str) -> str:
+    row = conn.execute("""
+        SELECT CASE WHEN pref.custom_display_name THEN pref.display_name ELSE p.display_name END
+        FROM profiles p LEFT JOIN profile_identity_preferences pref ON pref.profile_id = p.id
+        WHERE p.id = ?
+    """, (profile_id,)).fetchone()
+    display_name = (row[0] if row else None) or "Contributor"
+    return display_name[:74].rstrip() + "'s bot"
+
+
+def migrate_default_bot_names(conn: sqlite3.Connection) -> None:
+    """Replace the original generated name once, preserving later and custom names."""
+    if conn.execute("PRAGMA user_version").fetchone()[0] >= 1:
+        return
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("PRAGMA user_version").fetchone()[0] >= 1:
+            return
+    for bot_id, owner in conn.execute("SELECT id, owner_profile_id FROM bots WHERE is_default=1 AND name='Default bot'").fetchall():
+        conn.execute("UPDATE bots SET name=? WHERE id=?", (_default_bot_name(conn, owner), bot_id))
+    conn.execute("PRAGMA user_version = 1")
 
 
 def ensure_default_bot(conn: sqlite3.Connection, profile_id: str) -> dict:
@@ -69,7 +111,7 @@ def ensure_default_bot(conn: sqlite3.Connection, profile_id: str) -> dict:
         bot_id = str(uuid.uuid4())
         conn.execute(
             "INSERT INTO bots (id, owner_profile_id, name, is_default, created_at) VALUES (?, ?, ?, 1, ?) ON CONFLICT DO NOTHING",
-            (bot_id, profile_id, "Default bot", _stamp(_now())),
+            (bot_id, profile_id, _default_bot_name(conn, profile_id), _stamp(_now())),
         )
         row = conn.execute(
             "SELECT id, owner_profile_id, name, picture_url, is_default FROM bots WHERE owner_profile_id = ? AND is_default = 1", (profile_id,)
@@ -86,7 +128,79 @@ def _token_dto(row):
     return {"id": row["id"], "ownerProfileId": row["owner_profile_id"], "name": row["name"],
             "botId": row["bot_id"], "tier": row["tier"],
             "createdAt": row["created_at"], "expiresAt": row["expires_at"],
-            "revoked": row["revoked_at"] is not None, "parentTokenId": row["parent_token_id"]}
+            "revoked": row["revoked_at"] is not None, "parentTokenId": row["parent_token_id"],
+            "userScope": row["user_scope"], "contentScope": row["content_scope"]}
+
+
+def trusted_profile_ids(conn: sqlite3.Connection, owner_profile_id: str) -> set[str]:
+    return {row[0] for row in conn.execute(
+        "SELECT trusted_profile_id FROM trusted_profiles WHERE owner_profile_id=?",
+        (owner_profile_id,),
+    )}
+
+
+def can_read_profile(conn: sqlite3.Connection, actor: dict | None, profile_id: str) -> bool:
+    if actor is None:
+        return True
+    owner_id = actor["owner_profile_id"]
+    if profile_id == owner_id:
+        return True
+    if actor.get("user_scope", "all") == "all":
+        return True
+    if actor.get("user_scope", "all") == "own":
+        return False
+    return profile_id in trusted_profile_ids(conn, owner_id)
+
+
+def can_read_author(conn: sqlite3.Connection, actor: dict | None, profile_id: str, *,
+                    kind: str | None = None, item_id: str | None = None) -> bool:
+    from server.token_scope import scope_allows
+    if actor is None or actor["owner_profile_id"] == profile_id:
+        return True
+    if actor["user_scope"] == "all" and actor["content_scope"] == "all":
+        return True
+    owner_id = actor["owner_profile_id"]
+    trusted = profile_id in trusted_profile_ids(conn, owner_id)
+    target_type = "artifact" if kind == "listing" else kind
+    used = False
+    if not trusted and actor["content_scope"] == "trusted_and_used" and kind and item_id:
+        used = conn.execute(
+            "SELECT 1 FROM practice_reactions WHERE profile_id=? AND target_type=? AND target_id=? AND reaction='use' AND human_selected=1",
+            (owner_id, target_type, item_id),
+        ).fetchone() is not None
+    return scope_allows(actor, profile_id, trusted, used)
+
+
+def can_read_item(conn: sqlite3.Connection, actor: dict | None, kind: str, item_id: str) -> bool:
+    """Apply both token scopes to a content row. The owner can always read own items."""
+    if actor is None:
+        return True
+    tables = {
+        "practice": ("practices", "author_profile_id", "id", "deleted_at"),
+        "artifact": ("artifacts", "profile_id", "id", "deleted_at"),
+        "reply": ("practice_replies", "author_profile_id", "id", "deleted_at"),
+        "listing": ("github_listings", "profile_id", "id", None),
+    }
+    if kind not in tables:
+        return False
+    table, author_column, id_column, deleted_column = tables[kind]
+    sql = f"SELECT {author_column} FROM {table} WHERE {id_column}=?"
+    if deleted_column:
+        sql += f" AND {deleted_column} IS NULL"
+    row = conn.execute(sql, (item_id,)).fetchone()
+    if row is None and kind == "listing":
+        row = conn.execute("SELECT profile_id FROM artifacts WHERE id=? AND deleted_at IS NULL", (item_id,)).fetchone()
+    if row is None:
+        return False
+    author_id = row[0]
+    owner_id = actor["owner_profile_id"]
+    return can_read_author(conn, actor, author_id, kind=kind, item_id=item_id)
+
+
+def filter_items(conn: sqlite3.Connection, actor: dict | None, kind: str, items: list[dict]) -> list[dict]:
+    if actor is None:
+        return items
+    return [item for item in items if can_read_item(conn, actor, kind, item["id"])]
 
 
 def _expiry(value, now: datetime) -> datetime:
@@ -124,6 +238,15 @@ def issue_token(conn: sqlite3.Connection, profile_id: str, data: dict, *, parent
         raise PermissionError("Only read-write-admin tokens can issue tokens.")
     if parent and parent.get("delegation_depth", 0) >= 63:
         raise ValueError("Delegation chains cannot be longer than 64 tokens.")
+    user_scope = data.get("userScope", "own")
+    content_scope = data.get("contentScope", parent.get("content_scope", "all") if parent else "all")
+    if user_scope not in USER_SCOPES or content_scope not in CONTENT_SCOPES:
+        raise ValueError("Choose a valid user and content access scope.")
+    if parent:
+        if USER_SCOPES.index(user_scope) > USER_SCOPES.index(parent.get("user_scope", "all")):
+            raise PermissionError("A delegated token cannot widen its issuer's user scope.")
+        if CONTENT_SCOPES.index(content_scope) > CONTENT_SCOPES.index(parent.get("content_scope", "all")):
+            raise PermissionError("A delegated token cannot widen its issuer's content scope.")
     expires = _expiry(data.get("expiresAt"), now)
     if parent:
         expires = min(expires, datetime.fromisoformat(parent["expires_at"].replace("Z", "+00:00")))
@@ -139,9 +262,9 @@ def issue_token(conn: sqlite3.Connection, profile_id: str, data: dict, *, parent
     token_id = str(uuid.uuid4())
     created, expiry = _stamp(now), _stamp(expires)
     conn.execute(
-        "INSERT INTO access_tokens (id, owner_profile_id, bot_id, name, token_hash, tier, created_at, expires_at, parent_token_id) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (token_id, profile_id, bot_id, name.strip(), hashlib.sha256(secret.encode()).hexdigest(), tier, created, expiry, parent_id),
+        "INSERT INTO access_tokens (id, owner_profile_id, bot_id, name, token_hash, tier, created_at, expires_at, parent_token_id, user_scope, content_scope) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (token_id, profile_id, bot_id, name.strip(), hashlib.sha256(secret.encode()).hexdigest(), tier, created, expiry, parent_id, user_scope, content_scope),
     )
     row = conn.execute("SELECT * FROM access_tokens WHERE id = ?", (token_id,)).fetchone()
     return _token_dto(row), secret
@@ -153,11 +276,11 @@ def resolve_token(conn: sqlite3.Connection, bearer: str, now: datetime | None = 
         return None
     digest = hashlib.sha256(bearer.encode()).hexdigest()
     row = conn.execute(
-        "SELECT t.id, t.owner_profile_id, t.bot_id, t.tier, t.expires_at, t.parent_token_id, t.revoked_at, "
+        "SELECT t.id, t.owner_profile_id, t.bot_id, t.tier, t.expires_at, t.parent_token_id, t.revoked_at, t.user_scope, t.content_scope, "
         "b.name AS bot_name, b.picture_url AS bot_picture_url FROM access_tokens t "
         "JOIN bots b ON b.id = t.bot_id WHERE t.token_hash = ?", (digest,),
     ).fetchone()
-    item = _dict(row, ("id", "owner_profile_id", "bot_id", "tier", "expires_at", "parent_token_id", "revoked_at", "bot_name", "bot_picture_url"))
+    item = _dict(row, ("id", "owner_profile_id", "bot_id", "tier", "expires_at", "parent_token_id", "revoked_at", "user_scope", "content_scope", "bot_name", "bot_picture_url"))
     if item is None:
         return None
     current = _now(now)
@@ -176,8 +299,8 @@ def resolve_token(conn: sqlite3.Connection, bearer: str, now: datetime | None = 
         effective_expiry = min(effective_expiry, expires)
         parent_id = cursor["parent_token_id"]
         cursor = None if not parent_id else _dict(conn.execute(
-            "SELECT id, owner_profile_id, expires_at, parent_token_id, revoked_at FROM access_tokens WHERE id = ?", (parent_id,)
-        ).fetchone(), ("id", "owner_profile_id", "expires_at", "parent_token_id", "revoked_at"))
+            "SELECT id, owner_profile_id, expires_at, parent_token_id, revoked_at, user_scope, content_scope FROM access_tokens WHERE id = ?", (parent_id,)
+        ).fetchone(), ("id", "owner_profile_id", "expires_at", "parent_token_id", "revoked_at", "user_scope", "content_scope"))
         if cursor and (cursor["owner_profile_id"] != item["owner_profile_id"]):
             return None
         depth += 1
@@ -185,6 +308,7 @@ def resolve_token(conn: sqlite3.Connection, bearer: str, now: datetime | None = 
         "profile_id": item["owner_profile_id"], "owner_profile_id": item["owner_profile_id"],
         "bot_id": item["bot_id"], "bot_name": item["bot_name"], "bot_picture_url": item["bot_picture_url"],
         "tier": item["tier"], "token_id": item["id"], "parent_token_id": item["parent_token_id"],
+        "user_scope": item["user_scope"], "content_scope": item["content_scope"],
         "expires_at": _stamp(effective_expiry), "delegation_depth": depth - 1, "actor_type": "bot",
     }
 
@@ -196,6 +320,84 @@ def _body(handler):
 
 def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
     """Handle private bot and token routes. Human OAuth owns these settings routes."""
+    trusted_match = re.fullmatch(r"/api/profile/trusted-users(?:/([^/]+))?", path)
+    if trusted_match:
+        trusted_profile_id = unquote(trusted_match.group(1)) if trusted_match.group(1) else None
+        if handler.headers.get("Authorization") is not None:
+            handler.send_json(403, {"error": "Trust settings require the signed-in profile owner."})
+            return True
+        if handler.command not in ("GET", "HEAD", "POST", "DELETE"):
+            handler.send_response(405); handler.send_header("Allow", "GET, HEAD, POST, DELETE"); handler.end_headers(); return True
+        write = handler.command in ("POST", "DELETE")
+        from server import google_login
+        from server.api import _profile_for, _same_origin
+        if write and not _same_origin(handler):
+            handler.send_json(403, {"error": "Requests must come from this site."})
+            return True
+        subject = google_login.session_owner(handler)
+        if subject is None:
+            handler.send_json(401, {"error": "Sign in to manage trusted profiles."})
+            return True
+        if write:
+            profile = _profile_for(handler, conn, write=True)
+            if profile is None:
+                handler.send_json(401, {"error": "Sign in to manage trusted profiles."})
+                return True
+        if not conn.in_transaction:
+            conn.execute("BEGIN")
+        original = conn.execute("SELECT id FROM profiles WHERE google_subject=?", (subject,)).fetchone()
+        if original is None:
+            if not write and not (query or {}).get("ownerProfileId"):
+                handler.send_json(200, {"items": []})
+            else:
+                handler.send_json(404, {"error": "Profile not found."})
+            return True
+        from server.groups import member_ids
+        original_id = original[0]
+        members = set(member_ids(conn, original_id))
+        owner_id = (query or {}).get("ownerProfileId", [original_id])[0]
+        if not isinstance(owner_id, str) or owner_id not in members:
+            handler.send_json(404, {"error": "Profile not found."})
+            return True
+        if handler.command in ("GET", "HEAD"):
+            rows = conn.execute(
+                "SELECT t.trusted_profile_id AS profileId, p.display_name AS displayName, p.picture_url AS pictureUrl "
+                "FROM trusted_profiles t JOIN profiles p ON p.id=t.trusted_profile_id "
+                "WHERE t.owner_profile_id=? ORDER BY p.display_name COLLATE NOCASE, p.id", (owner_id,)
+            ).fetchall()
+            handler.send_json(200, {"items": [dict(row) for row in rows]})
+            return True
+        try:
+            if trusted_profile_id is None:
+                raise ValueError("Choose a profile to trust.")
+            if handler.command == "POST":
+                if trusted_profile_id in members:
+                    raise ValueError("Linked profiles are already part of your account.")
+                if not conn.execute("SELECT 1 FROM profiles WHERE id=?", (trusted_profile_id,)).fetchone():
+                    raise ValueError("A selected profile could not be found.")
+                exists = conn.execute(
+                    "SELECT 1 FROM trusted_profiles WHERE owner_profile_id=? AND trusted_profile_id=?",
+                    (owner_id, trusted_profile_id),
+                ).fetchone()
+                if not exists:
+                    count = conn.execute("SELECT COUNT(*) FROM trusted_profiles WHERE owner_profile_id=?", (owner_id,)).fetchone()[0]
+                    if count >= MAX_TRUSTED_PROFILES:
+                        raise ValueError("You can trust up to 500 profiles.")
+                conn.execute("INSERT OR IGNORE INTO trusted_profiles(owner_profile_id,trusted_profile_id,created_at) VALUES(?,?,?)",
+                             (owner_id, trusted_profile_id, _stamp(_now())))
+            else:
+                conn.execute("DELETE FROM trusted_profiles WHERE owner_profile_id=? AND trusted_profile_id=?",
+                             (owner_id, trusted_profile_id))
+            rows = conn.execute(
+                "SELECT t.trusted_profile_id AS profileId, p.display_name AS displayName, p.picture_url AS pictureUrl "
+                "FROM trusted_profiles t JOIN profiles p ON p.id=t.trusted_profile_id "
+                "WHERE t.owner_profile_id=? ORDER BY p.display_name COLLATE NOCASE, p.id", (owner_id,)
+            ).fetchall()
+            conn.commit()
+            handler.send_json(200, {"items": [dict(row) for row in rows]})
+        except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            conn.rollback(); handler.send_json(400, {"error": str(exc)})
+        return True
     if not (path == "/api/bots" or path.startswith("/api/bots/") or path == "/api/tokens" or path.startswith("/api/tokens/")):
         return False
     # Schema is initialized by get_db before request dispatch. executescript here
@@ -334,6 +536,8 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
                         token_owner = owner[0]
                 result, secret = issue_token(conn, token_owner, data, parent=actor if actor else None)
                 conn.commit(); handler.send_json(201, {**result, "token": secret})
+            except PermissionError as exc:
+                conn.rollback(); handler.send_json(403, {"error": str(exc)})
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 conn.rollback(); handler.send_json(400, {"error": str(exc)})
             return True

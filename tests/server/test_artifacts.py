@@ -491,6 +491,7 @@ class PublicArtifactRouteTests(unittest.TestCase):
         html=detail.wfile.getvalue().decode()
         self.assertLess(html.index('>Bundles</a>'), html.index('id="public-search"'))
         self.assertIn('href="/#/about">Welcome</a>', html)
+        self.assertIn('href="/#/api">API</a>', html)
         self.assertIn(b">Creator Bot</a>",detail.wfile.getvalue())
         self.assertIn(b">Editor Bot</a>",detail.wfile.getvalue())
         self.assertIn(b"https://example.test/creator.png",detail.wfile.getvalue())

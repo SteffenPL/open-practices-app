@@ -39,6 +39,45 @@ class BotsApiTests(unittest.TestCase):
             with urllib.request.urlopen(req) as response: return response.status, json.loads(response.read())
         except urllib.error.HTTPError as error: return error.code, json.loads(error.read())
 
+    def test_migration_preserves_existing_token_and_assigns_original_read_scope(self):
+        from server.bots import issue_token, resolve_token
+        from server.db import get_db, initialize_schema
+        from server.profiles import ensure_profile
+        conn = get_db()
+        with conn:
+            owner = ensure_profile(conn, "legacy-owner")
+            _, secret = issue_token(conn, owner["id"], {})
+            for field in ("user_scope", "content_scope"):
+                conn.execute(f"ALTER TABLE access_tokens DROP COLUMN {field}")
+            initialize_schema(conn)
+            existing = resolve_token(conn, secret)
+            self.assertEqual((existing["user_scope"], existing["content_scope"]), ("all", "all"))
+            current, _ = issue_token(conn, owner["id"], {})
+            self.assertEqual((current["userScope"], current["contentScope"]), ("own", "all"))
+        conn.close()
+
+    def test_owner_named_default_and_one_time_upgrade(self):
+        from server.db import get_db, initialize_schema
+        from server.bots import ensure_default_bot
+        from server.profiles import ensure_profile
+
+        with get_db() as conn:
+            joi = ensure_profile(conn, "joi", display_name="Joi")
+            bot = ensure_default_bot(conn, joi["id"])
+            self.assertEqual(bot["name"], "Joi's bot")
+            other = ensure_profile(conn, "custom", display_name="Sam")
+            custom = ensure_default_bot(conn, other["id"])
+            conn.execute("UPDATE bots SET name='Default bot' WHERE id=?", (bot["id"],))
+            conn.execute("UPDATE bots SET name='Writing partner' WHERE id=?", (custom["id"],))
+            conn.execute("PRAGMA user_version=0")
+            initialize_schema(conn)
+            self.assertEqual(ensure_default_bot(conn, joi["id"])["name"], "Joi's bot")
+            self.assertEqual(ensure_default_bot(conn, other["id"])["name"], "Writing partner")
+            conn.execute("UPDATE bots SET name='Default bot' WHERE id=?", (bot["id"],))
+            initialize_schema(conn)
+            self.assertEqual(ensure_default_bot(conn, joi["id"])["name"], "Default bot")
+        conn.close()
+
     def test_issue_default_token_read_and_write_tier_gate(self):
         status, bot_data = self.request("GET", "/api/bots", cookie=self.cookie)
         self.assertEqual(status, 200)
@@ -46,6 +85,8 @@ class BotsApiTests(unittest.TestCase):
         self.assertTrue(bot["isDefault"])
         status, token = self.request("POST", "/api/tokens", {"name": "readonly"}, cookie=self.cookie)
         self.assertEqual(status, 201)
+        self.assertEqual(token["userScope"], "own")
+        self.assertEqual(token["contentScope"], "all")
         self.assertEqual(token["botId"], bot["id"])
         self.assertEqual(token["tier"], "read-only")
         self.assertEqual(datetime.fromisoformat(token["expiresAt"].replace("Z", "+00:00")) - datetime.fromisoformat(token["createdAt"].replace("Z", "+00:00")), timedelta(days=30))
@@ -62,6 +103,162 @@ class BotsApiTests(unittest.TestCase):
         status, denied = self.request("POST", "/api/practices", {"body": {"root": {"children": []}}}, bearer=bearer)
         self.assertEqual(status, 403)
         self.assertIn("read-only", denied["error"])
+
+    def test_private_trust_and_token_scopes_intersect_and_delegate_without_widening(self):
+        from server.db import get_db
+        from server.profiles import ensure_profile
+        conn = get_db()
+        trusted = ensure_profile(conn, "trusted-person", display_name="Trusted Person")
+        untrusted = ensure_profile(conn, "untrusted-person", display_name="Untrusted Person")
+        conn.commit()
+        conn.close()
+
+        status, empty = self.request("GET", "/api/profile/trusted-users", cookie=self.cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(empty["items"], [])
+        status, trust_result = self.request(
+            "POST", f"/api/profile/trusted-users/{trusted['id']}", cookie=self.cookie
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(trust_result["items"][0]["profileId"], trusted["id"])
+        status, own_token = self.request("POST", "/api/tokens", {"tier": "read-only"}, cookie=self.cookie)
+        self.assertEqual(status, 201)
+        self.assertEqual(self.request("GET", f"/api/profile/{trusted['id']}", bearer=own_token["token"])[0], 404)
+
+        status, trusted_token = self.request("POST", "/api/tokens", {
+            "tier": "read-write-admin", "userScope": "trusted", "contentScope": "trusted",
+        }, cookie=self.cookie)
+        self.assertEqual(status, 201)
+        self.assertEqual(self.request("GET", f"/api/profile/{trusted['id']}", bearer=trusted_token["token"])[0], 200)
+        self.assertEqual(self.request("GET", f"/api/profile/{untrusted['id']}", bearer=trusted_token["token"])[0], 404)
+
+        status, child = self.request("POST", "/api/tokens", {
+            "tier": "read-only", "name": "narrow child",
+        }, bearer=trusted_token["token"])
+        self.assertEqual(status, 201)
+        self.assertEqual(child["userScope"], "own")
+        self.assertEqual(child["contentScope"], "trusted")
+        self.assertEqual(self.request("POST", "/api/tokens", {
+            "tier": "read-only", "userScope": "all",
+        }, bearer=trusted_token["token"])[0], 403)
+        self.assertEqual(self.request("POST", "/api/profile/trusted-users/" + untrusted["id"],
+                                      cookie=self.cookie, bearer=trusted_token["token"])[0], 403)
+
+    def test_token_scope_filters_feed_and_blocks_writes_to_unreadable_items(self):
+        from server.db import get_db
+        from server.profiles import ensure_profile
+        from server.practices import create_practice
+
+        conn = get_db()
+        owner = ensure_profile(conn, "bot-owner", display_name="Bot Owner")
+        trusted = ensure_profile(conn, "trusted-author", display_name="Trusted Author")
+        outside = ensure_profile(conn, "outside-author", display_name="Outside Author")
+        def document(text):
+            return {"root": {"type": "root", "version": 1, "children": [
+                {"type": "paragraph", "version": 1, "children": [
+                    {"type": "text", "version": 1, "text": text}
+                ]}
+            ]}}
+        own_item = create_practice(conn, owner, document("Owner practice"))
+        trusted_item = create_practice(conn, trusted, document("Trusted practice"))
+        outside_item = create_practice(conn, outside, document("Outside practice"))
+        conn.commit()
+        conn.close()
+
+        self.request("POST", f"/api/profile/trusted-users/{trusted['id']}", cookie=self.cookie)
+        status, own_token = self.request("POST", "/api/tokens", {
+            "tier": "read-write", "userScope": "own", "contentScope": "all",
+        }, cookie=self.cookie)
+        self.assertEqual(status, 201)
+        status, result = self.request("GET", "/api/practices", bearer=own_token["token"])
+        self.assertEqual(status, 200)
+        ids = {item["id"] for item in result["items"]}
+        self.assertEqual(ids, {own_item["id"]})
+        self.assertEqual(self.request("GET", f"/api/practices/{outside_item['id']}", bearer=own_token["token"])[0], 404)
+        self.assertEqual(self.request("POST", f"/api/practices/{outside_item['id']}/like", bearer=own_token["token"])[0], 404)
+        self.assertEqual(self.request("POST", f"/api/practices/{outside_item['id']}/replies",
+                                      {"body": document("Not permitted")}, bearer=own_token["token"])[0], 404)
+
+        status, trusted_token = self.request("POST", "/api/tokens", {
+            "tier": "read-only", "userScope": "all", "contentScope": "trusted",
+        }, cookie=self.cookie)
+        self.assertEqual(status, 201)
+        status, result = self.request("GET", "/api/practices", bearer=trusted_token["token"])
+        self.assertEqual(status, 200)
+        self.assertEqual({item["id"] for item in result["items"]}, {own_item["id"], trusted_item["id"]})
+
+        status, used_token = self.request("POST", "/api/tokens", {
+            "tier": "read-write", "userScope": "all", "contentScope": "trusted_and_used",
+        }, cookie=self.cookie)
+        self.assertEqual(status, 201)
+        status, result = self.request("GET", "/api/practices", bearer=used_token["token"])
+        self.assertEqual(status, 200)
+        self.assertEqual({item["id"] for item in result["items"]}, {own_item["id"], trusted_item["id"]})
+        self.assertEqual(self.request("POST", f"/api/practices/{outside_item['id']}/use",
+                                      bearer=used_token["token"])[0], 404)
+        self.assertEqual(self.request("POST", f"/api/practices/{outside_item['id']}/use",
+                                      cookie=self.cookie)[0], 200)
+        status, result = self.request("GET", "/api/practices", bearer=used_token["token"])
+        self.assertEqual(status, 200)
+        self.assertEqual({item["id"] for item in result["items"]},
+                         {own_item["id"], trusted_item["id"], outside_item["id"]})
+
+    def test_trusted_and_used_filters_before_pagination_and_only_human_uses_grant_access(self):
+        from uuid import uuid4
+        from server.db import get_db
+        from server.profiles import ensure_profile
+
+        conn = get_db()
+        with conn:
+            owner = ensure_profile(conn, "bot-owner")
+            other = ensure_profile(conn, "used-author")
+            own, used, newest = (str(uuid4()) for _ in range(3))
+            for identifier, author, date in ((own, owner, "1"), (used, other, "2"), (newest, other, "3")):
+                conn.execute("INSERT INTO practices(id,author_profile_id,body,published_at,updated_at) VALUES(?,?,'{}',?,?)",
+                             (identifier, author["id"], date, date))
+        conn.close()
+
+        def token(users, content, tier="read-only"):
+            status, issued = self.request("POST", "/api/tokens", {"userScope": users, "contentScope": content, "tier": tier}, cookie=self.cookie)
+            self.assertEqual(status, 201, issued)
+            return issued["token"]
+
+        def visible(key, limit=10):
+            status, feed = self.request("GET", f"/api/practices?limit={limit}", bearer=key)
+            self.assertEqual(status, 200)
+            return [item["id"] for item in feed["items"]], feed["has_more"]
+
+        scoped = token("all", "trusted_and_used", "read-write")
+        broad = token("all", "all", "read-write")
+        self.assertEqual(visible(scoped, 1), ([own], False))
+        route = f"/api/practices/{used}/use"
+        self.assertEqual(self.request("POST", route, bearer=scoped)[0], 404)
+        self.assertEqual(self.request("POST", route, bearer=broad)[0], 200)
+        self.assertEqual(visible(scoped), ([own], False))
+        self.assertEqual(self.request("POST", route, cookie=self.cookie)[0], 200)
+        self.assertEqual(visible(scoped, 1), ([used], True))
+        self.assertEqual(visible(token("trusted", "trusted_and_used")), ([own], False))
+        self.assertEqual(visible(token("all", "trusted")), ([own], False))
+        self.assertEqual(self.request("DELETE", route, cookie=self.cookie)[0], 200)
+        self.assertEqual(visible(scoped), ([own], False))
+
+    def test_own_reply_remains_readable_and_editable_after_its_parent_falls_out_of_scope(self):
+        from server import google_login
+        body = {"root": {"type": "root", "children": [{"type": "paragraph", "children": [{"type": "text", "text": "A thought"}]}]}}
+        other_cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "other", 3600)
+        _, parent = self.request("POST", "/api/practices", {"body": body}, cookie=other_cookie)
+        parent_id = parent["item"]["id"]
+        _, owned = self.request("POST", "/api/practices", {"body": body, "parent_practice_id": parent_id}, cookie=self.cookie)
+        path = "/api/practices/" + owned["item"]["id"]
+        _, token = self.request("POST", "/api/tokens", {"tier": "read-write"}, cookie=self.cookie)
+        for method, data in (("GET", None), ("PATCH", {"body": body})):
+            status, reply = self.request(method, path, data, bearer=token["token"])
+            self.assertEqual(status, 200)
+            self.assertIsNone(reply["item"]["parent_practice_id"])
+            self.assertIsNone(reply["item"]["parent_permalink"])
+        _, context = self.request("GET", path + "/context", bearer=token["token"])
+        self.assertIsNone(context["links"]["parent_context"])
+        self.assertEqual(self.request("GET", path)[1]["item"]["parent_practice_id"], parent_id)
 
     def test_expiry_and_revocation_are_enforced_by_http(self):
         expiry = (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()

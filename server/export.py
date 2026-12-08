@@ -14,7 +14,7 @@ def _rows(conn, sql: str, values=(), *, body=False):
     return result
 
 
-def build_export(conn, profile_ids: list[str], *, include_identity_preferences: bool = False) -> dict:
+def build_export(conn, profile_ids: list[str], *, include_identity_preferences: bool = False, actor=None) -> dict:
     """Read all export collections in the caller's open read transaction."""
     marks = ",".join("?" for _ in profile_ids)
     profiles = _rows(conn,
@@ -40,11 +40,20 @@ def build_export(conn, profile_ids: list[str], *, include_identity_preferences: 
     reactions = _rows(conn,
         f"SELECT profile_id, target_type, target_id, reaction, created_at FROM practice_reactions WHERE profile_id IN ({marks}) ORDER BY created_at, target_type, target_id, reaction",
         profile_ids)
+    if actor and (actor["user_scope"] != "all" or actor["content_scope"] != "all"):
+        from server.bots import can_read_item
+        reactions = [r for r in reactions if can_read_item(conn, actor, r["target_type"], r["target_id"])]
+        for records, links in ((practices, {"parent_practice_id": "practice"}),
+                               (replies, {"practice_id": "practice", "artifact_id": "artifact", "reply_to_id": "reply"})):
+            for record in records:
+                for field, kind in links.items():
+                    if record[field] and not can_read_item(conn, actor, kind, record[field]):
+                        record[field] = None
     bots = _rows(conn,
         f"SELECT id, owner_profile_id AS profile_id, name, picture_url, is_default, created_at FROM bots WHERE owner_profile_id IN ({marks}) ORDER BY created_at, id",
         profile_ids)
     tokens = _rows(conn,
-        f"SELECT id, owner_profile_id AS profile_id, bot_id, name, tier, created_at, expires_at, parent_token_id, revoked_at FROM access_tokens WHERE owner_profile_id IN ({marks}) ORDER BY created_at, id",
+        f"SELECT id, owner_profile_id AS profile_id, bot_id, name, tier, user_scope, content_scope, created_at, expires_at, parent_token_id, revoked_at FROM access_tokens WHERE owner_profile_id IN ({marks}) ORDER BY created_at, id",
         profile_ids)
     identity_preferences = []
     if include_identity_preferences:
@@ -71,9 +80,9 @@ def handle_routes(handler, conn, path: str) -> bool:
     # Start the read transaction before resolving ownership so unlink/link changes
     # cannot give this response a mixture of pre- and post-change rows.
     conn.execute("BEGIN")
-    authorization = handler.headers.get("Authorization", "")
+    authorization = handler.headers.get("Authorization")
     actor = None
-    if authorization:
+    if authorization is not None:
         if not authorization.lower().startswith("bearer "):
             handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
             return True
@@ -95,7 +104,7 @@ def handle_routes(handler, conn, path: str) -> bool:
         from server.profiles import ensure_profile
         from server.groups import member_ids
         profile_ids = member_ids(conn, ensure_profile(conn, subject)["id"])
-    result = build_export(conn, profile_ids, include_identity_preferences=actor is None)
+    result = build_export(conn, profile_ids, include_identity_preferences=actor is None, actor=actor)
     conn.commit()
     handler.send_response(200)
     handler.send_header("Content-Type", "application/json; charset=utf-8")

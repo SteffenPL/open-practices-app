@@ -62,6 +62,7 @@ export function Header(_props?: Record<string, never>) {
           <NavLink to="/skills">Skills</NavLink>
           <NavLink to="/bundles">Bundles</NavLink>
           <NavLink to="/about">Welcome</NavLink>
+          <NavLink to="/api">API</NavLink>
         </nav>
         <GlobalSearch initialQuery={routeParams.get('q') || routeParams.get('url') || ''} />
         <nav className="site-nav" aria-label="Account">

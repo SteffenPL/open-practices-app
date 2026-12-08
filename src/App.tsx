@@ -7,6 +7,7 @@ import { PublicSessionProvider } from './auth/PublicSessionProvider'
 import { PublicSessionContext } from './auth/public-session-context'
 import { AppDataSourceProvider, apiDataSource, createPreviewDataSource } from './data/app-data-source'
 import { AboutPage } from './pages/AboutPage'
+import { ApiPage } from './pages/ApiPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
 import { SearchPage } from './pages/SearchPage'
@@ -21,6 +22,7 @@ function Shell() {
       <Routes>
         <Route path="/" element={<TimelineFeed />} />
         <Route path="/about" element={<AboutPage />} />
+        <Route path="/api" element={<ApiPage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/skills" element={<ArtifactDirectoryPage category="skill" />} />
         <Route path="/bundles" element={<ArtifactDirectoryPage category="bundle" />} />

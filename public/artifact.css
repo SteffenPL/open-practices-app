@@ -35,6 +35,11 @@ a:hover { color: #555; }
   .artifact-nav-inner > nav a { font-size: clamp(.78rem, 3.3vw, .82rem); }
   #public-search { flex: 0 0 2.25rem; width: 2.25rem; margin-left: auto; }
 }
+@media (max-width: 360px) {
+  .artifact-nav-inner { gap: .25rem; padding-inline: .25rem; }
+  .artifact-nav-inner > nav { gap: .18rem; }
+  .artifact-nav-inner > nav a { font-size: .72rem; }
+}
 .artifact-main { width: min(680px, calc(100% - 2rem)); max-width: 680px; margin: 0 auto; padding: 2rem 0 4rem; overflow-wrap: anywhere; }
 .artifact-document, .artifact-collection { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
 h1 { margin: 0 0 1rem; font-size: 1.8rem; line-height: 1.2; font-weight: 650; letter-spacing: -.02em; }

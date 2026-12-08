@@ -115,8 +115,9 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
     for name in ("display_name_custom", "picture_custom"):
         if name not in profile_columns:
             conn.execute(f"ALTER TABLE profiles ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
-    from server.bots import initialize_bot_schema
+    from server.bots import initialize_bot_schema, migrate_default_bot_names
     initialize_bot_schema(conn)
+    migrate_default_bot_names(conn)
     # Existing installs get the relationship column without rebuilding the table.
     columns = {row[1] for row in conn.execute("PRAGMA table_info(practices)")}
     if "parent_practice_id" not in columns:
@@ -179,6 +180,8 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE practices ADD COLUMN subject_artifact_id TEXT REFERENCES artifacts(id)")
     conn.execute("CREATE INDEX IF NOT EXISTS practices_subject_order ON practices(subject_artifact_id, published_at DESC, id DESC)")
     _enable_artifact_discussion(conn)
+    if "human_selected" not in {row[1] for row in conn.execute("PRAGMA table_info(practice_reactions)")}:
+        conn.execute("ALTER TABLE practice_reactions ADD COLUMN human_selected INTEGER NOT NULL DEFAULT 1")
     _migrate_github_listings(conn)
     conn.commit()
 
