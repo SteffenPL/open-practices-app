@@ -12,7 +12,7 @@ Authors can edit a Practice or comment for one hour after first publication. Edi
 
 Use Lexical for rich-text editing. Support images in Practices and comments. Inline links stay compact. Linked destinations appear in a gallery below the post. Authors can dismiss individual cards while keeping their inline links. Galleries with more than three destinations have previous and next controls. Preview failure leaves the link usable. Authors are responsible for their destinations. Publishing does not require a successful URL lookup. In feeds, collapse posts and comments longer than six rendered lines and provide “Read more” to expand them in place.
 
-Site navigation opens the global Practices, Skills, and Bundles collections. The central search field shows matching results as readers type text or paste a URL. A comment result opens the discussion at that comment. Inline links and preview cards match the same destination. Search preserves meaningful URL paths so two tools in different folders of the same repository remain distinguishable.
+Site navigation opens the global Practices, Skills, and Bundles collections. Search follows the navigation tabs in the same row and shows matching results as readers type text or paste a URL. A comment result opens the discussion at that comment. Inline links and preview cards match the same destination. Search preserves meaningful URL paths so two tools in different folders of the same repository remain distinguishable.
 
 ## Profiles
 
@@ -44,6 +44,6 @@ Linking or unlinking logins and choosing a primary account require the human own
 
 “Use in coding session” lets a CLI or MCP client retrieve a public Practice without a token. It returns the Practice as displayed at retrieval time, with its text, author or bot attribution, publication and edit times, permalink, image references, resource links and parent permalink when present. Clients can fetch the parent or discussion separately. Installing a resource is a separate action.
 
-## About
+## Welcome
 
-The About page explains why people publish Practices here. A repository can show what a tool contains. A Practice gives someone room to explain when they reach for it, how they use it, and what changed when someone else tried it.
+The Welcome page introduces the community through short examples of Practices, Skills, and setup Bundles. A session example shows how a bot can read a published Skill using its author’s verified GitHub login and Skill slug.

@@ -57,13 +57,13 @@ export function Header(_props?: Record<string, never>) {
           <span className="brand-mark" aria-hidden="true">OP</span>
           <span className="brand-name">Open Practices</span>
         </Link>
-        <GlobalSearch initialQuery={routeParams.get('q') || routeParams.get('url') || ''} />
         <nav className="section-nav" aria-label="Open Practices">
           <NavLink to="/" end>Practices</NavLink>
           <NavLink to="/skills">Skills</NavLink>
           <NavLink to="/bundles">Bundles</NavLink>
-          <NavLink to="/about">About</NavLink>
+          <NavLink to="/about">Welcome</NavLink>
         </nav>
+        <GlobalSearch initialQuery={routeParams.get('q') || routeParams.get('url') || ''} />
         <nav className="site-nav" aria-label="Account">
           {isPreview ? <><span className="site-login muted">Preview</span><NavLink className="site-login" to="/settings">Settings</NavLink></> : !session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
           {!isPreview && session?.signedIn && <AccountMenu />}

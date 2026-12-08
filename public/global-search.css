@@ -1,9 +1,7 @@
 .global-search {
-  grid-area: search;
   position: relative;
   z-index: 30;
   width: min(100%, 36rem);
-  justify-self: center;
   min-width: 0;
 }
 
@@ -62,7 +60,7 @@
   position: absolute;
   z-index: 40;
   top: calc(100% + .55rem);
-  left: 0;
+  right: 0;
   width: max(100%, 24rem);
   max-width: min(42rem, calc(100vw - 1.5rem));
   max-height: min(72vh, 40rem);
@@ -139,12 +137,16 @@
 }
 
 @media (max-width: 1024px) {
-  .global-search { grid-area: search; grid-column: 1 / -1; grid-row: 2; width: 100%; }
-  /* Keep live results in the header flow so they cannot cover the global nav. */
-  .global-search-results { position: static; width: 100%; max-width: none; max-height: min(55vh, 28rem); margin-top: .4rem; }
+  .global-search-results { max-height: min(55vh, 28rem); }
 }
-@media (max-width: 420px) {
-  .global-search-results { max-width: calc(100vw - 1rem); }
+@media (max-width: 600px) {
+  .global-search { height: 2.65rem; }
+  .global-search form { position: absolute; inset: 0 0 auto auto; width: 100%; }
+  .global-search:focus-within form { width: min(15rem, calc(100vw - 5.5rem)); }
+  .global-search input { font-size: 16px; }
+  .global-search:not(:focus-within) input { position: absolute; inset: 0; width: 100%; padding: 0; opacity: 0; cursor: text; }
+  .global-search:not(:focus-within) form button { width: 1.85rem; min-height: 1.85rem; margin: auto; pointer-events: none; }
+  .global-search-results { width: min(24rem, calc(100vw - 5.5rem)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .global-search * { transition-duration: .01ms !important; }

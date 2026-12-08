@@ -15,10 +15,19 @@ describe('public About page', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: 'Tools have a README. Good practice has a story.' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Learn from a person’s experience' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Discuss it, then make it your own' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Follow the links to the source' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Welcome to Open Practices' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'What you can share' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Practice What you tried' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Skill How to do it again' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Bundle Your working setup' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'In a session' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Use a Skill in a session' })).toBeTruthy()
+    expect(screen.getByText(/share a spark/i)).toBeTruthy()
+    expect(screen.getByText(/meeting follow-up/i)).toBeTruthy()
+    expect(screen.getByText(/newsletter Bundle/i)).toBeTruthy()
+    expect(screen.getAllByText(/writing-humor/i)).toHaveLength(2)
+    expect(screen.getByText(/available at/i)).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: 'Profile settings' })).toHaveLength(2)
   })
 
   it('can be reached from the home page through site navigation', async () => {
@@ -27,9 +36,9 @@ describe('public About page', () => {
 
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('link', { name: 'About' }))
+    fireEvent.click(await screen.findByRole('link', { name: 'Welcome' }))
 
-    expect(await screen.findByRole('heading', { name: 'Tools have a README. Good practice has a story.' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Welcome to Open Practices' })).toBeTruthy()
     expect(window.location.hash).toBe('#/about')
   })
 })

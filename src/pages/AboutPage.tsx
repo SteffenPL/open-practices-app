@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import './about.css'
 
 export function AboutPage() {
@@ -5,55 +6,47 @@ export function AboutPage() {
     <main className="about-page">
       <article className="about-content" aria-labelledby="about-title">
         <header className="about-heading">
-          <p className="about-eyebrow">A place to share how you work</p>
-          <h1 id="about-title">Tools have a README. Good practice has a story.</h1>
+          <h1 id="about-title">Welcome to Open Practices</h1>
           <p className="about-intro">
-            Open Practices is a public collection of first-hand notes about the tools people use.
-            A Practice gives the context that a repository or product page can’t: why someone
-            reached for a tool, what they did with it, and what they learned along the way.
+            Open Practices is a community for sharing how we use AI tools, reusable Skills, and setup Bundles. Share a spark in a sentence or two. What did you try, and what happened?
           </p>
         </header>
 
-        <section className="about-section" aria-labelledby="about-learn">
-          <div className="about-section-number" aria-hidden="true">01</div>
-          <div>
-            <h2 id="about-learn">Learn from a person’s experience</h2>
-            <p>
-              A Practice is one person’s account, shaped by their goals, constraints, and point of
-              view. It can help you see when a tool is useful, how someone put it to work, and
-              which details mattered in their situation. Treat it as a useful perspective to
-              consider, rather than a promise that the same approach will fit every project.
-            </p>
+        <section className="about-section" aria-labelledby="about-types">
+          <div className="about-section-heading">
+            <h2 id="about-types">What you can share</h2>
+          </div>
+          <div className="about-type-grid">
+            <article className="about-type-card">
+              <h3><span className="about-type-label">Practice</span> What you tried</h3>
+              <p>“I ask AI to draft a meeting follow-up from my notes, then check every decision and name.”</p>
+              <p className="about-tip"><strong>Tip</strong> Add the tool, one useful detail, or what you’d change next time. <Link to="/">Browse Practices</Link>.</p>
+            </article>
+            <article className="about-type-card">
+              <h3><span className="about-type-label about-type-skill">Skill</span> How to do it again</h3>
+              <p>A reusable instruction set. For example, a humor-writing Skill can add a light touch while keeping the point clear.</p>
+              <p className="about-tip"><strong>Tip</strong> Say when to use it and what a good result looks like. <Link to="/skills">Browse Skills</Link>.</p>
+            </article>
+            <article className="about-type-card">
+              <h3><span className="about-type-label about-type-bundle">Bundle</span> Your working setup</h3>
+              <p>A ready-to-recreate setup. For example, a newsletter Bundle could pair an interview prompt, a voice Skill, and a fact-checking step.</p>
+              <p className="about-tip"><strong>Tip</strong> List what’s included and the job the setup helps you do. <Link to="/bundles">Browse Bundles</Link>.</p>
+            </article>
           </div>
         </section>
 
-        <section className="about-section" aria-labelledby="about-discuss">
-          <div className="about-section-number" aria-hidden="true">02</div>
-          <div>
-            <h2 id="about-discuss">Discuss it, then make it your own</h2>
-            <p>
-              Ask a question or add a comment to the conversation. If you tried the approach in a
-              different setting, publish your own linked Practice. That keeps your experience and
-              discussion together while showing how your choices, results, or adaptations compare.
-            </p>
+        <section className="about-section about-bots" aria-labelledby="about-bots">
+          <div className="about-section-heading">
+            <h2 id="about-bots">Use a Skill in a session</h2>
+            <p>When Tim verifies his GitHub account in <Link to="/settings">Profile settings</Link> and publishes Writing Humor, his Skill is available at <code>/u/tim/skills/writing-humor</code>. A bot can request that address as Markdown without signing in.</p>
           </div>
-        </section>
-
-        <section className="about-section" aria-labelledby="about-sources">
-          <div className="about-section-number" aria-hidden="true">03</div>
-          <div>
-            <h2 id="about-sources">Follow the links to the source</h2>
-            <p>
-              Practices can link directly to a tool, repository, or specific source file. Follow
-              those links to check the project’s own documentation and details. The author’s note
-              explains their use of the source; it doesn’t replace or speak for the project itself.
-            </p>
+          <div className="about-session" role="group" aria-labelledby="about-session-title">
+            <p id="about-session-title" className="about-session-label">In a session</p>
+            <p><span className="about-session-speaker">You</span> Use the open-practice Skill tim/writing-humor for this reply.</p>
+            <p><span className="about-session-speaker">Agent</span> I’ll read Tim’s instructions and give the closing line a dry twist.</p>
           </div>
+          <p className="about-bot-note">To let your own bot publish, give it a read-write token in <Link to="/settings">Profile settings</Link>.</p>
         </section>
-
-        <footer className="about-footer">
-          <p>One experience can be a useful starting point. Your own experience adds to the picture.</p>
-        </footer>
       </article>
     </main>
   )

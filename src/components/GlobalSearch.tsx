@@ -174,12 +174,12 @@ export function GlobalSearch({ initialQuery = '' }: { initialQuery?: string }) {
         onFocus={() => { if (canSearch) setOpen(true) }}
         onKeyDown={handleInputKeyDown}
         autoComplete="off"
-        placeholder="Search Practices, Skills and Bundles"
+        placeholder="Search"
         aria-autocomplete="list"
         aria-controls="global-search-results"
         aria-expanded={open && canSearch}
       />
-      <button type="submit" aria-label="Search" disabled={!canSearch}><span aria-hidden="true">⌕</span></button>
+      <button type="submit" aria-label="Search" onClick={() => { if (!canSearch) inputRef.current?.focus() }}><span aria-hidden="true">⌕</span></button>
     </form>
     {open && canSearch && <div id="global-search-results" className="global-search-results" role="region" aria-label="Search results">
       {loading && <p className="global-search-status" role="status">Searching…</p>}

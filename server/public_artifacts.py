@@ -119,11 +119,11 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
 
 def _page(title: str, body: str) -> str:
     header = ('<header class="artifact-site-header"><div class="artifact-nav-inner">'
-              '<a class="artifact-brand" href="/">Open Practices</a>'
-              '<div id="public-search"><a href="/#/search">Search Open Practices</a></div>'
+              '<a class="artifact-brand" href="/" aria-label="Open Practices home"><span class="artifact-brand-mark" aria-hidden="true">OP</span><span class="artifact-brand-name">Open Practices</span></a>'
               '<nav aria-label="Open Practices"><a href="/">Practices</a>'
               '<a href="/#/skills">Skills</a><a href="/#/bundles">Bundles</a>'
-              '<a href="/#/about">About</a></nav></div></header>')
+              '<a href="/#/about">Welcome</a></nav>'
+              '<div id="public-search"><a href="/#/search" aria-label="Search">Search</a></div></div></header>')
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<link rel=\"stylesheet\" href=\"/artifact-theme.css\"><link rel=\"stylesheet\" href=\"/artifact.css\"><script src=\"/artifact-copy-link.js\" defer></script>"
             '<link rel="stylesheet" href="/global-search.css"><script type="module" src="/src/public-search.js"></script>'

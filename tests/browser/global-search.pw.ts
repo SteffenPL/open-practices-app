@@ -10,26 +10,41 @@ test('global search shows live results below the field and leaves global navigat
       replies: [], listings: [],
     } })
   })
-  await page.goto('/#/')
-
   const input = page.getByRole('searchbox', { name: 'Search Practices, Skills and Bundles' })
-  await input.fill('printer')
-  const result = page.getByRole('link', { name: /Local writer.*Calibrate the printer/ })
-  await expect(result).toBeVisible()
-  await expect(result).toHaveAttribute('href', '/#/practices/practice-1')
-  const searchBox = await page.locator('.global-search form').boundingBox()
-  const resultsBox = await page.locator('.global-search-results').boundingBox()
-  expect(searchBox).not.toBeNull()
-  expect(resultsBox).not.toBeNull()
-  expect(resultsBox!.y).toBeGreaterThanOrEqual(searchBox!.y + searchBox!.height)
+  const navigation = page.getByRole('navigation', { name: 'Open Practices', exact: true })
+  const welcome = navigation.getByRole('link', { name: 'Welcome' })
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/#/about')
+    await welcome.waitFor()
+    const tab = (await welcome.boundingBox())!
+    const field = (await page.locator('.global-search').boundingBox())!
+    expect(field.x).toBeGreaterThanOrEqual(tab.x + tab.width - 1)
+    expect(field.y).toBeLessThan(tab.y + tab.height)
+    expect(field.y + field.height).toBeGreaterThan(tab.y)
 
-  await input.press('ArrowDown')
-  await expect(result).toBeFocused()
-  await result.press('Escape')
-  await expect(input).toBeFocused()
-  await expect(page.locator('.global-search-results')).toHaveCount(0)
-  const skills = page.getByRole('navigation', { name: 'Open Practices' }).getByRole('link', { name: 'Skills' })
-  await expect(skills).toBeVisible()
-  await skills.click()
-  await expect(page).toHaveURL(/\/skills$/)
+    // On phones the visible magnifier opens the input underneath it.
+    const icon = (await page.getByRole('button', { name: 'Search', exact: true }).boundingBox())!
+    await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2)
+    await expect(input).toBeFocused()
+    await input.fill('printer')
+    const result = page.getByRole('link', { name: /Local writer.*Calibrate the printer/ })
+    await expect(result).toHaveAttribute('href', '/#/practices/practice-1')
+    const form = (await page.locator('.global-search form').boundingBox())!
+    const results = (await page.locator('.global-search-results').boundingBox())!
+    expect(results.y).toBeGreaterThanOrEqual(form.y + form.height - 1)
+    expect(results.x).toBeGreaterThanOrEqual(0)
+    expect(results.x + results.width).toBeLessThanOrEqual(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+
+    await input.press('ArrowDown')
+    await expect(result).toBeFocused()
+    await result.press('Escape')
+    await expect(input).toBeFocused()
+    await expect(page.locator('.global-search-results')).toHaveCount(0)
+    await input.fill('')
+    await page.getByRole('heading', { name: 'Welcome to Open Practices' }).click()
+    await navigation.getByRole('link', { name: 'Skills' }).click()
+    await expect(page).toHaveURL(/\/skills$/)
+  }
 })
