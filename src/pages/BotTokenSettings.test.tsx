@@ -60,31 +60,30 @@ describe('API access settings', () => {
 
     render(<BotTokenSettings section="tokens" ownerNames={{ 'profile-1': 'Main profile' }} showOwner />)
     expect(await screen.findByRole('heading', { name: 'API access' })).toBeTruthy()
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Permissions' }), { button: 0 })
     expect(screen.getByText('Authorization: Bearer <your-token>')).toBeTruthy()
     expect(screen.getByText(/public practices, skills, and bundles can be read without a token/i)).toBeTruthy()
-    fireEvent.click(screen.getByText('API access and permissions'))
     expect(screen.getByText(/Read, write, and admin/i)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Issue token' }))
-    const issueForm = screen.getByRole('heading', { name: 'Issue an access token' })
-    const setup = screen.getByRole('heading', { name: 'Add Open Practices to your agent' })
-    expect(screen.getByRole('heading', { name: 'API access' }).compareDocumentPosition(issueForm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(issueForm.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    screen.getByRole('heading', { name: 'Issue an access token' })
     fireEvent.change(screen.getByLabelText('Permission tier'), { target: { value: 'read-write-admin' } })
     fireEvent.change(screen.getByLabelText('User access'), { target: { value: 'all' } })
     fireEvent.change(screen.getByLabelText('Content access'), { target: { value: 'trusted_and_used' } })
     fireEvent.click(await screen.findByRole('button', { name: 'Create token' }))
     const secret = await screen.findByRole('textbox', { name: 'New access token' }) as HTMLInputElement
     expect(secret.value).toBe('op_once-secret')
-    const storage = screen.getByText('Save a token on your agent’s machine').closest('details')!
-    expect(storage.open).toBe(true)
-    const command = storage.querySelector('pre')!.textContent
-    expect(command).toContain('XDG_CONFIG_HOME')
-    expect(command).not.toContain(secret.value)
-    fireEvent.click(screen.getByRole('button', { name: 'Copy setup command' }))
-    expect(await screen.findByText('Select and copy the command below.')).toBeTruthy()
     expect(document.activeElement).toBe(secret)
-    expect(secret.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Setup' }).getAttribute('aria-selected')).toBe('true')
+    for (const os of ['Linux', 'macOS', 'Windows']) {
+      fireEvent.mouseDown(screen.getByRole('tab', { name: os }), { button: 0 })
+      const command = screen.getByLabelText(os === 'Windows' ? 'PowerShell command' : 'Terminal command').textContent!
+      expect(command).toBe(os === 'Windows'
+        ? 'irm https://open-practices.exe.xyz/setup-token.ps1 | iex'
+        : 'curl -fsSL https://open-practices.exe.xyz/setup-token.sh | bash')
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Copy command' }))
+    expect(await screen.findByText('Select and copy the command above.')).toBeTruthy()
     expect(screen.getByText(/cannot be viewed again/i)).toBeTruthy()
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => String(url) === '/api/tokens' && init?.method === 'POST')).toBe(true))
     const issue = fetchMock.mock.calls.find(([url, init]) => String(url) === '/api/tokens' && init?.method === 'POST')
@@ -214,7 +213,8 @@ describe('API access settings', () => {
     })
 
     render(<BotTokenSettings section="tokens" ownerProfileId="owner-1" ownerNames={{ 'owner-1': 'Main profile', 'owner-2': 'Second profile' }} showOwner />)
-    fireEvent.click(await screen.findByText(/People this profile trusts/))
+    fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Trust' }), { button: 0 })
+    await screen.findByText(/People this profile trusts/)
     fireEvent.change(screen.getByLabelText('Find a person to trust'), { target: { value: 'joi' } })
     const searchLink = await screen.findByRole('link', { name: 'Joi' })
     expect(searchLink.getAttribute('href')).toBe('/profile/joi-profile')

@@ -18,8 +18,9 @@ describe('agent API page', () => {
 
     expect(await screen.findByRole('heading', { name: 'Open Practices API' })).toBeTruthy()
     expect(screen.getByText(/agents can read public practices/i)).toBeTruthy()
-    expect(screen.getByText(/new tokens start with the owner’s content/i)).toBeTruthy()
     expect(screen.getByRole('link', { name: /op-skill\.md/ }).getAttribute('href')).toBe('/op-skill.md')
     expect(screen.getByRole('link', { name: 'Open API access settings' }).getAttribute('href')).toBe('/#/settings?tab=api')
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Act' }), { button: 0 })
+    expect(screen.getByText(/new tokens start with the owner’s content/i)).toBeTruthy()
   })
 })

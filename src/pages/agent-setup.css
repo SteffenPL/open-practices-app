@@ -6,7 +6,7 @@
 .agent-setup-prompt code { min-width: 0; overflow-wrap: anywhere; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: .82rem; }
 .agent-setup-prompt button { flex: 0 0 auto; white-space: nowrap; }
 .agent-setup-copy-error { color: var(--app-muted); font-size: .85rem; }
-.agent-setup-examples summary { width: fit-content; cursor: pointer; font-weight: 650; }
+.agent-setup-examples h4 { margin: 0; }
 .agent-setup-examples ul { display: grid; gap: .45rem; margin: .65rem 0 0; padding-left: 1.2rem; }
 .agent-setup-examples li { color: var(--app-muted); font-size: .9rem; }
 @media (max-width: 420px) {

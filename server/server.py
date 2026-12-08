@@ -105,7 +105,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = candidate.read_bytes()
         self.send_response(200)
-        self.send_header("Content-Type", mimetypes.guess_type(candidate.name)[0] or "application/octet-stream")
+        content_type = "text/plain; charset=utf-8" if candidate.suffix in {".sh", ".ps1"} else mimetypes.guess_type(candidate.name)[0]
+        self.send_header("Content-Type", content_type or "application/octet-stream")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()

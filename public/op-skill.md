@@ -25,17 +25,21 @@ A public endpoint can expose public material without a token, but do not omit a 
 
 ## Local token
 
-For authenticated work, use an existing `OPEN_PRACTICES_TOKEN` first. Otherwise load the default token saved from Settings → API access on the agent’s machine. Run this in the same Bash process as the API request, with shell tracing disabled:
+For authenticated work, use an existing `OPEN_PRACTICES_TOKEN` first. Otherwise read the project's `./config/open-practices.json` from the directory where the user ran the setup command. Parse the JSON as data. In Bash with Python 3:
 
 ```bash
-token_file="${XDG_CONFIG_HOME:-$HOME/.config}/open-practices/token"
-if [[ -z "${OPEN_PRACTICES_TOKEN:-}" && -f "$token_file" ]]; then
-  IFS= read -r OPEN_PRACTICES_TOKEN < "$token_file" || exit 1
-  : "${OPEN_PRACTICES_TOKEN:?Saved token is empty}"
+if [[ -z "${OPEN_PRACTICES_TOKEN:-}" ]]; then
+  if [[ -f ./config/open-practices.json ]]; then
+    OPEN_PRACTICES_TOKEN=$(python3 -c 'import json; print(json.load(open("./config/open-practices.json"))["token"])') || exit 1
+    : "${OPEN_PRACTICES_TOKEN:?Saved token is empty}"
+  elif [[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/open-practices/token" ]]; then
+    IFS= read -r OPEN_PRACTICES_TOKEN < "${XDG_CONFIG_HOME:-$HOME/.config}/open-practices/token" || exit 1
+    : "${OPEN_PRACTICES_TOKEN:?Saved token is empty}"
+  fi
 fi
 ```
 
-If authenticated access was requested and no token is available, ask the user to save one through Settings. The file holds one raw token and is read as data.
+In PowerShell, read the project token with `$env:OPEN_PRACTICES_TOKEN = (Get-Content -Raw ./config/open-practices.json | ConvertFrom-Json).token` when the variable is unset. Keep the credential in the requesting process. If authenticated access was requested and no token is available, direct the user to Settings → API access → Setup.
 
 ## Read
 

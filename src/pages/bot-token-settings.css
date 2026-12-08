@@ -22,8 +22,6 @@
 .bot-access-form-note { margin: 0; color: var(--app-muted); font-size: .9rem; }
 .bot-access-refresh-error { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem; }
 .bot-trusted-users { max-width: 42rem; padding: .8rem 0; border-top: 1px solid var(--app-rule); border-bottom: 1px solid var(--app-rule); }
-.bot-trusted-users > summary { width: fit-content; cursor: pointer; font-weight: 650; }
-.bot-trusted-users > summary span { color: var(--app-muted); font-weight: 400; }
 .bot-trusted-users-content { display: grid; gap: .75rem; padding-top: .75rem; }
 .bot-trusted-users p { margin: .25rem 0 0; color: var(--app-muted); font-size: .9rem; }
 .bot-trusted-users label { display: grid; gap: .35rem; font-weight: 650; }
@@ -38,8 +36,6 @@
 .bot-token-scope select { width: 100%; min-height: 2.7rem; padding: .55rem .65rem; border: 1px solid var(--app-rule); border-radius: 3px; color: var(--app-ink); background: var(--app-surface); font: inherit; }
 .bot-token-scope p { margin: 0; color: var(--app-muted); font-size: .88rem; }
 .bot-api-help { max-width: 48rem; padding: 1rem 0; border-top: 1px solid var(--app-rule); border-bottom: 1px solid var(--app-rule); }
-.bot-api-help summary { width: fit-content; cursor: pointer; font-weight: 650; }
-.bot-api-help[open] summary { margin-bottom: .65rem; }
 .bot-api-help h3 { margin: 0 0 .4rem; font-size: 1rem; }
 .bot-api-help p, .bot-api-help li { color: var(--app-muted); font-size: .9rem; }
 .bot-api-help pre { width: fit-content; max-width: 100%; margin: .7rem 0; padding: .6rem .75rem; overflow: auto; border: 1px solid var(--app-rule); border-radius: 3px; color: var(--app-ink); background: var(--app-surface); }
@@ -62,6 +58,9 @@
   .bot-token-meta { justify-items: start; }
 }
 
-.token-storage { min-width: 0; }
-.token-storage pre { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
-.token-storage [role="status"] { margin-inline-start: .5rem; color: var(--app-muted); }
+.api-tab-panel, .token-storage { display: grid; min-width: 0; gap: .85rem; }
+.api-tab-panel { margin-top: 1rem; }
+.api-tab-panel[hidden], .api-section[hidden] { display: none; }
+.token-storage .agent-setup-prompt { margin-top: .65rem; padding: .65rem; border: 1px solid var(--app-rule); }
+.token-storage h3 { margin: 0; }
+.token-storage p { color: var(--app-muted); }

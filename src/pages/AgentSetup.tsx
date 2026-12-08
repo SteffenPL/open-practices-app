@@ -1,3 +1,4 @@
+import { Button } from '../components/ui/button'
 import { useState } from 'react'
 import './agent-setup.css'
 
@@ -32,12 +33,12 @@ export function AgentSetup() {
     </div>
     <div className="agent-setup-prompt">
       <code>{prompt}</code>
-      <button type="button" onClick={() => void copyPrompt()}>{copied ? 'Copied' : 'Copy prompt'}</button>
+      <Button variant="outline" type="button" onClick={() => void copyPrompt()}>{copied ? 'Copied' : 'Copy prompt'}</Button>
     </div>
     {copyError && <p role="status" className="agent-setup-copy-error">Select the prompt text to copy it.</p>}
-    <details className="agent-setup-examples">
-      <summary>Things to ask your agent</summary>
+    <section className="agent-setup-examples">
+      <h4>Things to ask your agent</h4>
       <ul>{examples.map(example => <li key={example}><q>{example}</q></li>)}</ul>
-    </details>
+    </section>
   </section>
 }

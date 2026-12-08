@@ -44,3 +44,6 @@ __pycache__/
 /test-results/
 /playwright-report/
 /.playwright-cli/
+
+# Local agent credential
+/config/open-practices.json

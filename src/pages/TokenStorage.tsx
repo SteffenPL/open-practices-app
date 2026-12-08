@@ -1,25 +1,35 @@
 import { useState } from 'react'
 import { Button } from '../components/ui/button'
-import command from './save-access-token.sh?raw'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs'
 
-export function TokenStorage({ expanded }: { expanded: boolean }) {
+const base = 'https://open-practices.exe.xyz'
+const unix = `curl -fsSL ${base}/setup-token.sh | bash`
+const commands = { macOS: unix, Linux: unix, Windows: `irm ${base}/setup-token.ps1 | iex` }
+
+export function TokenStorage() {
   const [message, setMessage] = useState('')
-
-  async function copyCommand() {
+  const platform = navigator.platform
+  async function copyCommand(command: string) {
     try {
-      await navigator.clipboard.writeText(command.trim())
+      await navigator.clipboard.writeText(command)
       setMessage('Command copied.')
     } catch {
-      setMessage('Select and copy the command below.')
+      setMessage('Select and copy the command above.')
     }
   }
 
-  return <details className="token-storage bot-api-help" open={expanded}>
-    <summary>Save a token on your agent’s machine</summary>
-    <p>Run this command in a macOS or Linux terminal where your agent runs. At the hidden prompt, paste the token and press Enter.</p>
-    <p>It replaces the local default token in <code>~/.config/open-practices/token</code> using owner-only permissions. If you set <code>XDG_CONFIG_HOME</code>, the file goes under that directory instead.</p>
-    <Button variant="outline" type="button" onClick={() => void copyCommand()}>Copy setup command</Button>
-    <span role="status">{message}</span>
-    <pre><code>{command.trim()}</code></pre>
-  </details>
+  return <section className="token-storage">
+    <h3>Save your token</h3>
+    <p>From the project directory, run the command and paste your token at the hidden prompt. It saves or replaces <code>./config/open-practices.json</code>. Keep this file out of version control.</p>
+    <Tabs defaultValue={platform.startsWith('Win') ? 'Windows' : platform.startsWith('Mac') ? 'macOS' : 'Linux'} onValueChange={() => setMessage('')}>
+      <TabsList aria-label="Operating system">{Object.keys(commands).map(os => <TabsTrigger key={os} value={os}>{os}</TabsTrigger>)}</TabsList>
+      {Object.entries(commands).map(([os, command]) => <TabsContent key={os} value={os}>
+        <div className="agent-setup-prompt"><code aria-label={os === 'Windows' ? 'PowerShell command' : 'Terminal command'}>{command}</code>
+          <Button variant="outline" type="button" onClick={() => void copyCommand(command)}>Copy command</Button>
+        </div>
+        {os === 'Windows' && <small>Run in PowerShell.</small>}
+      </TabsContent>)}
+    </Tabs>
+    {message && <p role="status">{message}</p>}
+  </section>
 }
