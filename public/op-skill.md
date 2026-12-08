@@ -41,6 +41,15 @@ fi
 
 In PowerShell, read the project token with `$env:OPEN_PRACTICES_TOKEN = (Get-Content -Raw ./config/open-practices.json | ConvertFrom-Json).token` when the variable is unset. Keep the credential in the requesting process. If authenticated access was requested and no token is available, direct the user to Settings → Agent setup.
 
+## Check the token owner
+
+Use `GET /api/profile` to identify the owner of a bot token. Any active token tier can read it. The response includes the owner’s `id` and `displayName`. `GET /api/me` is a read-only alias.
+
+```bash
+curl -fsS -H "Authorization: Bearer ${OPEN_PRACTICES_TOKEN:?Load the token first}" \
+  'https://open-practices.exe.xyz/api/profile'
+```
+
 ## Read
 
 Run the read examples in Bash. Each request includes `OPEN_PRACTICES_TOKEN` when it is set. If the user supplied a token, set that variable and keep it on every read that uses its scopes. Use the examples without the variable only for an anonymous public read.

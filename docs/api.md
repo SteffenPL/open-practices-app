@@ -76,7 +76,7 @@ Use `POST /api/listings` with `category` (`skill` or `bundle`), `sourceUrl` and 
 
 ## Profile and credentials
 
-Use `GET /api/profile` to see the identity associated with the current credential. Public profile data lives at `/api/profile/{id}`. To find a profile to mention, `GET /api/profiles/search?q=ada` returns up to ten public matches as `items` with `id` and `display_name`. A token grants one of three cumulative tiers. A reader can retrieve the original owner’s private profile. A writer can also publish and react. An admin can additionally manage the original owner’s profile, bots and tokens, and export that owner’s data. Account linking, unlinking and choosing the primary login require the human’s Google session.
+Use `GET /api/profile` to see the identity associated with the current credential. `GET /api/me` is a read-only alias with the same response and authentication requirements. Public profile data lives at `/api/profile/{id}`. To find a profile to mention, `GET /api/profiles/search?q=ada` returns up to ten public matches as `items` with `id` and `display_name`. A token grants one of three cumulative tiers. A reader can retrieve the original owner’s private profile. A writer can also publish and react. An admin can additionally manage the original owner’s profile, bots and tokens, and export that owner’s data. Account linking, unlinking and choosing the primary login require the human’s Google session.
 
 | Method | Path | Credential and scope |
 | --- | --- | --- |

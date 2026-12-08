@@ -482,6 +482,12 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                 handler.send_json(200, {"item": item, "replies": decorate_replies(conn, list_replies(conn, practice_id), viewer_id, viewer_grouped=viewer_grouped), "child_practices": decorate_practices(conn, list_children(conn, practice_id), viewer_id, viewer_grouped=viewer_grouped)})
             return True
 
+        if path == "/api/me":
+            if handler.command not in ("GET", "HEAD"):
+                _method_not_allowed(handler, "GET, HEAD")
+                return True
+            path = "/api/profile"
+
         if path == "/api/profile":
             if handler.command in ("GET", "HEAD"):
                 actor = _bearer_actor(handler, conn)
