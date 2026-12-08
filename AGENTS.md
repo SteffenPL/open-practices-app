@@ -1,5 +1,9 @@
 # open-practices-app
 
+## Push and deploy
+
+When a change is complete and verified, commit the task’s files and push automatically. For releases on `main`, deploy the pushed commit with `scripts/deploy/release`, verify the production site and report the live revision. Follow any task-specific request to hold a push or deployment. [Release procedure](docs/deployment.md#deploy-a-revision)
+
 ## Secrets
 
 `.env.local` holds `SUPABASE_DB_URL` and `SUPABASE_ACCESS_TOKEN` (real secrets). It is gitignored and must stay uncommitted. Never copy secret values into issues, agent briefs, PR bodies, comments, or command output that gets posted anywhere.
