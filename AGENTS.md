@@ -16,14 +16,14 @@ When running `implement` or `implement-spec`, delegate coding, tests, and review
 
 ### Issue tracker
 
-Use GitHub Issues in SteffenPL/open-practices-app. Before claiming a ticket, dispatching agents through Kata, or handing off a PR, follow the [shared tracker workflow](docs/agents/issue-tracker.md#working-with-others).
+Use GitHub Issues in SteffenPL/open-practices-app. For triage, claims, Kata dispatch, or PR handoff, follow the [shared tracker workflow](docs/agents/issue-tracker.md). When reviewing an open issue, compare its acceptance criteria with current `main`, linked work, and later product decisions. Record the evidence and any remaining work on the issue.
 
 When setting up project skills, taking an implementation ticket, or handing off parallel work, follow [Contributing](README.md#contributing).
 
 ### Triage labels
 
-Default triage label vocabulary: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
+Choose triage labels using the [tracker label definitions](docs/agents/triage-labels.md).
 
 ### Domain docs
 
-Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
+Before exploring a product area, read the [glossary](GLOSSARY.md) and its relevant [decision records](docs/adr/). Follow the [domain documentation guide](docs/agents/domain.md) when terminology or decisions conflict.
