@@ -258,6 +258,20 @@ def _practice_dto(row) -> dict:
     }
 
 
+def practices_with_bundle_links(conn, rows):
+    items = [_practice_dto(row) for row in rows]
+    links = {item["id"]: [] for item in items if not item["deleted"]}
+    if links:
+        marks = ",".join("?" for _ in links)
+        for row in conn.execute(f"""SELECT bp.practice_id,a.id,a.title FROM bundle_practices bp
+            JOIN artifacts a ON a.id=bp.bundle_id WHERE bp.practice_id IN ({marks})
+            AND a.deleted_at IS NULL ORDER BY a.created_at DESC,a.id""", tuple(links)):
+            links[row["practice_id"]].append({"id":row["id"], "title":row["title"], "permalink":"/artifacts/"+row["id"]})
+    for item in items:
+        item["bundle_links"] = links.get(item["id"], [])
+    return items
+
+
 def get_practice(conn: sqlite3.Connection, practice_id: str) -> dict | None:
     row = conn.execute(
         f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, subj.category AS subject_category,
@@ -265,7 +279,7 @@ def get_practice(conn: sqlite3.Connection, practice_id: str) -> dict | None:
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} WHERE p.id=?""",
         (practice_id,),
     ).fetchone()
-    return _practice_dto(row) if row else None
+    return practices_with_bundle_links(conn, [row])[0] if row else None
 
 
 def _reply_dto(row) -> dict:
@@ -316,7 +330,7 @@ def list_children(conn: sqlite3.Connection, practice_id: str) -> list[dict]:
                          (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count, {_attribution_select('p', 'a')}
                          FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} WHERE p.parent_practice_id=? AND p.deleted_at IS NULL
                          ORDER BY p.published_at DESC, p.id DESC""", (practice_id,)).fetchall()
-    return [_practice_dto(row) for row in rows]
+    return practices_with_bundle_links(conn, rows)
 
 
 def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None = None, before_id: str | None = None) -> tuple[list[dict], bool]:
@@ -331,7 +345,7 @@ def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None
             ORDER BY p.published_at DESC, p.id DESC LIMIT ?""",
         (*params, limit + 1),
     ).fetchall()
-    return [_practice_dto(row) for row in rows[:limit]], len(rows) > limit
+    return practices_with_bundle_links(conn, rows[:limit]), len(rows) > limit
 
 
 def _writable_profiles(conn, profile_id, actor):

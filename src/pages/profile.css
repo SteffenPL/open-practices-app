@@ -57,7 +57,10 @@
 
 .artifact-authoring { display: grid; gap: .55rem; max-width: 52rem; padding: 0; border: 0; }
 .artifact-authoring > label { display: grid; gap: .35rem; font-weight: 600; }
-.artifact-authoring input { min-height: 2.5rem; width: 100%; padding: .5rem; border: 1px solid var(--app-rule); border-radius: 3px; background: var(--app-surface); color: var(--app-ink); }
+.artifact-authoring input:not([type="checkbox"]) { min-height: 2.5rem; width: 100%; padding: .5rem; border: 1px solid var(--app-rule); border-radius: 3px; background: var(--app-surface); color: var(--app-ink); }
+.artifact-source-import { display: grid; gap: .65rem; min-width: 0; overflow-wrap: anywhere; }
+.artifact-source-import .artifact-create-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.artifact-source-preview { max-block-size: 18rem; overflow: auto; white-space: pre-wrap; padding: .75rem; background: var(--app-surface); }
 .artifact-authoring > p { margin: 0; color: var(--app-muted); font-size: .9rem; overflow-wrap: anywhere; }
 .artifact-authoring .composer-actions > span { display: none; }
 .artifact-github { margin-top: .75rem; }

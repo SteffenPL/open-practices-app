@@ -31,6 +31,23 @@ class ArtifactApiTests(unittest.TestCase):
 
     def tearDown(self): self.conn.close()
 
+    def test_bundle_links_are_visible_from_both_practice_and_artifact(self):
+        from server.artifacts import read_artifacts
+        from server.practices import get_practice
+
+        bundle_id = "55555555-5555-4555-8555-555555555555"
+        self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug) VALUES(?,?,?,?,?)",
+                          (bundle_id, "profile-1", "bundle", "Release kit", "release-kit"))
+        self.conn.execute("INSERT INTO practices(id,author_profile_id,body,published_at,updated_at) VALUES(?,?,?,?,?)",
+                          ("practice-1", "profile-1", '{"root":{"type":"root","children":[]}}', "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"))
+        self.conn.execute("INSERT INTO bundle_practices(bundle_id,practice_id,position) VALUES(?,?,?)", (bundle_id, "practice-1", 0))
+        self.conn.commit()
+
+        practice = get_practice(self.conn, "practice-1")
+        bundle = read_artifacts(self.conn, "a.id=?", (bundle_id,))[0]
+        self.assertEqual(practice["bundle_links"], [{"id": bundle_id, "title": "Release kit", "permalink": f"/artifacts/{bundle_id}"}])
+        self.assertEqual(bundle["practices"][0]["practice_id"], "practice-1")
+
     @patch("server.google_login.session_owner", return_value=None)
     def test_global_category_endpoint_returns_cards_across_profiles(self, _session):
         self.conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES ('profile-2','subject-2','Second')")
@@ -286,12 +303,65 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(delete_collection.response[0],405)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM artifacts").fetchone()[0],0)
 
-    def test_composer_subject_lookup_returns_only_subject_fields(self):
+    def test_skill_lookup_includes_agent_read_fields(self):
         artifact="11111111-1111-4111-8111-111111111111"
         self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug) VALUES(?,?,?,?,?)",(artifact,"profile-1","skill","Review","review")); self.conn.commit()
         handler=Handler("GET")
         handle_routes(handler,self.conn,f"/api/artifacts/{artifact}")
-        self.assertEqual(handler.response[1]["item"],{"id":artifact,"title":"Review","permalink":f"/artifacts/{artifact}","removed":False,"category":"skill"})
+        self.assertEqual(handler.response[1]["item"],{"id":artifact,"title":"Review","permalink":f"/artifacts/{artifact}","removed":False,"category":"skill","description":"","sourceUrl":None,"instructionsUrl":f"/artifacts/{artifact}?instructions=1"})
+
+    def test_instructions_url_serves_markdown_without_accept_header(self):
+        from server.public_artifacts import handle_route
+        skill = "11111111-1111-4111-8111-111111111111"
+        self.conn.execute("""INSERT INTO artifacts(id,profile_id,category,title,slug,source_url,github_owner,github_repo,github_folder,github_ref)
+            VALUES (?,'profile-1','skill','Review','review','https://github.com/a/tools/tree/main/review','a','tools','review','main')""", (skill,))
+        handler = Handler("GET")
+        handler.wfile = io.BytesIO()
+        with patch("server.listings.read_skill_file", return_value="# Real instructions") as read_file:
+            handle_route(handler, self.conn, "/artifacts/" + skill, "instructions=1")
+        read_file.assert_called_once_with("a", "tools", "review", "main")
+        self.assertEqual(handler.response[0], 200)
+        self.assertEqual(handler.wfile.getvalue(), b"# Real instructions")
+
+    def test_missing_upstream_file_serves_authored_instructions_but_outage_does_not(self):
+        from server.artifact_markdown import skill_instructions_markdown
+        row = {"category": "skill", "github_owner": "a", "github_repo": "tools", "github_ref": "main",
+               "github_folder": "", "source_url": "https://github.com/a/tools", "slug": "review",
+               "instructions": json.dumps({"root": {"type": "root", "children": [
+                   {"type": "paragraph", "children": [{"type": "text", "text": "Review the change."}]}]}})}
+        with patch("server.listings.read_skill_file", return_value=None):
+            self.assertIn("Review the change.", skill_instructions_markdown(row))
+        with patch("server.listings.read_skill_file", side_effect=ValueError("unavailable")):
+            with self.assertRaises(ValueError):
+                skill_instructions_markdown(row)
+
+    def test_skill_preview_respects_token_scope_before_listing_matches(self):
+        from server.bots import issue_token
+        artifact = "11111111-1111-4111-8111-111111111111"
+        self.conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES ('outside','other','Other')")
+        self.conn.execute("""INSERT INTO artifacts(id,profile_id,category,title,slug,github_owner,github_repo,github_ref,github_folder)
+            VALUES (?,'outside','skill','Review','review','example','tools','main','review')""", (artifact,))
+        _, token = issue_token(self.conn, "profile-1", {"userScope": "own"})
+        self.conn.commit()
+        endpoint = "/api/artifact-source-preview"
+        permalink = "https://example.test/artifacts/" + artifact
+        for url, expected in [(permalink, 200), (permalink.replace("example.test", "elsewhere.test"), 404)]:
+            handler = Handler("POST", {"sourceUrl": url})
+            handle_routes(handler, self.conn, endpoint)
+            self.assertEqual(handler.response[0], expected)
+        handler = Handler("POST", {"sourceUrl": permalink}, {"Authorization": "Bearer " + token})
+        handle_routes(handler, self.conn, endpoint)
+        self.assertEqual(handler.response[0], 404)
+
+    @patch("server.skill_sources.discover_skills")
+    def test_preview_identifies_existing_folder_listing_for_selected_file(self, discover):
+        artifact = "11111111-1111-4111-8111-111111111111"
+        self.conn.execute("""INSERT INTO artifacts(id,profile_id,category,title,slug,github_owner,github_repo,github_ref,github_folder)
+            VALUES (?,'profile-1','skill','Review','review','example','tools','main','review')""", (artifact,))
+        discover.return_value = [{"sourceUrl": "https://github.com/example/tools/blob/main/review/SKILL.md", "title": "Review"}]
+        handler = Handler("POST", {"sourceUrl": "github.com/example/tools"})
+        handle_routes(handler, self.conn, "/api/artifact-source-preview")
+        self.assertEqual(handler.response[1]["candidates"][0]["existingItems"][0]["id"], artifact)
 
     def test_human_create_from_linked_alias_belongs_to_current_primary(self):
         from server.groups import link_profiles

@@ -155,7 +155,10 @@ def _frontmatter_string(value: str) -> str:
 def artifact_markdown(row: dict) -> str:
     body = instructions_markdown(row.get("instructions", ""))
     if row.get("source_url"):
+        instructions_url = row.get("instructions_url")
         result = f"Use this exact GitHub source for the current version: {row['source_url']}\n"
+        if instructions_url:
+            result += f"Read the Skill instructions: {instructions_url}\n"
         if body:
             result += "\n## Fallback instructions\n\n" + body
         return result
@@ -167,6 +170,17 @@ def artifact_markdown(row: dict) -> str:
                 "---\n\n"
                 f"{body}\n")
     return body + ("\n" if body else "")
+
+
+def skill_instructions_markdown(row: dict) -> str | None:
+    """Return a source Skill.md when available, otherwise authored instructions."""
+    if row.get("source_url"):
+        from server.listings import read_skill_file
+        upstream = read_skill_file(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
+        if upstream is not None:
+            return upstream
+        row = {**row, "source_url": None}
+    return artifact_markdown(row) if row.get("instructions") else None
 
 
 def collection_markdown(resolved: dict) -> str:

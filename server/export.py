@@ -35,13 +35,17 @@ def build_export(conn, profile_ids: list[str], *, include_identity_preferences: 
     artifact_ids = {item["id"] for item in artifact_rows}
     listings = [item for item in listings if item["id"] not in artifact_ids]
     active_artifacts = [item for item in artifact_rows if not item["deleted_at"]]
+    from server.bots import can_read_item
     for item in active_artifacts:
         item["name"] = item["title"]
+        if item["category"] == "bundle":
+            links = conn.execute("""SELECT p.id FROM bundle_practices bp JOIN practices p ON p.id=bp.practice_id
+                                    WHERE bp.bundle_id=? AND p.deleted_at IS NULL ORDER BY bp.position,p.id""", (item["id"],))
+            item["practiceIds"] = [link["id"] for link in links if can_read_item(conn, actor, "practice", link["id"])]
     reactions = _rows(conn,
         f"SELECT profile_id, target_type, target_id, reaction, created_at FROM practice_reactions WHERE profile_id IN ({marks}) ORDER BY created_at, target_type, target_id, reaction",
         profile_ids)
     if actor and (actor["user_scope"] != "all" or actor["content_scope"] != "all"):
-        from server.bots import can_read_item
         reactions = [r for r in reactions if can_read_item(conn, actor, r["target_type"], r["target_id"])]
         for records, links in ((practices, {"parent_practice_id": "practice"}),
                                (replies, {"practice_id": "practice", "artifact_id": "artifact", "reply_to_id": "reply"})):

@@ -10,6 +10,8 @@ const routes = [
   ['GET /api/practices/{id}/context', 'Read a Practice and its discussion as structured context.'],
   ['POST /api/practices', 'Publish a Practice with a write-enabled token.'],
   ['POST /api/practices/{id}/replies', 'Add a comment to the discussion.'],
+  ['GET /api/artifacts/{id}', 'Read a Skill description and find its instructions URL.'],
+  ['POST /api/artifact-source-preview', 'Find Skills at a GitHub URL and preview their titles and descriptions.'],
   ['POST /api/artifacts', 'Publish a reusable Skill or a setup Bundle.'],
 ]
 

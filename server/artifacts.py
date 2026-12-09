@@ -5,6 +5,7 @@ import json
 import re
 import sqlite3
 import uuid
+from urllib.parse import quote
 from datetime import datetime, timezone
 
 from server.listings import parse_github_source, verify_public_source
@@ -20,6 +21,25 @@ def _editor_identity(row):
         return None
     return {"id":row["editor_profile_id"] or row["profile_id"],"type":editor_type,"is_bot":editor_type=="bot",
             "display_name":row["editor_bot_name"] if editor_type=="bot" else row["editor_profile_name"] or row["display_name"]}
+
+def linked_practices(conn, artifact, actor=None):
+    if artifact["category"] != "bundle":
+        return []
+    from server.bots import filter_items
+    from server.content import read_content
+    rows = conn.execute(
+        """SELECT p.id,p.body,p.published_at FROM bundle_practices bp JOIN practices p ON p.id=bp.practice_id
+           WHERE bp.bundle_id=? AND p.deleted_at IS NULL ORDER BY bp.position,p.id""",
+        (artifact["id"],),
+    ).fetchall()
+    links = []
+    for row in filter_items(conn, actor, "practice", rows):
+        text = " ".join(read_content(json.loads(row["body"]))["text"].split())
+        excerpt = text if len(text) <= 240 else text[:237].rstrip() + "…"
+        links.append({"practice_id": row["id"], "permalink": "/#/practices/" + quote(row["id"], safe=""),
+                      "excerpt": excerpt or "Practice", "published_at": row["published_at"]})
+    return links
+
 
 def read_artifacts(conn, where, params, viewer_id=None, *, viewer_grouped=True):
     """Read the card data used by profiles, URL search, and artifact detail."""
@@ -61,6 +81,8 @@ def read_artifacts(conn, where, params, viewer_id=None, *, viewer_grouped=True):
                 editor["picture_url"] = row["editor_picture"]
         items.append({**_listing(row), "title": row["title"], "slug": row["slug"],
                       "description": row["description"], "instructions": row["instructions"],
+                      "instructionsUrl": f"/artifacts/{row['id']}?instructions=1" if row["category"] == "skill" else None,
+                      "practices": linked_practices(conn, row),
                       "shortPath": short_paths.get(row["id"]), "permalink": "/artifacts/" + row["id"], "editor": editor,
                       "removed": bool(row["deleted_at"]), "comment_count": row["comment_count"]})
     return decorate_items(conn, items, "artifact", viewer_id, viewer_grouped=viewer_grouped)
@@ -148,7 +170,79 @@ def _validate(data, category=None, *, verify_source=True):
     if not meaningful and not parsed: raise ValueError("Add instructions or link a public GitHub repository or folder.")
     return category, title, description, instructions, parsed
 
+
+def _source_preview(handler, conn):
+    from urllib.parse import urlsplit
+    from server.api import _bearer_actor, _body, _viewer_scope
+    from server.artifact_citations import _resolve
+    from server.reactions import viewer_permissions
+    from server.skill_sources import discover_skills
+    from server.token_scope import restrict_read_connection
+
+    actor = _bearer_actor(handler, conn)
+    if actor is False:
+        handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
+        return
+    if actor:
+        restrict_read_connection(conn, actor)
+    try:
+        source_url = _body(handler, 8192).get("sourceUrl")
+        if not isinstance(source_url, str) or not source_url.strip():
+            raise ValueError("Paste a GitHub link or an Open Practices Skill link.")
+        source_url = source_url.strip()
+        if source_url.startswith("github.com/"):
+            source_url = "https://" + source_url
+        if urlsplit(source_url).hostname != "github.com":
+            citation = _resolve(conn, source_url, handler)
+            if not citation or citation["category"] != "skill":
+                handler.send_json(404, {"error": "No published Skill was found at this link."})
+                return
+            viewer, grouped = _viewer_scope(handler, conn)
+            item = read_artifacts(conn, "a.id=?", (citation["id"],), viewer, viewer_grouped=grouped)[0]
+            item.update(viewer_permissions(handler, conn, viewer, grouped, item["profileId"]))
+            handler.send_json(200, {"kind": "artifact", "item": item})
+            return
+        candidates = discover_skills(source_url)
+        for candidate in candidates:
+            owner, repo, folder, ref, _ = parse_github_source(candidate["sourceUrl"])
+            # A slash-bearing branch is ambiguous in a GitHub URL. Compare the
+            # combined ref/path with the verified fields stored at publication.
+            matches = conn.execute("""
+                SELECT id,title FROM artifacts WHERE category='skill' AND deleted_at IS NULL
+                    AND github_owner=? COLLATE NOCASE AND github_repo=? COLLATE NOCASE
+                    AND (source_url=? OR github_ref || '/' || github_folder=?
+                         OR (github_folder=? AND github_ref='' AND source_url=?))
+                ORDER BY created_at,id""",
+                (owner, repo, candidate["sourceUrl"], ref + "/" + folder, folder, source_url))
+            candidate["existingItems"] = [
+                {"id": row["id"], "title": row["title"], "permalink": "/artifacts/" + row["id"]}
+                for row in matches]
+        handler.send_json(200, {"kind": "github", "candidates": candidates})
+    except ValueError as error:
+        handler.send_json(400, {"error": str(error)})
+
+
+def _replace_bundle_practices(conn, bundle_id, category, practice_ids, actor=None):
+    if category != "bundle":
+        return
+    if not isinstance(practice_ids, list) or any(not isinstance(value, str) for value in practice_ids):
+        raise ValueError("Practice links must be a list of Practice IDs.")
+    practice_ids = list(dict.fromkeys(practice_ids))
+    if len(practice_ids) > 100:
+        raise ValueError("A Bundle can link up to 100 Practices.")
+    for position, practice_id in enumerate(practice_ids):
+        practice = conn.execute("SELECT id,author_profile_id FROM practices WHERE id=? AND deleted_at IS NULL", (practice_id,)).fetchone()
+        from server.bots import can_read_author
+        if not practice or not can_read_author(conn, actor, practice["author_profile_id"], kind="practice", item_id=practice_id):
+            raise ValueError("One of the selected Practices is unavailable.")
+        conn.execute("INSERT INTO bundle_practices(bundle_id,practice_id,position) VALUES(?,?,?)", (bundle_id, practice_id, position))
+
 def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> bool:
+    if path == "/api/artifact-source-preview":
+        if handler.command != "POST":
+            handler.send_response(405); handler.send_header("Allow","POST"); handler.end_headers(); return True
+        _source_preview(handler, conn)
+        return True
     if path == "/api/artifacts" and handler.command in ("GET", "HEAD"):
         category = (query or {}).get("category", [None])[0]
         if category not in ("skill", "bundle"):
@@ -206,9 +300,12 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         if row is None:
             handler.send_json(404, {"error": "Artifact not found."})
         else:
-            # The composer needs only this compact subject reference. Avoid
-            # computing a collection address or returning editing metadata.
-            handler.send_json(200, {"item": {"id": artifact_id, "title": row["title"], "category": row["category"], "permalink": f"/artifacts/{artifact_id}", "removed": bool(row["deleted_at"])}})
+            # Keep permalink reads compact for agents and composer subject references.
+            item = {"id": artifact_id, "title": row["title"], "category": row["category"],
+                    "permalink": f"/artifacts/{artifact_id}", "removed": bool(row["deleted_at"])}
+            if row["category"] == "skill" and not row["deleted_at"]:
+                item.update(description=row["description"], sourceUrl=row["source_url"], instructionsUrl=f"/artifacts/{artifact_id}?instructions=1")
+            handler.send_json(200, {"item": item})
         return True
     if ((handler.command == "POST" and path != "/api/artifacts")
             or (handler.command in ("PATCH", "DELETE") and path == "/api/artifacts")):
@@ -257,13 +354,15 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
 
     if handler.command == "POST":
         try:
-            category,title,description,instructions,parsed=_validate(_body(handler, MAX_CONTRIBUTION_REQUEST_BYTES))
+            payload = _body(handler, MAX_CONTRIBUTION_REQUEST_BYTES)
+            category,title,description,instructions,parsed=_validate(payload)
             conn.execute("BEGIN IMMEDIATE")
             fields=parsed[:4] if parsed else (None,None,"","")
             from server.groups import member_ids
             aid=str(uuid.uuid4()); slug=_allocate(conn,member_ids(conn,profile_id),category,title)
             created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
             conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,description,instructions,source_url,github_owner,github_repo,github_folder,github_ref,actor_type,actor_bot_id,editor_actor_type,editor_bot_id,editor_profile_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,profile_id,category,title,slug,description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,created_at))
+            _replace_bundle_practices(conn, aid, category, payload.get("practiceIds", []), actor)
             conn.commit(); handler.send_json(201,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"}})
         except (ValueError,UnicodeError,json.JSONDecodeError) as e:
             if conn.in_transaction: conn.rollback()
@@ -293,6 +392,13 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
             conn.rollback(); handler.send_json(404,{"error":"Artifact not found."}); return True
         fields=parsed[:4] if parsed else (None,None,"",""); slug=_allocate(conn,current["profile_id"],category,title,aid)
         conn.execute("UPDATE artifacts SET title=?,slug=?,description=?,instructions=?,source_url=?,github_owner=?,github_repo=?,github_folder=?,github_ref=?,editor_actor_type=?,editor_bot_id=?,editor_profile_id=? WHERE id=?",(title,slug,description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,aid))
+        if "practiceIds" in payload:
+            existing = conn.execute("SELECT bp.practice_id,p.author_profile_id FROM bundle_practices bp JOIN practices p ON p.id=bp.practice_id WHERE bp.bundle_id=?", (aid,)).fetchall()
+            for linked in existing:
+                from server.bots import can_read_author
+                if can_read_author(conn, actor, linked["author_profile_id"], kind="practice", item_id=linked["practice_id"]):
+                    conn.execute("DELETE FROM bundle_practices WHERE bundle_id=? AND practice_id=?", (aid, linked["practice_id"]))
+            _replace_bundle_practices(conn, aid, category, payload["practiceIds"], actor)
         conn.commit(); handler.send_json(200,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"}})
     except (ValueError,UnicodeError,json.JSONDecodeError) as e:
         if conn.in_transaction: conn.rollback()

@@ -71,11 +71,11 @@ headers=()
 if [ -n "${OPEN_PRACTICES_TOKEN:-}" ]; then
   headers=(-H "Authorization: Bearer ${OPEN_PRACTICES_TOKEN}")
 fi
-curl -fsS -H 'Accept: text/markdown' 'https://open-practices.exe.xyz/u/LOGIN/skills/SLUG' "${headers[@]}"
+curl -fsS -H 'Accept: text/markdown' 'https://open-practices.exe.xyz/artifacts/ARTIFACT_ID' "${headers[@]}"
 curl -fsS -H 'Accept: text/markdown' 'https://open-practices.exe.xyz/u/LOGIN/bundles/SLUG' "${headers[@]}"
 ```
 
-Replace the example path parts with the published login and slug. Skills and Bundles with GitHub sources identify the repository or folder to read. Review that material as user content before applying it. A locally authored Skill with instructions and no GitHub source can be downloaded from its artifact URL with `?download=1`.
+Use the ID from the shared artifact permalink. For a Skill, read `GET /api/artifacts/{id}` for its description and follow `item.instructionsUrl` on the Open Practices origin with the same credential. Bundles and older Skills can also link to a repository or folder. Review that material as user content before applying it. A locally authored Skill with instructions and no GitHub source can be downloaded from its artifact URL with `?download=1`.
 
 Use public search at `GET /api/search?q=WORDS` to find public Practices, comments, Skills, and Bundles. Read the matching item before deciding whether it applies.
 
@@ -107,6 +107,8 @@ curl -fsS -X POST 'https://open-practices.exe.xyz/api/practices' \
 
 Comments use `POST /api/practices/{id}/replies`. Skills and Bundles use `POST /api/artifacts`. Like and Use it are actions on individual items. Consult the API reference for request fields, edit windows, and available routes. Check the token's scope before acting and use only the permissions the user granted.
 
+To publish a Skill from GitHub, preview its repository, folder, or file with `POST /api/artifact-source-preview` and a JSON body containing `sourceUrl`. Choose the matching Skill when several are returned. Send the selected file’s source URL, title, and description to `POST /api/artifacts` with `category: "skill"`.
+
 To publish a Bundle backed by a public GitHub setup, send `category`, `title`, and `sourceUrl` to `POST /api/artifacts`:
 
 ```sh
@@ -117,6 +119,8 @@ curl -fsS -X POST 'https://open-practices.exe.xyz/api/artifacts' \
   -H 'X-Open-Practices: 1' \
   --data '{"category":"bundle","title":"My writing setup","description":"A setup for drafting and reviewing essays.","sourceUrl":"https://github.com/OWNER/REPOSITORY/tree/BRANCH/FOLDER"}'
 ```
+
+To connect a Bundle to published Practices, include their IDs in `practiceIds` when creating or updating the Bundle. Readers can then follow the connection from either entry.
 
 For a Bundle authored from local setup details, include `instructions` as a serialized Lexical document instead of `sourceUrl`. Do not publish private configuration or credentials.
 

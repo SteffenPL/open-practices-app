@@ -183,6 +183,13 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
     if "subject_artifact_id" not in practice_columns:
         conn.execute("ALTER TABLE practices ADD COLUMN subject_artifact_id TEXT REFERENCES artifacts(id)")
     conn.execute("CREATE INDEX IF NOT EXISTS practices_subject_order ON practices(subject_artifact_id, published_at DESC, id DESC)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS bundle_practices (
+        bundle_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        practice_id TEXT NOT NULL REFERENCES practices(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(bundle_id, practice_id)
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS bundle_practices_practice ON bundle_practices(practice_id, bundle_id)")
     _enable_artifact_discussion(conn)
     if "human_selected" not in {row[1] for row in conn.execute("PRAGMA table_info(practice_reactions)")}:
         conn.execute("ALTER TABLE practice_reactions ADD COLUMN human_selected INTEGER NOT NULL DEFAULT 1")

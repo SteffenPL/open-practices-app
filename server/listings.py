@@ -30,7 +30,10 @@ def parse_github_source(value: object) -> tuple[str, str, str, str, str]:
     """Validate a public GitHub repository/folder URL; preserve its exact URL."""
     if not isinstance(value, str) or len(value) > 2048:
         raise ValueError("Enter a public GitHub repository or folder URL.")
-    parsed = urlsplit(value.strip())
+    value = value.strip()
+    if value.startswith("github.com/"):
+        value = "https://" + value
+    parsed = urlsplit(value)
     parts = [unquote(part) for part in parsed.path.split("/") if part]
     if (parsed.scheme != "https" or parsed.hostname != "github.com" or parsed.username or parsed.password
             or parsed.port not in (None, 443) or len(parts) < 2 or parsed.query or parsed.fragment):
@@ -44,12 +47,16 @@ def parse_github_source(value: object) -> tuple[str, str, str, str, str]:
     if len(parts) > 2:
         if parts[2] not in ("tree", "blob") or len(parts) < 4:
             raise ValueError("Use a repository URL or a GitHub tree folder URL.")
-        # Folder links must point to a directory, so only /tree/{ref}/{path...} is accepted.
-        if parts[2] != "tree":
-            raise ValueError("Use a repository URL or a GitHub tree folder URL.")
-        ref = parts[3]
-        folder = "/".join(parts[4:])
-        if any(p in (".", "..") for p in parts[3:]) or any(not p for p in parts[3:]):
+        if parts[2] == "blob":
+            if len(parts) < 5 or parts[-1] != "SKILL.md":
+                raise ValueError("A GitHub file URL must point to SKILL.md.")
+            ref, folder = parts[3], "/".join(parts[4:-1])
+        elif parts[2] == "tree":
+            ref = parts[3]
+            folder = "/".join(parts[4:])
+        else:
+            raise ValueError("Use a repository URL, GitHub tree folder URL, or SKILL.md file URL.")
+        if any(p in (".", "..") for p in parts[3:]) or any(not p or "/" in p or "\\" in p for p in parts[3:]):
             raise ValueError("Enter a valid GitHub folder URL.")
     return owner, repo, folder, ref, value.strip()
 
@@ -103,6 +110,8 @@ def _source_api_path(owner: str, repo: str, folder: str, ref: str, suffix: str =
 def verify_public_source(parsed: tuple[str, str, str, str, str]) -> tuple[str, str, str, str, str]:
     """Verify the submitted repository/folder, resolving slash-bearing refs exactly."""
     owner, repo, folder, ref, _ = parsed
+    source_parts = [unquote(part) for part in urlsplit(parsed[4]).path.split("/") if part]
+    is_skill_file = len(source_parts) > 2 and source_parts[2] == "blob"
     candidates = [(folder, ref)]
     # GitHub refs may contain '/'. Prefer the ordinary first segment when that
     # exact folder exists, then grow the ref across folder segments as needed.
@@ -113,13 +122,13 @@ def verify_public_source(parsed: tuple[str, str, str, str, str]) -> tuple[str, s
     missing = None
     for candidate_folder, candidate_ref in candidates:
         try:
-            data = _github_json(_source_api_path(owner, repo, candidate_folder, candidate_ref))
+            data = _github_json(_source_api_path(owner, repo, candidate_folder, candidate_ref, "SKILL.md" if is_skill_file else ""))
         except SourceVerificationError as error:
             if "missing or not publicly accessible" in str(error):
                 missing = error
                 continue
             raise
-        if isinstance(data, list):
+        if (is_skill_file and isinstance(data, dict) and data.get("type") == "file") or (not is_skill_file and isinstance(data, list)):
             return (owner, repo, candidate_folder, candidate_ref, parsed[4])
     if missing:
         raise missing
@@ -150,6 +159,15 @@ def read_public_documentation(owner: str, repo: str, folder: str, ref: str) -> t
             html_url = None
         return filename, raw[:100_000], html_url
     return None
+
+
+def read_skill_file(owner: str, repo: str, folder: str, ref: str) -> str | None:
+    """Read SKILL.md from the selected source folder."""
+    from server.skill_sources import _read_raw, _SkillFileMissing
+    try:
+        return _read_raw(owner, repo, ref or "HEAD", (folder.rstrip("/") + "/" if folder else "") + "SKILL.md")
+    except _SkillFileMissing:
+        return None
 
 
 def _readme(owner: str, repo: str, folder: str, ref: str) -> str | None:

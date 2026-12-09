@@ -194,7 +194,7 @@ def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[s
 
 def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[dict]:
     """List Practices published by any linked original profile, newest first."""
-    from server.practices import _practice_dto, _attribution_select, _attribution_joins
+    from server.practices import practices_with_bundle_links, _attribution_select, _attribution_joins
     from server.groups import member_ids
     members = member_ids(conn, profile_id)
     marks = ",".join("?" for _ in members)
@@ -205,7 +205,7 @@ def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[di
            WHERE p.author_profile_id IN ({marks}) AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
         members,
     ).fetchall()
-    return [_practice_dto(row) for row in rows]
+    return practices_with_bundle_links(conn, rows)
 
 
 def list_profile_activity(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None = None, *, viewer_grouped: bool = True) -> list[dict]:

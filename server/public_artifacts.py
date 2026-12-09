@@ -113,6 +113,21 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
     return '<section class="artifact-practices"><h2>Replies</h2>' + "".join(groups) + "</section>"
 
 
+def _bundle_practices_html(conn, artifact, actor=None):
+    from server.artifacts import linked_practices
+    links = linked_practices(conn, artifact, actor)
+    entries = "".join(f'<li><a href="{link["permalink"]}">{_escape(link["excerpt"])}</a></li>' for link in links)
+    return '<section class="artifact-content"><h2>Practices in this setup</h2><ul>' + entries + '</ul></section>' if entries else ""
+
+
+def _bundle_practices_markdown(conn, artifact, actor=None):
+    from server.artifact_markdown import _markdown_label
+    from server.artifacts import linked_practices
+    links = linked_practices(conn, artifact, actor)
+    entries = [f'- [{_markdown_label(link["excerpt"])}]({link["permalink"]})' for link in links]
+    return "\n\n## Practices in this setup\n\n" + "\n".join(entries) if entries else ""
+
+
 def _page(title: str, body: str) -> str:
     header = ('<header class="artifact-site-header"><div class="artifact-nav-inner">'
               '<a class="artifact-brand" href="/" aria-label="Open Practices home"><img class="artifact-brand-mark" src="/favicon.svg" alt="" aria-hidden="true"><span class="artifact-brand-name">Open Practices</span></a>'
@@ -319,7 +334,7 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None) -> 
     body = (f'<article class="artifact-document" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><header class="artifact-document-header">'
             f'<div class="artifact-attribution-row">{attribution}{edited}<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav></div>'
             f'<div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(row["category"])}">{category_label}</span><h1>{_escape(title)}</h1></div>{description}</div></header>'
-            f'<div class="artifact-card-content">{metadata}{fallback}{human_docs}</div>'
+            f'<div class="artifact-card-content">{metadata}{fallback}{human_docs}{_bundle_practices_html(conn, row, actor)}</div>'
             f'<footer class="artifact-card-content artifact-interaction-footer"><nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions"><a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>{comments}</footer>'
             f'<div class="artifact-card-content">{_referring_practices_html(conn, row, actor)}</div></article>')
     _send_html(handler, 200, _page(title, body))
@@ -472,21 +487,36 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
         if not resolved["rows"] and not can_read_profile(conn, actor, resolved["profile"]["id"]):
             resolved = {"type": "missing", "title": "Collection not found"}
     download = parse_qs(query).get("download") == ["1"]
+    instructions = parse_qs(query).get("instructions") == ["1"]
     accepts_markdown = _prefers_markdown(handler.headers.get("Accept", ""))
     from server.artifact_markdown import artifact_markdown, collection_markdown
-    if download or accepts_markdown:
+    if instructions or download or accepts_markdown:
         if resolved["type"] == "missing":
             _send_markdown(handler, 404, "# Not found\n\nThis artifact or collection is unavailable.\n")
         elif resolved["type"] == "removed":
             row = resolved["artifact"]
             content = f"# {row['title']}\n\nThis artifact has been removed by its owner.\n"
-            _send_markdown(handler, 410 if download else 200, content, download=download)
+            _send_markdown(handler, 410 if download or instructions else 200, content, download=download)
         elif resolved["type"] == "detail":
             row = dict(resolved["artifact"])
-            if download and (row["category"] != "skill" or row["source_url"]):
+            if instructions:
+                from server.artifact_markdown import skill_instructions_markdown
+                try:
+                    content = skill_instructions_markdown(row) if row["category"] == "skill" else None
+                except ValueError:
+                    _send_markdown(handler, 502, "# GitHub Skill unavailable\n\nThe source could not be read. Retry or check the GitHub link.\n")
+                    return True
+                if content is None:
+                    _send_markdown(handler, 404, "# Skill instructions unavailable\n\nThis Skill has no readable instructions.\n")
+                else:
+                    _send_markdown(handler, 200, content, download=True)
+            elif download and (row["category"] != "skill" or row["source_url"]):
                 _send_markdown(handler, 400, "# Download unavailable\n\nOnly text-only Skills can be downloaded as SKILL.md.\n")
             else:
-                _send_markdown(handler, 200, artifact_markdown(row), download=download)
+                if row["category"] == "skill":
+                    row["instructions_url"] = f"/artifacts/{row['id']}?instructions=1"
+                markdown = artifact_markdown(row) + _bundle_practices_markdown(conn, row, actor)
+                _send_markdown(handler, 200, markdown, download=download)
         else:
             _send_markdown(handler, 200, collection_markdown(resolved))
         return True
