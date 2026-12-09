@@ -60,6 +60,14 @@
 .artifact-authoring input:not([type="checkbox"]) { min-height: 2.5rem; width: 100%; padding: .5rem; border: 1px solid var(--app-rule); border-radius: 3px; background: var(--app-surface); color: var(--app-ink); }
 .artifact-source-import { display: grid; gap: .65rem; min-width: 0; overflow-wrap: anywhere; }
 .artifact-source-import .artifact-create-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.artifact-authoring[data-category="skill"] { gap: 1.4rem; padding-block: 1rem 2rem; }
+.artifact-source-row { display: flex; align-items: center; gap: .65rem; }
+.artifact-source-row input { flex: 1; min-width: 0; }
+.artifact-source-row button { flex-shrink: 0; min-height: 2.5rem; }
+.artifact-authoring[data-category="skill"] textarea { width: 100%; resize: vertical; padding: .65rem; border: 1px solid var(--app-rule); border-radius: 3px; font: inherit; }
+.artifact-authoring[data-category="skill"] .practice-composer { padding: 0; border: 0; }
+.artifact-authoring[data-category="skill"] .practice-editor { min-height: 10rem; }
+.artifact-authoring[data-category="skill"] .composer-actions { justify-content: flex-end; gap: .65rem; padding-top: 1.25rem; }
 .artifact-source-preview { max-block-size: 18rem; overflow: auto; white-space: pre-wrap; padding: .75rem; background: var(--app-surface); }
 .artifact-authoring > p { margin: 0; color: var(--app-muted); font-size: .9rem; overflow-wrap: anywhere; }
 .artifact-authoring .composer-actions > span { display: none; }
