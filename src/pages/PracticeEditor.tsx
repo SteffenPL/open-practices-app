@@ -74,7 +74,7 @@ function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange:
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished, discussionId, replyToId, commentArtifactId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, editExpired = false, artifactCategory, artifactTitle, artifactDescription, artifactSource, artifactSourceControl, artifactPracticeIds, requireLocalInstructions, onCancel, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; commentArtifactId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; editExpired?: boolean; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactSource?: string; artifactSourceControl?: ReactNode; artifactPracticeIds?: string[]; requireLocalInstructions?: boolean; onCancel?: () => void; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
+export function PracticeEditor({ onPublished, discussionId, replyToId, commentArtifactId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, editExpired = false, artifactCategory, artifactTitle, artifactDescription, artifactSource, artifactSourceControl, artifactPracticeIds, requireLocalInstructions, awaitingSourceSelection, onCancel, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; commentArtifactId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; editExpired?: boolean; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactSource?: string; artifactSourceControl?: ReactNode; artifactPracticeIds?: string[]; requireLocalInstructions?: boolean; awaitingSourceSelection?: boolean; onCancel?: () => void; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
   const { session } = usePublicSession()
   const dataSource = useAppDataSource()
   const [state, setState] = useState<EditorState | null>(null)
@@ -98,7 +98,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, commentAr
     ? `/auth/google/start?about=${encodeURIComponent(subjectArtifact.id)}`
     : parentPracticeId ? `/auth/google/start?parent=${encodeURIComponent(parentPracticeId)}` : '/auth/google/start'
   async function publish() {
-    if (!session?.signedIn || editExpired) return
+    if (!session?.signedIn || editExpired || awaitingSourceSelection) return
     const currentState = editorRef.current?.getEditorState() ?? state
     if (!currentState) return
     if (hasPendingArtifactCitation(currentState)) {
@@ -157,7 +157,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, commentAr
         </div>
       </LexicalComposer>
       {artifactSourceControl}
-      <div className="composer-actions"><span>{editExpired ? 'The one-hour edit window has closed.' : pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : 'Mentioning a tool? Paste its URL.'}</span>{onCancel && <Button variant="outline" type="button" onClick={onCancel}>Cancel</Button>}<Button type="button" onClick={publish} disabled={busy || pendingArtifactCitation || editExpired}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Post comment' : 'Publish practice'}</Button></div>
+      <div className="composer-actions"><span>{editExpired ? 'The one-hour edit window has closed.' : pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : 'Mentioning a tool? Paste its URL.'}</span>{onCancel && <Button variant="outline" type="button" onClick={onCancel}>Cancel</Button>}<Button type="button" onClick={publish} disabled={busy || pendingArtifactCitation || editExpired || awaitingSourceSelection}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Post comment' : 'Publish practice'}</Button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
     </>}
   </section>

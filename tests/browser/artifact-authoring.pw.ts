@@ -125,6 +125,7 @@ test('Skill authoring previews GitHub candidates and keeps matched listings visi
   await page.getByLabel('Source URL (optional)').fill('https://github.com/example/tools')
   await page.getByRole('button', { name: 'Load from URL' }).click()
   await expect(page.getByText('Select the Skill to publish.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Publish artifact' })).toBeDisabled()
   await expect(page.getByText('Use for code reviews.')).toBeVisible()
   await page.getByRole('button', { name: 'Review', exact: true }).click()
   await expect(page.getByLabel('Title')).toHaveValue('Review')
@@ -154,6 +155,9 @@ test('pasting an existing Skill permalink offers edit and prelinked citation act
   await page.getByRole('button', { name: 'Load from URL' }).click()
   await expect(page.getByRole('link', { name: 'Edit this Skill' })).toHaveAttribute('href', '#/artifacts/existing-skill?edit=1')
   await expect(page.getByRole('link', { name: 'Cite this Skill in a Practice' })).toHaveAttribute('href', '#/?about=existing-skill')
+  await expect(page.getByRole('button', { name: 'Publish artifact' })).toBeDisabled()
+  await page.getByLabel('Source URL (optional)').fill('')
+  await expect(page.getByRole('button', { name: 'Publish artifact' })).toBeEnabled()
 })
 
 test('authoring keeps a GitHub source draft after temporary verification failure', async ({ page }) => {

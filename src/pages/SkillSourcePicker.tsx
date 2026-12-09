@@ -15,11 +15,12 @@ interface Candidate {
 }
 type Preview = { kind: 'github'; candidates: Candidate[] } | { kind: 'artifact'; item: Listing & { viewer_can_edit: boolean } }
 
-export function SkillSourcePicker({ source, onChange, onSelect, onMissing }: {
+export function SkillSourcePicker({ source, onChange, onSelect, onMissing, onAwaitingSelection }: {
   source: string
   onChange: (url: string) => void
   onSelect: (candidate: Candidate) => void
   onMissing: () => void
+  onAwaitingSelection: (pending: boolean) => void
 }) {
   const dataSource = useAppDataSource()
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -31,6 +32,7 @@ export function SkillSourcePicker({ source, onChange, onSelect, onMissing }: {
 
   function choose(candidate: Candidate) {
     setChosen(candidate)
+    onAwaitingSelection(false)
     onSelect(candidate)
   }
 
@@ -38,6 +40,7 @@ export function SkillSourcePicker({ source, onChange, onSelect, onMissing }: {
     pending.current?.abort()
     const controller = new AbortController()
     pending.current = controller
+    onAwaitingSelection(true)
     setLoading(true)
     setError('')
     setChosen(null)
@@ -51,10 +54,16 @@ export function SkillSourcePicker({ source, onChange, onSelect, onMissing }: {
       if (controller.signal.aborted) return
       if (!response.ok) throw new Error(result.error || 'Could not load the link.')
       setPreview(result)
-      if (result.kind === 'github' && result.candidates.length === 0) onMissing()
+      if (result.kind === 'github' && result.candidates.length === 0) {
+        onMissing()
+        onAwaitingSelection(false)
+      }
       if (result.kind === 'github' && result.candidates.length === 1) choose(result.candidates[0])
     } catch (cause) {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load the link.')
+      if (!controller.signal.aborted) {
+        onAwaitingSelection(false)
+        setError(cause instanceof Error ? cause.message : 'Could not load the link.')
+      }
     } finally {
       if (!controller.signal.aborted) setLoading(false)
     }
@@ -65,6 +74,7 @@ export function SkillSourcePicker({ source, onChange, onSelect, onMissing }: {
       <div className="artifact-source-row">
         <Input {...props} type="url" value={source} onChange={event => {
           pending.current?.abort()
+          onAwaitingSelection(false)
           setLoading(false)
           setChosen(null)
           setPreview(null)
@@ -83,7 +93,7 @@ export function SkillSourcePicker({ source, onChange, onSelect, onMissing }: {
     </div>}
     {error && <p role="alert">{error}</p>}
     {preview?.kind === 'artifact' && <div>
-      <Link to={preview.item.permalink}>{preview.item.title}</Link>
+      <p>This link opens the published Skill <Link to={preview.item.permalink}>{preview.item.title}</Link>. Clear the URL to publish your own instructions.</p>
       <div className="artifact-create-actions">
         {preview.item.viewer_can_edit && <Link to={preview.item.permalink + '?edit=1'}>Edit this Skill</Link>}
         <Link to={'/?about=' + encodeURIComponent(preview.item.id)}>Cite this Skill in a Practice</Link>
