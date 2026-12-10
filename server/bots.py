@@ -119,9 +119,15 @@ def ensure_default_bot(conn: sqlite3.Connection, profile_id: str) -> dict:
     return _dict(row, ("id", "owner_profile_id", "name", "picture_url", "is_default"))
 
 
+_BOT_SELECT = """SELECT b.id, b.owner_profile_id, b.name, b.picture_url, b.is_default,
+                        p.display_name AS owner_name, p.picture_url AS owner_picture
+                   FROM bots b JOIN profiles p ON p.id=b.owner_profile_id"""
+
+
 def _bot_dto(row):
     return {"id": row["id"], "ownerProfileId": row["owner_profile_id"], "name": row["name"],
-            "pictureUrl": row["picture_url"], "isDefault": bool(row["is_default"])}
+            "pictureUrl": row["picture_url"], "isDefault": bool(row["is_default"]),
+            "owner": {"displayName": row["owner_name"], "pictureUrl": row["owner_picture"]}}
 
 
 def _token_dto(row):
@@ -459,7 +465,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
     if path == "/api/bots":
         if handler.command in ("GET", "HEAD"):
             if not require_admin(): return True
-            rows = conn.execute(f"SELECT id, owner_profile_id, name, picture_url, is_default FROM bots WHERE owner_profile_id IN ({owner_marks}) ORDER BY (owner_profile_id = ?) DESC, is_default DESC, name COLLATE NOCASE", (*owner_profile_ids, profile_id)).fetchall()
+            rows = conn.execute(_BOT_SELECT + f" WHERE owner_profile_id IN ({owner_marks}) ORDER BY (owner_profile_id = ?) DESC, is_default DESC, name COLLATE NOCASE", (*owner_profile_ids, profile_id)).fetchall()
             handler.send_json(200, {"items": [_bot_dto(row) for row in rows]})
             return True
         if handler.command == "POST":
@@ -475,7 +481,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
                 bot_id = str(uuid.uuid4())
                 conn.execute("INSERT INTO bots (id, owner_profile_id, name, picture_url, is_default, created_at) VALUES (?, ?, ?, ?, 0, ?)", (bot_id, profile_id, name.strip(), picture or None, _stamp(_now())))
                 conn.commit()
-                row = conn.execute("SELECT id, owner_profile_id, name, picture_url, is_default FROM bots WHERE id = ?", (bot_id,)).fetchone()
+                row = conn.execute(_BOT_SELECT + " WHERE b.id = ?", (bot_id,)).fetchone()
                 handler.send_json(201, _bot_dto(row))
             except (ValueError, PermissionError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 conn.rollback(); handler.send_json(400, {"error": str(exc)})
@@ -510,7 +516,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query) -> bool:
                 handler.send_json(404, {"error": "Bot not found."}); return True
             values += [bot_id, owner_id]
             conn.execute(f"UPDATE bots SET {', '.join(assignments)} WHERE id = ? AND owner_profile_id = ?", values)
-            row = conn.execute("SELECT id, owner_profile_id, name, picture_url, is_default FROM bots WHERE id = ? AND owner_profile_id = ?", (bot_id, owner_id)).fetchone()
+            row = conn.execute(_BOT_SELECT + " WHERE b.id = ? AND owner_profile_id = ?", (bot_id, owner_id)).fetchone()
             if row is None: handler.send_json(404, {"error": "Bot not found."})
             else:
                 conn.commit(); handler.send_json(200, _bot_dto(row))

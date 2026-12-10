@@ -54,7 +54,7 @@ def read_artifacts(conn, where, params, viewer_id=None, *, viewer_grouped=True):
         LEFT JOIN profile_group_members g ON g.profile_id=p.id
         LEFT JOIN github_account_claims claim ON claim.profile_id=COALESCE(g.primary_profile_id,p.id)
         LEFT JOIN bots b ON b.id=a.actor_bot_id LEFT JOIN bots eb ON eb.id=a.editor_bot_id
-        LEFT JOIN profiles ep ON ep.id=a.editor_profile_id
+        LEFT JOIN profiles ep ON ep.id=COALESCE(a.editor_profile_id,a.profile_id)
         WHERE {where} ORDER BY a.created_at DESC,a.id""", params)
     from server.groups import member_ids
     from server.public_artifacts import share_labeled_artifacts
@@ -76,7 +76,7 @@ def read_artifacts(conn, where, params, viewer_id=None, *, viewer_grouped=True):
         if editor:
             if editor["is_bot"]:
                 editor.update(bot_id=row["editor_bot_id"], picture_url=row["editor_bot_picture"],
-                              owner={"id":editor["id"], "display_name":row["editor_profile_name"]})
+                              owner={"id":editor["id"], "display_name":row["editor_profile_name"], "picture_url":row["editor_picture"]})
             else:
                 editor["picture_url"] = row["editor_picture"]
         items.append({**_listing(row), "title": row["title"], "slug": row["slug"],

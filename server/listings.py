@@ -250,7 +250,7 @@ def list_profile_listings(conn: sqlite3.Connection, profile_id: str, category: s
     for row in artifact_rows:
         author = {"type":"bot","is_bot":True,"id":row["profile_id"],"profile_url":f"/#/profile/{row['profile_id']}",
                   "bot_id":row["actor_bot_id"],"display_name":row["bot_name"] or "Bot","picture_url":row["bot_picture"],
-                  "owner":{"id":row["profile_id"],"display_name":row["owner_name"] or "Open Practices contributor","profile_url":f"/#/profile/{row['profile_id']}"}}
+                  "owner":{"id":row["profile_id"],"picture_url":row["owner_picture"],"display_name":row["owner_name"] or "Open Practices contributor","profile_url":f"/#/profile/{row['profile_id']}"}}
         if row["actor_type"] != "bot":
             author = {"type":"human","is_bot":False,"id":row["profile_id"],"display_name":row["owner_name"] or "Open Practices contributor","picture_url":row["owner_picture"],"profile_url":f"/#/profile/{row['profile_id']}"}
         item = {"id":row["id"],"profileId":primary_id(conn,profile_id),"category":row["category"],"name":row["title"],"title":row["title"],
@@ -266,7 +266,7 @@ def list_profile_listings(conn: sqlite3.Connection, profile_id: str, category: s
                 item["editor"] = {"type":"bot","is_bot":True,"id":row["editor_profile_id"] or row["profile_id"],
                     "profile_url":f"/#/profile/{row['editor_profile_id'] or row['profile_id']}","bot_id":row["editor_bot_id"],
                     "display_name":row["editor_bot_name"] or "Bot","picture_url":row["editor_bot_picture"],
-                    "owner":{"id":row["editor_profile_id"] or row["profile_id"],"display_name":row["editor_name"] or row["owner_name"] or "Open Practices contributor","profile_url":f"/#/profile/{row['editor_profile_id'] or row['profile_id']}"}}
+                    "owner":{"id":row["editor_profile_id"] or row["profile_id"],"picture_url":row["editor_picture"],"display_name":row["editor_name"] or row["owner_name"] or "Open Practices contributor","profile_url":f"/#/profile/{row['editor_profile_id'] or row['profile_id']}"}}
             else:
                 item["editor"] = {"type":"human","is_bot":False,"id":row["editor_profile_id"] or row["profile_id"],
                     "display_name":row["editor_name"] or "Open Practices contributor","picture_url":row["editor_picture"],

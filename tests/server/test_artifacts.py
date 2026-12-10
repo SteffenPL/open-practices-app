@@ -31,6 +31,24 @@ class ArtifactApiTests(unittest.TestCase):
 
     def tearDown(self): self.conn.close()
 
+    def test_public_bot_avatar_uses_name_gray_and_decorative_owner_badge(self):
+        from server.public_artifacts import _actor_identity, _avatar_color
+
+        shade = 64 + ord("🤖") % 51
+        self.assertEqual(_avatar_color("🤖"), f"#{shade:02x}{shade:02x}{shade:02x}")
+        markup = _actor_identity("🤖 Helper", "profile-1", bot=True, owner_name="Owner",
+                                 owner_picture="https://example.test/owner.png")
+        self.assertIn('class="artifact-bot-avatar"', markup)
+        self.assertIn(f'background-color:#{_avatar_color("🤖 Helper")[1:]}', markup)
+        self.assertIn('class="artifact-bot-owner-avatar" aria-hidden="true"', markup)
+        self.assertIn('class="artifact-owner-avatar-image" src="https://example.test/owner.png"', markup)
+        self.assertNotIn('artifact-bot-owner-avatar" href=', markup)
+
+    def test_public_page_loads_script_to_hide_broken_custom_avatars(self):
+        from server.public_artifacts import _page
+
+        self.assertIn('<script src="/artifact-avatars.js" defer></script>', _page("Test", ""))
+
     def test_bundle_links_are_visible_from_both_practice_and_artifact(self):
         from server.artifacts import read_artifacts
         from server.practices import get_practice

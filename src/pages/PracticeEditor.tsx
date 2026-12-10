@@ -1,6 +1,7 @@
 import { Badge } from '../components/ui/badge'
 import { ArtifactMetadata } from '../components/ArtifactMetadata'
 import { Button } from '../components/ui/button'
+import { BotAvatar } from '../components/ui/bot-avatar'
 import { Avatar } from '../components/ui/avatar'
 import { notifyProfileActivity } from './useProfileRevision'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -217,12 +218,15 @@ export interface ContributorIdentity {
   picture_url?: string | null
   profile_url?: string
   bot_id?: string
-  owner?: { id: string; display_name: string; profile_url?: string }
+  owner?: { id: string; display_name: string; picture_url?: string | null; profile_url?: string }
 }
 
 export function ActorIdentity({ person }: { person: ContributorIdentity }) {
   return <>
-    <Avatar className={`practice-avatar${person.is_bot ? ' practice-avatar-bot' : ''}`} src={person.picture_url} name={person.display_name} fallback={person.is_bot ? 'B' : undefined} />
+    {person.is_bot
+      ? <BotAvatar className="practice-avatar" name={person.display_name} pictureUrl={person.picture_url}
+          ownerName={person.owner?.display_name} ownerPictureUrl={person.owner?.picture_url} />
+      : <Avatar className="practice-avatar" src={person.picture_url} name={person.display_name} />}
     <Link to={person.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.display_name}</Link>
     {person.is_bot && <span className="bot-owner">Bot · owned by <Link to={person.owner?.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.owner?.display_name || 'profile owner'}</Link></span>}
   </>

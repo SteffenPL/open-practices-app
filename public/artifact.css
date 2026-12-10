@@ -88,7 +88,15 @@ p { margin: .7rem 0; }
 .artifact-practice-group li > p { margin: .5rem 0 0; }
 .artifact-tab { white-space: pre; }
 .artifact-avatar { display: inline-block; width: 1.5rem; height: 1.5rem; margin-right: .25rem; border-radius: 50%; object-fit: cover; vertical-align: middle; text-align: center; line-height: 1.5rem; font-size: .8rem; }
-.artifact-avatar-bot { border-radius: 3px; background: #ededed; }
+.artifact-bot-avatar { position: relative; display: inline-block; width: 1.5rem; height: 1.5rem; margin-right: .25rem; vertical-align: middle; }
+.artifact-bot-avatar > .artifact-avatar { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border-radius: 50%; color: #fff; font-weight: 650; line-height: 1.5rem; }
+.artifact-bot-avatar > img.artifact-avatar { z-index: 1; }
+.artifact-bot-avatar [hidden] { display: none !important; }
+.artifact-bot-avatar:has(> img:not([hidden])) > .artifact-avatar-bot:first-child,
+.artifact-bot-owner-avatar:has(> img:not([hidden])) > .artifact-owner-avatar-fallback { color: transparent; }
+.artifact-bot-owner-avatar { position: absolute; right: 0; bottom: 0; z-index: 2; display: block; width: 50%; height: 50%; overflow: hidden; border: 1.5px solid #fff; border-radius: 50%; box-sizing: border-box; background: #e7e9e5; color: #373d38; }
+.artifact-owner-avatar-fallback, .artifact-owner-avatar-image { position: absolute; inset: 0; display: grid; width: 100%; height: 100%; place-items: center; border-radius: inherit; object-fit: cover; font-size: .46rem; font-weight: 650; line-height: 1; }
+.artifact-bot-owner-avatar img { z-index: 1; }
 .artifact-bot-marker { color: #777; font-size: .82rem; }
 img, video { max-width: 100%; height: auto; }
 pre { max-width: 100%; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

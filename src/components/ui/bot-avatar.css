@@ -1,0 +1,68 @@
+.bot-avatar {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+}
+
+.bot-avatar.size-9 {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.bot-avatar-picture {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  overflow: hidden;
+  border-radius: inherit;
+  color: white;
+  font-weight: 700;
+}
+
+.bot-avatar-picture img,
+.bot-avatar-owner-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bot-avatar-owner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 50%;
+  height: 50%;
+  overflow: hidden;
+  border: 1.5px solid var(--app-paper, white);
+  border-radius: 50%;
+  background: var(--app-paper, white);
+}
+
+.bot-avatar-owner-picture {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #e7e9e5;
+  color: #373d38;
+  font-size: .58rem;
+  font-weight: 700;
+}
+
+.practice-avatar.bot-avatar {
+  display: inline-flex;
+  overflow: visible;
+  background: transparent;
+  font-size: .85rem;
+}
+
+.edited-by .practice-avatar.bot-avatar {
+  font-size: .65rem;
+}

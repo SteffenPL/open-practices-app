@@ -120,7 +120,6 @@
 .practice-card-content > .artifact-card-title { margin: 0 0 .6rem; font-size: 1.1rem; }
 .practice-card-content > .artifact-card-title a { color: var(--app-ink); text-decoration: none; }
 .practice-avatar { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; object-fit: cover; background: #e7e9e5; color: #373d38; font-size: .85rem; }
-.practice-avatar-bot { color: white; background: #235c43; font-weight: 700; }
 .practice-byline > a { color: var(--app-ink); font-weight: 650; }
 .bot-owner, .edited-by { display: inline-flex; align-items: center; gap: .25rem; color: var(--app-muted); font-size: .8rem; }
 .edited-by { gap: .35rem; }

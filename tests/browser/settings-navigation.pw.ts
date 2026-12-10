@@ -8,7 +8,7 @@ test('issue a token with the defaults and open agent setup directly', async ({ p
       expect(route.request().postDataJSON()).toMatchObject({ tier: 'read-only', userScope: 'trusted', contentScope: 'trusted_and_used' })
       return route.fulfill({ json: { token: 'op_fixture' } })
     }
-    const json = path === '/api/bots' ? { items: [{ id: 'bot', name: 'Writer' }] }
+    const json = path === '/api/bots' ? { items: [{ id: 'bot', ownerProfileId: 'owner', name: 'Writer', pictureUrl: null, owner: { displayName: 'Ada', pictureUrl: null } }] }
       : path === '/api/profile' ? { id: 'owner', displayName: 'Ada' } : { items: [] }
     return route.fulfill({ json })
   })
@@ -33,6 +33,12 @@ test('issue a token with the defaults and open agent setup directly', async ({ p
   await page.goBack()
   await expect(page.getByLabel('New access token')).toHaveCount(0)
   await expect(page.getByRole('tablist', { name: 'Operating system' })).toBeVisible()
+  await page.goto('/#/settings?tab=bots')
+  const botAvatar = page.locator('.bot-avatar').first()
+  await expect(botAvatar).toBeVisible()
+  await expect(botAvatar.locator('.bot-avatar-owner')).toBeVisible()
+  await expect(botAvatar.locator('.bot-avatar-owner')).toHaveCSS('width', '18px')
+  await expect(botAvatar).toHaveCSS('background-color', 'rgb(83, 83, 83)')
 })
 
 test('signed-out settings offers a single Google sign-in action', async ({ page }) => {

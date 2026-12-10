@@ -1,4 +1,4 @@
-import { Avatar } from '../components/ui/avatar'
+import { BotAvatar } from '../components/ui/bot-avatar'
 import { Button } from '../components/ui/button'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog'
@@ -7,7 +7,7 @@ import { NativeSelect } from '../components/ui/native-select'
 import { FormField } from '../components/ui/form-field'
 import { Badge } from '../components/ui/badge'
 
-interface Bot { id: string; ownerProfileId?: string; name: string; pictureUrl: string | null; isDefault: boolean }
+interface Bot { id: string; ownerProfileId?: string; name: string; pictureUrl: string | null; isDefault: boolean; owner?: { displayName?: string | null; pictureUrl?: string | null } }
 interface Token { id: string; name: string; botId: string; tier: string; userScope?: string; contentScope?: string; createdAt: string; expiresAt: string; revoked: boolean; parentTokenId?: string | null }
 interface TrustedUser { profileId: string; displayName: string | null; githubHandle?: string | null }
 interface ProfileResult { id: string; display_name: string }
@@ -32,7 +32,7 @@ const contentScopeLabels: Record<string, string> = {
   all: 'All content',
 }
 
-export function BotTokenSettings({ section, onIssued, defaultIssueToken = false, ownerNames = {}, showOwner = false, ownerProfileId = '' }: { section: SettingsSection; defaultIssueToken?: boolean; onIssued?: (token: string) => void; ownerNames?: Record<string, string>; showOwner?: boolean; ownerProfileId?: string }) {
+export function BotTokenSettings({ section, onIssued, defaultIssueToken = false, ownerNames = {}, currentOwner, showOwner = false, ownerProfileId = '' }: { section: SettingsSection; defaultIssueToken?: boolean; onIssued?: (token: string) => void; ownerNames?: Record<string, string>; currentOwner?: Bot['owner']; showOwner?: boolean; ownerProfileId?: string }) {
   const [bots, setBots] = useState<Bot[]>([])
   const [tokens, setTokens] = useState<Token[]>([])
   const [name, setName] = useState('')
@@ -345,7 +345,9 @@ export function BotTokenSettings({ section, onIssued, defaultIssueToken = false,
       </header>
 
       {bots.length === 0 ? <p className="text-sm text-muted-foreground">No bots yet.</p> : <ul className="m-0 grid list-none divide-y divide-border p-0">
-        {bots.map(bot => <li className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3" key={bot.id}>
+        {bots.map(bot => {
+          const owner = currentOwner && bot.ownerProfileId === ownerProfileId ? currentOwner : bot.owner
+          return <li className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3" key={bot.id}>
           {editingBotId === bot.id
             ? <form onSubmit={event => saveBot(bot, event)} className="grid w-full max-w-xl gap-4 rounded-xl border border-border p-5">
                 <h3>Edit {bot.isDefault ? 'default bot' : 'bot'}</h3>
@@ -355,12 +357,14 @@ export function BotTokenSettings({ section, onIssued, defaultIssueToken = false,
               </form>
             : <>
                 <div className="flex min-w-0 items-center gap-3">
-                  <Avatar className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold" src={bot.pictureUrl} name={bot.name} />
+                  <BotAvatar className="size-9 text-sm" pictureUrl={bot.pictureUrl} name={bot.name}
+                    ownerName={owner?.displayName || ownerNames[bot.ownerProfileId || ownerProfileId] || undefined}
+                    ownerPictureUrl={owner?.pictureUrl} />
                   <div><h3>{bot.name}</h3><p>{bot.isDefault ? 'Default bot' : 'Additional bot'}{showOwner ? ` · Owned by ${ownerLabel(bot.ownerProfileId)}` : ''}</p></div>
                 </div>
                 <Button variant="outline" type="button" disabled={busy} onClick={() => { setEditingBotId(bot.id); setEditingName(bot.name); setEditingPictureUrl(bot.pictureUrl || ''); setAddingBot(false) }}>Edit</Button>
               </>}
-        </li>)}
+        </li>})}
       </ul>}
 
       {addingBot && <form onSubmit={createBot} className="grid w-full max-w-xl gap-4 rounded-xl border border-border p-5">

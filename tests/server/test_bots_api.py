@@ -361,12 +361,15 @@ class BotsApiTests(unittest.TestCase):
         conn = get_db()
         primary_id = conn.execute("SELECT id FROM profiles WHERE google_subject=?", ("bot-owner",)).fetchone()[0]
         other_id = conn.execute("SELECT id FROM profiles WHERE google_subject=?", ("second-bot-owner",)).fetchone()[0]
+        conn.execute("UPDATE profiles SET display_name=?, picture_url=? WHERE id=?",
+                     ("Other owner", "/other-owner.png", other_id))
         conn.execute("INSERT INTO profile_group_members(profile_id, primary_profile_id) VALUES (?, ?)", (primary_id, primary_id))
         conn.execute("INSERT INTO profile_group_members(profile_id, primary_profile_id) VALUES (?, ?)", (other_id, primary_id))
         conn.commit(); conn.close()
 
         _, bots = self.request("GET", "/api/bots", cookie=self.cookie)
-        self.assertIn(other_bot["items"][0]["id"], [bot["id"] for bot in bots["items"]])
+        linked_bot = next(bot for bot in bots["items"] if bot["id"] == other_bot["items"][0]["id"])
+        self.assertEqual(linked_bot["owner"], {"displayName": "Other owner", "pictureUrl": "/other-owner.png"})
         _, tokens = self.request("GET", "/api/tokens", cookie=self.cookie)
         self.assertIn(other_token["id"], [token["id"] for token in tokens["items"]])
 
