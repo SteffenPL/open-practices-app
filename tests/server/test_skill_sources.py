@@ -32,6 +32,15 @@ class SkillSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "too large to scan"):
             discover_skills("https://github.com/owner/repo")
 
+    def test_verified_skill_directory_uses_file_url_only_if_present(self):
+        source = parse_github_source("https://github.com/owner/repo/tree/dev/tools")
+        with patch("server.listings._github_json", return_value=[{"type": "file", "name": "SKILL.md"}]):
+            self.assertEqual(verify_public_source(source, prefer_skill_file=True)[4],
+                             "https://github.com/owner/repo/blob/dev/tools/SKILL.md")
+            self.assertEqual(verify_public_source(source), source)
+        with patch("server.listings._github_json", return_value=[{"type": "dir", "name": "SKILL.md"}]):
+            self.assertEqual(verify_public_source(source, prefer_skill_file=True), source)
+
     def test_skill_file_urls_are_verified_as_files(self):
         parsed = parse_github_source("https://github.com/owner/repo/blob/main/skill/SKILL.md")
         with patch("server.listings._github_json", return_value={"type": "file"}) as github:

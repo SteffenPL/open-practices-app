@@ -77,7 +77,7 @@ class ListingsTests(unittest.TestCase):
         self.assertEqual(len(handler.response[1]["examples"]["skill"]), 2)
         opener.assert_not_called()
 
-    @patch("server.listings.verify_public_source", side_effect=lambda parsed: parsed)
+    @patch("server.listings.verify_public_source", side_effect=lambda parsed, **_: parsed)
     @patch("server.google_login.session_owner", return_value="subject-1")
     def test_add_route_uses_current_profile_and_requires_same_origin(self, _session_owner, _verify):
         request = json.dumps({"category": "bundle", "sourceUrl": "https://github.com/owner/repo"}).encode()
@@ -93,7 +93,7 @@ class ListingsTests(unittest.TestCase):
     @patch("server.listings.verify_public_source")
     @patch("server.google_login.session_owner", return_value="subject-1")
     def test_add_verifies_public_source_before_taking_write_lock(self, _session_owner, verify):
-        verify.side_effect=lambda parsed: self.assertFalse(self.conn.in_transaction) or parsed
+        verify.side_effect=lambda parsed, **_: self.assertFalse(self.conn.in_transaction) or parsed
         request=json.dumps({"category":"skill","sourceUrl":"https://github.com/owner/repo"}).encode()
         handler=RouteHandler("POST",{"Origin":"https://site.example","Host":"site.example","X-Forwarded-Proto":"https","Content-Length":str(len(request))},request)
         handle_routes(handler,self.conn,"/api/listings",{})

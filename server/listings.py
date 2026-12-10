@@ -107,7 +107,7 @@ def _source_api_path(owner: str, repo: str, folder: str, ref: str, suffix: str =
     return path
 
 
-def verify_public_source(parsed: tuple[str, str, str, str, str]) -> tuple[str, str, str, str, str]:
+def verify_public_source(parsed: tuple[str, str, str, str, str], *, prefer_skill_file: bool = False) -> tuple[str, str, str, str, str]:
     """Verify the submitted repository/folder, resolving slash-bearing refs exactly."""
     owner, repo, folder, ref, _ = parsed
     source_parts = [unquote(part) for part in urlsplit(parsed[4]).path.split("/") if part]
@@ -128,6 +128,14 @@ def verify_public_source(parsed: tuple[str, str, str, str, str]) -> tuple[str, s
                 missing = error
                 continue
             raise
+        if prefer_skill_file and isinstance(data, list) and not is_skill_file:
+            if any(isinstance(entry, dict) and entry.get("name") == "SKILL.md" and entry.get("type") == "file"
+                   for entry in data):
+                path = (candidate_folder + "/" if candidate_folder else "") + "SKILL.md"
+                # Root repository links follow the default branch, regardless of its name.
+                file_ref = candidate_ref or "HEAD"
+                url = f"https://github.com/{owner}/{repo}/blob/{quote(file_ref, safe='/')}/{quote(path, safe='/')}"
+                return owner, repo, candidate_folder, file_ref, url
         if (is_skill_file and isinstance(data, dict) and data.get("type") == "file") or (not is_skill_file and isinstance(data, list)):
             return (owner, repo, candidate_folder, candidate_ref, parsed[4])
     if missing:
@@ -391,7 +399,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query: dict) -> 
             # before anonymous GitHub calls.
             if conn.in_transaction:
                 conn.commit()
-            parsed_source = verify_public_source(parse_github_source(payload.get("sourceUrl")))
+            parsed_source = verify_public_source(parse_github_source(payload.get("sourceUrl")), prefer_skill_file=payload.get("category") == "skill")
         except (UnicodeError, json.JSONDecodeError, ValueError) as exc:
             _send(handler, 400, {"error": str(exc)}); return True
     if not conn.in_transaction:

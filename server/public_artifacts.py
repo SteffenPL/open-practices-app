@@ -5,7 +5,7 @@ import html
 import json
 import re
 import sqlite3
-from urllib.parse import parse_qs, quote, urljoin
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 from server.groups import member_ids
 from server.content import destination, read_content
@@ -19,6 +19,17 @@ _ARTIFACT_DESTINATION = re.compile(r"^/artifacts/[0-9a-fA-F-]{36}$")
 
 def _escape(value: object) -> str:
     return html.escape(str(value or ""), quote=True)
+
+
+def _is_skill_file_url(value: str | None) -> bool:
+    try:
+        source = urlsplit(value or "")
+    except ValueError:
+        return False
+    parts = source.path.split("/")
+    return (source.scheme == "https" and source.hostname == "github.com"
+            and len(parts) >= 6 and parts[3] == "blob" and parts[-1] == "SKILL.md"
+            and not source.query and not source.fragment)
 
 
 def _actor_identity(name: str, profile_id: str, picture_url: str | None = None, *, bot: bool = False,
@@ -281,11 +292,17 @@ def _prefers_markdown(accept: str) -> bool:
 
 def _artifact_metadata(handler, row, short_path):
     from server.api import _absolute_public_url
+
     permalink = f"/artifacts/{quote(row['id'], safe='')}"
     path = short_path or permalink
     label = "Short URL" if short_path else "Permalink"
     prefix = "Use the Skill at" if row["category"] == "skill" else "Follow the Bundle setup at"
-    prompt = f"{prefix} {_absolute_public_url(handler, path)}"
+    prompt_url = _absolute_public_url(handler, path)
+    source_url = row["source_url"] or ""
+    if row["category"] == "skill" and _is_skill_file_url(source_url):
+        prefix = "Use the skill at"
+        prompt_url = source_url
+    prompt = f"{prefix} {prompt_url}"
     source = f' · <a href="{_escape(row["source_url"])}">GitHub source</a>' if row["source_url"] else ""
     return (f'<div data-artifact-metadata data-category="{_escape(row["category"])}" data-permalink="{_escape(permalink)}" '
             f'data-short-path="{_escape(short_path or "")}" data-source-url="{_escape(row["source_url"] or "")}">'

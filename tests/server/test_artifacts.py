@@ -135,7 +135,7 @@ class ArtifactApiTests(unittest.TestCase):
     @patch("server.artifacts.verify_public_source")
     @patch("server.google_login.session_owner", return_value="subject-1")
     def test_github_verification_runs_outside_sqlite_write_transaction(self, _session, _verify):
-        _verify.side_effect=lambda parsed: self.assertFalse(self.conn.in_transaction)
+        _verify.side_effect=lambda parsed, **_: self.assertFalse(self.conn.in_transaction)
         handler=Handler("POST",{"category":"bundle","title":"Build prompt","sourceUrl":"https://github.com/owner/repo"})
         handle_routes(handler,self.conn,"/api/artifacts")
         self.assertEqual(handler.response[0],201)
@@ -549,6 +549,33 @@ class ArtifactHtmlTests(unittest.TestCase):
         self.assertEqual(instructions_markdown(json.dumps(document)), "- first\n\n  second")
 
 class PublicArtifactRouteTests(unittest.TestCase):
+    def test_skill_usage_prompt_points_to_exact_github_skill_file(self):
+        from server.public_artifacts import _artifact_metadata
+
+        class Handler:
+            headers = {"Host": "open-practices.example", "X-Forwarded-Proto": "https"}
+
+        row = {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "category": "skill",
+            "source_url": "https://github.com/ito-works/jimemo/blob/main/skill/SKILL.md",
+        }
+        markup = _artifact_metadata(Handler(), row, "/u/ada/skills/jimemo")
+        self.assertIn("Use the skill at https://github.com/ito-works/jimemo/blob/main/skill/SKILL.md", markup)
+
+        row["source_url"] = "https://github.com/ito-works/jimemo/blob/main/SKILL.md"
+        markup = _artifact_metadata(Handler(), row, "/u/ada/skills/jimemo")
+        self.assertIn("Use the skill at https://github.com/ito-works/jimemo/blob/main/SKILL.md", markup)
+
+        row["source_url"] = "https://github.com/ito-works/jimemo/tree/main/skill"
+        markup = _artifact_metadata(Handler(), row, "/u/ada/skills/jimemo")
+        self.assertIn("Use the Skill at https://open-practices.example/u/ada/skills/jimemo", markup)
+
+        row["category"] = "bundle"
+        row["source_url"] = "https://github.com/ito-works/jimemo/blob/main/skill/SKILL.md"
+        markup = _artifact_metadata(Handler(), row, "/u/ada/bundles/jimemo")
+        self.assertIn("Follow the Bundle setup at https://open-practices.example/u/ada/bundles/jimemo", markup)
+
     def test_public_detail_and_collection_attribute_current_bot_actors(self):
         import io
         from server.public_artifacts import handle_route

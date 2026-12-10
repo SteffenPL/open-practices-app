@@ -140,7 +140,7 @@ def _validate(data, category=None, *, verify_source=True):
     title, description, instructions = title.strip(), description.strip(), instructions.strip()
     parsed = parse_github_source(source) if isinstance(source, str) and source.strip() else None
     if parsed and verify_source:
-        verified = verify_public_source(parsed)
+        verified = verify_public_source(parsed, prefer_skill_file=category == "skill")
         if isinstance(verified, tuple):
             parsed = verified
     try:

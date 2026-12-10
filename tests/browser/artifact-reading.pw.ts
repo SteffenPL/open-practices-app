@@ -42,6 +42,18 @@ test('signed-out artifact collections and pages use the Practice reading column'
   if (page.viewportSize()!.width > 760) expect(geometry.width).toBeLessThanOrEqual(680)
 })
 
+test('GitHub-backed Skills copy their exact SKILL.md URL as the usage prompt', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const source = 'https://github.com/ito-works/jimemo/blob/main/skill/SKILL.md'
+  const document = artifactDocument().replace('https://github.com/ada/skills', source)
+  await page.route(`**/artifacts/${artifactId}`, route => route.fulfill({ status: 200, contentType: 'text/html', body: document }))
+  await page.goto(`/artifacts/${artifactId}`)
+  await expect(page.getByText(`Use the skill at ${source}`)).toBeVisible()
+  await page.getByRole('button', { name: 'Copy prompt' }).click()
+  await expect(page.getByRole('status')).toHaveText('Copied.')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`Use the skill at ${source}`)
+})
+
 test('in-profile artifact entries use simple rows and retain the needed actions', async ({ page }) => {
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId } }))
   await page.route(`**/api/profile/${profileId}`, route => route.fulfill({ json: { id: profileId, displayName: 'Ada', githubHandle: null, pictureUrl: null } }))
