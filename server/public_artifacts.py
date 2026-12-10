@@ -168,6 +168,19 @@ def _send_html(handler, status: int, body: str) -> None:
         handler.wfile.write(encoded)
 
 
+def _send_fragment(handler, status: int, body: str) -> None:
+    encoded = body.encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "text/html; charset=utf-8")
+    handler.send_header("Content-Length", str(len(encoded)))
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Cache-Control", "private, no-store" if handler.headers.get("Authorization") is not None else "public, no-store")
+    handler.send_header("Vary", "Authorization")
+    handler.end_headers()
+    if handler.command != "HEAD":
+        handler.wfile.write(encoded)
+
+
 def _rich_html(serialized: str) -> str:
     try: doc=json.loads(serialized)
     except (TypeError,ValueError): return ""
@@ -217,9 +230,11 @@ def _markdown_html(markdown: str, base_url: str | None = None) -> str:
     blocks = []
     paragraph = []
     listing = []
+    list_tag = "ul"
+    list_start = ""
     code = None
     def inline(value):
-        parts = re.split(r"(`[^`]+`|\[[^\]]+\]\([^)]*\)|\*\*[^*]+\*\*|\*[^*]+\*)", value)
+        parts = re.split(r"(`[^`]+`|\[[^\[\]]+\]\([^()\n]*\)|\*\*[^*]+\*\*|\*[^*]+\*)", value)
         rendered = []
         for part in parts:
             if part.startswith("`") and part.endswith("`"):
@@ -243,7 +258,7 @@ def _markdown_html(markdown: str, base_url: str | None = None) -> str:
             paragraph.clear()
     def flush_list():
         if listing:
-            blocks.append("<ul>" + "".join("<li>" + inline(item) + "</li>" for item in listing) + "</ul>")
+            blocks.append(f"<{list_tag}{list_start}>" + "".join("<li>" + inline(item) + "</li>" for item in listing) + f"</{list_tag}>")
             listing.clear()
     for line in markdown.splitlines():
         if line.startswith("```") or line.startswith("~~~"):
@@ -261,8 +276,17 @@ def _markdown_html(markdown: str, base_url: str | None = None) -> str:
             flush(); flush_list(); level = len(heading.group(1)); blocks.append(f"<h{level+1}>{inline(heading.group(2))}</h{level+1}>")
         elif not line.strip():
             flush(); flush_list()
-        elif line.startswith(("- ", "* ")):
-            flush(); listing.append(line[2:])
+        elif entry := re.match(r"^([-*]|([0-9]{1,9})[.])\s+(.+)", line):
+            flush()
+            tag = "ol" if entry[2] else "ul"
+            if listing and tag != list_tag:
+                flush_list()
+            if not listing:
+                list_tag = tag
+                list_start = f' start="{int(entry[2])}"' if entry[2] and int(entry[2]) != 1 else ""
+            listing.append(entry[3])
+        elif listing and line.startswith("  "):
+            listing[-1] += " " + line.strip()
         else:
             flush_list()
             paragraph.append(line)
@@ -290,7 +314,7 @@ def _prefers_markdown(accept: str) -> bool:
     return markdown > html
 
 
-def _artifact_metadata(handler, row, short_path):
+def _artifact_metadata(handler, row, short_path, *, collection=False):
     from server.api import _absolute_public_url
 
     permalink = f"/artifacts/{quote(row['id'], safe='')}"
@@ -304,35 +328,54 @@ def _artifact_metadata(handler, row, short_path):
         prompt_url = source_url
     prompt = f"{prefix} {prompt_url}"
     source = f' · <a href="{_escape(row["source_url"])}">GitHub source</a>' if row["source_url"] else ""
+    reader_description = row["reader_description"]
     return (f'<div data-artifact-metadata data-category="{_escape(row["category"])}" data-permalink="{_escape(permalink)}" '
+            f'data-is-collection="{"true" if collection else "false"}" data-has-reader-description="{"true" if reader_description else "false"}" '
             f'data-short-path="{_escape(short_path or "")}" data-source-url="{_escape(row["source_url"] or "")}">'
-            f'<p>{_escape(prompt)}</p><p>{label} · <a href="{_escape(path)}">{_escape(path)}</a>{source}</p></div>')
+            f'<p>{_escape(prompt)}</p><p>{label} · <a href="{_escape(path)}">{_escape(path)}</a>{source}</p>'
+            f'<a class="artifact-instructions-link" href="{_escape(permalink)}?view=instructions">Agent instructions</a></div>')
+
+
+def _instruction_fragment(row: sqlite3.Row | dict) -> str:
+    """Load agent/setup content on demand and return a safe HTML fragment."""
+    from server.listings import read_skill_file
+
+    content = ""
+    source = row["source_url"]
+    if source and row["category"] == "skill":
+        markdown = read_skill_file(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
+        if markdown:
+            body = re.sub(r"\A---[^\S\n]*\n.*?\n---(?:[^\S\n]*\n|\Z)", "", markdown, count=1, flags=re.S)
+            branch = quote(row["github_ref"] or "HEAD", safe="/")
+            directory = quote(row["github_folder"] or "", safe="/")
+            path = f"{directory}/SKILL.md" if directory else "SKILL.md"
+            base = source if _is_skill_file_url(source) else f'https://github.com/{row["github_owner"]}/{row["github_repo"]}/blob/{branch}/{path}'
+            content = _markdown_html(body, base)
+    if not content and row["instructions"]:
+        content = _rich_html(row["instructions"])
+    if not content and source:
+        document = read_public_documentation(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
+        if document:
+            filename, markdown, *links = document
+            branch = quote(row["github_ref"] or "HEAD", safe="/")
+            path = "/".join(quote(part) for part in (row["github_folder"], filename) if part)
+            base = (links and links[0]) or f'https://github.com/{row["github_owner"]}/{row["github_repo"]}/blob/{branch}/{path}'
+            content = f'<h3>{_escape(filename)}</h3>' + _markdown_html(markdown, base)
+    description = _escape(row["description"])
+    description_html = f'<p class="artifact-agent-description">{description}</p>' if description else ""
+    if not content:
+        content = '<p>No agent instructions are currently available.</p>'
+    return f'<section class="artifact-instructions">{description_html}{content}</section>'
+
+
+def _reader_intro(row):
+    description = row["reader_description"]
+    return f'<p class="artifact-reader-description">{_escape(description)}</p>' if description else ""
 
 
 def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None) -> None:
     title = row["title"]
     metadata = _artifact_metadata(handler, row, row.get("short_path"))
-    instructions = _rich_html(row["instructions"])
-    if instructions and row["source_url"]:
-        fallback = f'<section class="artifact-content"><h2>Fallback instructions</h2>{instructions}</section>'
-    elif instructions:
-        fallback = f'<section class="artifact-content"><h2>Instructions</h2>{instructions}</section>'
-    else:
-        fallback = ""
-    human_docs = ""
-    if not instructions and row["source_url"]:
-        document = read_public_documentation(row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"])
-        if document:
-            filename, markdown, *source_links = document
-            base_url = source_links[0] if source_links else None
-            branch = "/".join(quote(part, safe="") for part in (row["github_ref"] or "HEAD").split("/"))
-            folder = "/".join(quote(part, safe="") for part in (row["github_folder"] or "").split("/") if part)
-            source_path = "/".join(part for part in (quote(row["github_owner"], safe=""), quote(row["github_repo"], safe=""), "blob", branch, folder, quote(filename, safe="")) if part)
-            base_url = base_url or "https://github.com/" + source_path
-            human_docs = f'<section class="artifact-content"><h2>{_escape(filename)}</h2>{_markdown_html(markdown, base_url)}</section>'
-        else:
-            human_docs = '<section class="artifact-content"><h2>Documentation</h2><p>No open-practices.md, README.md, AGENTS.md, or SKILL.md is currently available publicly at this source.</p></section>'
-    description = f'<p class="artifact-description">{_escape(row["description"])}</p>' if row["description"] else ""
     author_is_bot = row["actor_type"] == "bot" and row["bot_name"]
     author = row["bot_name"] if author_is_bot else row["display_name"] or "Open Practices contributor"
     same_editor = (row["editor_actor_type"] == row["actor_type"] and
@@ -350,8 +393,8 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None) -> 
     comments = f'<a class="artifact-comment" href="/#/artifacts/{artifact_id}?comments=1">Comment</a>'
     body = (f'<article class="artifact-document" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><header class="artifact-document-header">'
             f'<div class="artifact-attribution-row">{attribution}{edited}<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav></div>'
-            f'<div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(row["category"])}">{category_label}</span><h1>{_escape(title)}</h1></div>{description}</div></header>'
-            f'<div class="artifact-card-content">{metadata}{fallback}{human_docs}{_bundle_practices_html(conn, row, actor)}</div>'
+            f'<div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(row["category"])}">{category_label}</span><h1>{_escape(title)}</h1></div></div></header>'
+            f'<div class="artifact-card-content">{_reader_intro(row)}{metadata}{_bundle_practices_html(conn, row, actor)}</div>'
             f'<footer class="artifact-card-content artifact-interaction-footer"><nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions"><a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>{comments}</footer>'
             f'<div class="artifact-card-content">{_referring_practices_html(conn, row, actor)}</div></article>')
     _send_html(handler, 200, _page(title, body))
@@ -505,8 +548,20 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
             resolved = {"type": "missing", "title": "Collection not found"}
     download = parse_qs(query).get("download") == ["1"]
     instructions = parse_qs(query).get("instructions") == ["1"]
+    view_instructions = parse_qs(query).get("view") == ["instructions"]
     accepts_markdown = _prefers_markdown(handler.headers.get("Accept", ""))
     from server.artifact_markdown import artifact_markdown, collection_markdown
+    if view_instructions:
+        if resolved["type"] == "removed":
+            _send_fragment(handler, 410, '<section class="artifact-instructions"><h2>Instructions unavailable</h2><p>This artifact has been removed by its owner.</p></section>')
+        elif resolved["type"] != "detail":
+            _send_fragment(handler, 404, '<section class="artifact-instructions"><h2>Instructions unavailable</h2><p>This artifact is unavailable.</p></section>')
+        else:
+            try:
+                _send_fragment(handler, 200, _instruction_fragment(resolved["artifact"]))
+            except ValueError:
+                _send_fragment(handler, 502, '<section class="artifact-instructions"><h2>Instructions unavailable</h2><p>The GitHub source could not be read. Retry or check the source link.</p></section>')
+        return True
     if instructions or download or accepts_markdown:
         if resolved["type"] == "missing":
             _send_markdown(handler, 404, "# Not found\n\nThis artifact or collection is unavailable.\n")
@@ -571,8 +626,8 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
             owner_actions = '<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav>'
             comments = f'<a class="artifact-comment" href="/#/artifacts/{artifact_id}?comments=1">Comment</a>'
             title_path = short if claim else f"/artifacts/{artifact_id}"
-            metadata = _artifact_metadata(handler, row, short if claim else None)
-            entries.append(f'<li class="artifact-list-entry" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><div class="artifact-attribution-row">{attribution}{owner_actions}</div><div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(category)}">{label}</span><h2><a href="{title_path}">{_escape(row["title"])}</a></h2></div>{metadata}<footer class="artifact-interaction-footer">{actions}{comments}</footer></div></li>')
+            metadata = _artifact_metadata(handler, row, short if claim else None, collection=True)
+            entries.append(f'<li class="artifact-list-entry" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><div class="artifact-attribution-row">{attribution}{owner_actions}</div><div class="artifact-card-content"><div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(category)}">{label}</span><h2><a href="{title_path}">{_escape(row["title"])}</a></h2></div>{_reader_intro(row)}{metadata}<footer class="artifact-interaction-footer">{actions}{comments}</footer></div></li>')
         heading = f"{profile['display_name'] or 'Contributor'}’s {collection_name.title()}"
         content = "".join(entries) if entries else f"<li class=\"artifact-list-entry\"><p>No {collection_name} published yet.</p></li>"
         body = f'<section class="artifact-collection"><h1>{_escape(heading)}</h1><ul class="artifact-list">{content}</ul></section>'

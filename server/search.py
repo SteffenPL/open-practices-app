@@ -76,14 +76,14 @@ def search_text(conn: sqlite3.Connection, value: object, viewer_id=None, *, view
     # Check compact artifact metadata first, then parse instructions only when the
     # searchable card fields do not match. Full card DTOs are hydrated for matches.
     artifact_rows = conn.execute(
-        """SELECT a.id, a.title, a.description, a.instructions, a.github_owner, a.github_repo,
+        """SELECT a.id, a.title, a.description, a.reader_description, a.instructions, a.github_owner, a.github_repo,
                   a.github_folder, a.source_url
            FROM artifacts a WHERE a.deleted_at IS NULL ORDER BY a.created_at DESC,a.id"""
     )
     artifact_ids = []
     for row in artifact_rows:
         metadata = " ".join(row[key] or "" for key in (
-            "title", "description", "github_owner", "github_repo", "github_folder", "source_url"
+            "title", "description", "reader_description", "github_owner", "github_repo", "github_folder", "source_url"
         ))
         matched = contains_text(metadata)
         if not matched:

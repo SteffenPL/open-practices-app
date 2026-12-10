@@ -15,7 +15,7 @@ async function installAuthoringMocks(page: import('@playwright/test').Page, fail
         await route.fulfill({ status: 400, json: { error: 'GitHub could not verify this source right now. Retry in a moment.' } })
         return
       }
-      const item = { id: 'artifact-id', profileId: 'writer', slug: 'review-a-patch', title: body.title, name: body.title, category: body.category, description: body.description, instructions: body.instructions, sourceUrl: body.sourceUrl || '' }
+      const item = { id: 'artifact-id', profileId: 'writer', slug: 'review-a-patch', title: body.title, name: body.title, category: body.category, description: body.description, readerDescription: body.readerDescription, instructions: body.instructions, sourceUrl: body.sourceUrl || '' }
       items = [item]
       await route.fulfill({ status: 201, json: { item } })
     } else if (request.method() === 'GET') {
@@ -26,7 +26,7 @@ async function installAuthoringMocks(page: import('@playwright/test').Page, fail
       await route.fulfill({ json: { item: { ...item, author: { id: 'writer', display_name: 'Writer' }, viewer_can_edit: true }, replies: [] } })
     } else if (request.method() === 'PATCH') {
       const body = request.postDataJSON()
-      items = [{ ...items[0], title: body.title, name: body.title, instructions: body.instructions ?? items[0].instructions }]
+      items = [{ ...items[0], title: body.title, name: body.title, readerDescription: body.readerDescription, instructions: body.instructions ?? items[0].instructions }]
       await route.fulfill({ json: { item: { id: 'artifact-id', slug: 'review-a-patch', title: body.title, category: items[0].category } } })
     } else if (request.method() === 'DELETE') {
       items = []
@@ -48,7 +48,7 @@ test('Skill and Bundle composers keep only the fields needed to publish', async 
   await expect(page.getByLabel('Source URL (optional)')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Load from URL' })).toBeVisible()
   await expect(page.getByLabel('Title')).toBeVisible()
-  await expect(page.getByLabel('Description')).toBeVisible()
+  await expect(page.getByLabel('When should an agent use this Skill?')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Instructions for the agent' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Cancel' }).click()
@@ -66,11 +66,13 @@ test('author can create and edit a Bundle', async ({ page }) => {
   await installAuthoringMocks(page)
   await page.goto('/#/bundles')
   await page.getByRole('button', { name: 'New bundle' }).click()
+  await page.getByLabel('Description (optional)', { exact: true }).fill('The steps our team uses before publishing.')
   await page.getByLabel('Title').fill('Prepare a release')
   await page.getByRole('textbox', { name: 'Bundle creation prompt' }).fill('Check the changelog and publish notes.')
   await page.getByRole('button', { name: 'Publish artifact' }).click()
   await expect(page.getByText('Prepare a release')).toBeVisible()
   await page.getByRole('link', { name: 'Edit' }).click()
+  await expect(page.getByLabel('Description (optional)', { exact: true })).toHaveValue('The steps our team uses before publishing.')
   await page.getByLabel('Title').fill('Prepare a careful release')
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByText('Prepare a careful release')).toBeVisible()
@@ -121,6 +123,7 @@ test('Skill authoring previews GitHub candidates and keeps matched listings visi
   await page.getByRole('tab', { name: 'Skills', exact: true }).click()
   await page.getByRole('button', { name: 'New skill' }).click()
   const instructions = page.getByRole('textbox', { name: 'Instructions for the agent' })
+  await page.getByLabel('Description (optional)', { exact: true }).fill('For teams preparing their first review.')
   await instructions.fill('Keep this text while the source metadata loads.')
   await page.getByLabel('Source URL (optional)').fill('https://github.com/example/tools')
   await page.getByRole('button', { name: 'Load from URL' }).click()
@@ -129,14 +132,16 @@ test('Skill authoring previews GitHub candidates and keeps matched listings visi
   await expect(page.getByText('Use for code reviews.')).toBeVisible()
   await page.getByRole('button', { name: 'Review', exact: true }).click()
   await expect(page.getByLabel('Title')).toHaveValue('Review')
-  await expect(page.getByLabel('Description')).toHaveValue('Use for code reviews.')
+  await expect(page.getByLabel('When should an agent use this Skill?')).toHaveValue('Use for code reviews.')
   await expect(page.getByText('Preview detected instructions')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Review already listed' })).toBeVisible()
+  await expect(page.getByLabel('Description (optional)', { exact: true })).toHaveValue('For teams preparing their first review.')
   await expect(instructions).toHaveText('Keep this text while the source metadata loads.')
   await page.getByLabel('Source URL (optional)').fill('https://github.com/example/other-tools')
   await page.getByRole('button', { name: 'Load from URL' }).click()
   await expect(page.getByLabel('Title')).toHaveValue('New source')
-  await expect(page.getByLabel('Description')).toHaveValue('Use for a different workflow.')
+  await expect(page.getByLabel('When should an agent use this Skill?')).toHaveValue('Use for a different workflow.')
+  await expect(page.getByLabel('Description (optional)', { exact: true })).toHaveValue('For teams preparing their first review.')
   await expect(instructions).toHaveText('Keep this text while the source metadata loads.')
   await page.getByRole('button', { name: 'Publish artifact' }).click()
   await expect.poll(() => publishedSource).toBe('https://github.com/example/other-tools/blob/main/SKILL.md')
@@ -166,7 +171,7 @@ test('authoring keeps a GitHub source draft after temporary verification failure
   await page.getByRole('tab', { name: 'Skills', exact: true }).click()
   await page.getByRole('button', { name: 'New skill' }).click()
   await page.getByLabel('Title').fill('Review a patch')
-  await page.getByLabel('Description').fill('When reviewing code changes')
+  await page.getByLabel('When should an agent use this Skill?').fill('When reviewing code changes')
   await page.getByLabel('Source URL (optional)').fill('https://github.com/example/skills/tree/main/review')
   const editor = page.getByRole('textbox', { name: 'Instructions for the agent' })
   await editor.fill('Review the diff and report actionable findings.')
@@ -193,7 +198,7 @@ test('author can download a text-only Skill as SKILL.md', async ({ page }) => {
   await page.getByRole('button', { name: 'New skill' }).click()
   await expect(page.getByLabel('Source URL (optional)')).toBeVisible()
   await page.getByLabel('Title').fill('Review a patch')
-  await page.getByLabel('Description').fill('When reviewing code changes')
+  await page.getByLabel('When should an agent use this Skill?').fill('When reviewing code changes')
   await page.getByRole('textbox', { name: 'Instructions for the agent' }).fill('Review the diff and report actionable findings.')
   await page.getByRole('button', { name: 'Publish artifact' }).click()
   await expect(page.getByText('Review a patch')).toBeVisible()

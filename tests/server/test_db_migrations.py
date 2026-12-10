@@ -5,6 +5,22 @@ from server.db import initialize_schema
 
 
 class SchemaMigrationTests(unittest.TestCase):
+    def test_adds_reader_description_column_to_existing_artifact_table(self):
+        conn = sqlite3.connect(':memory:')
+        conn.row_factory = sqlite3.Row
+        initialize_schema(conn)
+        conn.execute("INSERT INTO profiles(id, google_subject) VALUES ('p1', 's1')")
+        conn.execute("INSERT INTO artifacts(id, profile_id, category, title, slug) VALUES ('a1', 'p1', 'bundle', 'Setup', 'setup')")
+        conn.execute("ALTER TABLE artifacts DROP COLUMN reader_description")
+
+        initialize_schema(conn)
+
+        columns = {row['name'] for row in conn.execute('PRAGMA table_info(artifacts)')}
+        self.assertIn('reader_description', columns)
+        self.assertEqual(conn.execute("SELECT reader_description FROM artifacts WHERE id='a1'").fetchone()[0], '')
+        initialize_schema(conn)
+        conn.close()
+
     def test_migrates_legacy_listings_idempotently_into_artifacts(self):
         conn = sqlite3.connect(':memory:')
         conn.row_factory = sqlite3.Row

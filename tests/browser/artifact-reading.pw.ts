@@ -4,11 +4,11 @@ const profileId = '22222222-2222-4222-8222-222222222222'
 const artifactId = '33333333-3333-4333-8333-333333333333'
 
 function artifactDocument() {
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/artifact.css"><body><header class="artifact-site-header"><a href="/">Open Practices</a></header><main class="artifact-main"><article class="artifact-document"><p class="artifact-byline">By <a href="/#/profile/${profileId}">Ada</a></p><h1>Review a patch</h1><p class="artifact-description">Review code changes carefully.</p><section class="artifact-content"><h2>Instructions</h2><p>Read the diff and report findings.</p></section><div data-artifact-metadata data-category="skill" data-permalink="/artifacts/${artifactId}" data-short-path="/u/ada/skills/review-a-patch" data-source-url="https://github.com/ada/skills"></div><script type="module" src="/src/public-search.js"></script><section class="artifact-practices"><h2>Practices about this</h2><ul><li class="artifact-practice-entry"><a href="/#/practices/practice-one">Practice</a> · Ada · <time>2026-12-01</time></li></ul></section></article></main></body></html>`
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/src/theme.css"><link rel="stylesheet" href="/artifact.css"><body><header class="artifact-site-header"><a href="/">Open Practices</a></header><main class="artifact-main"><article class="artifact-document"><p class="artifact-byline">By <a href="/#/profile/${profileId}">Ada</a></p><h1>Review a patch</h1><p class="artifact-reader-description">Review code carefully.</p><div data-artifact-metadata data-category="skill" data-permalink="/artifacts/${artifactId}" data-short-path="/u/ada/skills/review-a-patch" data-source-url="https://github.com/ada/skills" data-has-reader-description="true"></div><script type="module" src="/src/public-search.js"></script><section class="artifact-practices"><h2>Practices about this</h2><ul><li class="artifact-practice-entry"><a href="/#/practices/practice-one">Practice</a> · Ada · <time>2026-12-01</time></li></ul></section></article></main></body></html>`
 }
 
 function artifactCollection() {
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/artifact.css"><body><header class="artifact-site-header"><a href="/">Open Practices</a></header><main class="artifact-main"><h1>Ada’s Skills</h1><ul class="artifact-list"><li class="artifact-list-entry"><h2><a href="/u/ada/skills/review-a-patch">Review a patch</a></h2><p>By Ada</p><p>Source: <a href="https://github.com/ada/skills">ada/skills</a></p></li></ul></main></body></html>`
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/src/theme.css"><link rel="stylesheet" href="/artifact.css"><body><header class="artifact-site-header"><a href="/">Open Practices</a></header><main class="artifact-main"><h1>Ada’s Skills</h1><ul class="artifact-list"><li class="artifact-list-entry"><h2><a href="/u/ada/skills/review-a-patch">Review a patch</a></h2><p>By Ada</p><p>Source: <a href="https://github.com/ada/skills">ada/skills</a></p></li></ul></main></body></html>`
 }
 
 test('signed-out artifact collections and pages use the Practice reading column', async ({ page }) => {
@@ -23,7 +23,7 @@ test('signed-out artifact collections and pages use the Practice reading column'
   await expect(page).toHaveURL(new RegExp(`/u/ada/skills/review-a-patch$`))
   const main = page.locator('.artifact-main')
   await expect.poll(() => main.evaluate(element => getComputedStyle(element).maxWidth)).toBe('680px')
-  await expect(page.getByRole('link', { name: '/u/ada/skills/review-a-patch' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Skill instructions' })).toHaveAttribute('aria-expanded', 'false')
   await page.getByRole('button', { name: 'Copy prompt' }).click()
   await expect(page.getByRole('status')).toHaveText('Copied.')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`Use the Skill at ${new URL(page.url()).origin}/u/ada/skills/review-a-patch`)
@@ -48,10 +48,35 @@ test('GitHub-backed Skills copy their exact SKILL.md URL as the usage prompt', a
   const document = artifactDocument().replace('https://github.com/ada/skills', source)
   await page.route(`**/artifacts/${artifactId}`, route => route.fulfill({ status: 200, contentType: 'text/html', body: document }))
   await page.goto(`/artifacts/${artifactId}`)
-  await expect(page.getByText(`Use the skill at ${source}`)).toBeVisible()
   await page.getByRole('button', { name: 'Copy prompt' }).click()
   await expect(page.getByRole('status')).toHaveText('Copied.')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`Use the skill at ${source}`)
+})
+
+test('instructions expand on demand, stay cached for the mount, and retry after failure', async ({ page }) => {
+  let attempts = 0
+  const fragment = '<section class="artifact-instructions"><h2>Agent instructions</h2><p>Use the review checklist.</p></section>'
+  await page.route(`**/artifacts/${artifactId}**`, async route => {
+    const requestUrl = new URL(route.request().url())
+    if (requestUrl.searchParams.get('view') === 'instructions') {
+      attempts += 1
+      if (attempts === 1) return route.fulfill({ status: 503, contentType: 'text/plain', body: 'Unavailable' })
+      return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: fragment })
+    }
+    return route.fulfill({ status: 200, contentType: 'text/html', body: artifactDocument().replace('data-has-reader-description="true"', 'data-has-reader-description="false"') })
+  })
+  await page.goto(`/artifacts/${artifactId}`)
+  const disclosure = page.getByRole('button', { name: 'Skill instructions' })
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('alert')).toContainText('Instructions could not be loaded')
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByText('Use the review checklist.')).toBeVisible()
+  await expect.poll(() => attempts).toBe(2)
+  await disclosure.click()
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+  await disclosure.click()
+  await expect(page.getByText('Use the review checklist.')).toBeVisible()
+  expect(attempts).toBe(2)
 })
 
 test('in-profile artifact entries use simple rows and retain the needed actions', async ({ page }) => {
@@ -61,7 +86,7 @@ test('in-profile artifact entries use simple rows and retain the needed actions'
   await page.route(`**/api/profile/${profileId}/artifacts`, route => route.fulfill({ json: { items: [{
     id: artifactId, profileId, category: 'skill', title: 'Review a patch', name: 'Review a patch', slug: 'review-a-patch',
     sourceUrl: 'https://github.com/ada/skills', githubOwner: 'ada', githubRepo: 'skills', githubFolder: '',
-    description: 'Review code changes carefully.', instructions: '', author: { id: profileId, display_name: 'Ada' },
+    readerDescription: 'Review code changes carefully.', instructions: '', author: { id: profileId, display_name: 'Ada' },
   }], examples: { skill: [], bundle: [] } } }))
 
   await page.goto(`/#/profile/${profileId}`)
@@ -108,6 +133,7 @@ test('in-profile artifact entries use simple rows and retain the needed actions'
 })
 
 test('global Skills and Bundles directories show shared artifact cards responsively', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.route('**/api/artifacts?category=skill', route => route.fulfill({ json: { items: [{
     id: artifactId, profileId, category: 'skill', shortPath: '/u/ada/skills/review-a-patch', title: 'Review a patch', name: 'Review a patch', slug: 'review-a-patch',
     sourceUrl: 'https://github.com/ada/skills', githubOwner: 'ada', githubRepo: 'skills', githubFolder: '',
@@ -115,6 +141,7 @@ test('global Skills and Bundles directories show shared artifact cards responsiv
   }] } }))
   await page.route('**/api/artifacts?category=bundle', route => route.fulfill({ json: { items: [{
     id: artifactId, profileId, category: 'bundle', title: 'Release workflow', name: 'Release workflow', slug: 'release-workflow',
+    instructions: JSON.stringify({ root: { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Prepare release notes.' }] }] } }),
     author: { id: profileId, display_name: 'Ada' },
   }] } }))
 
@@ -123,7 +150,6 @@ test('global Skills and Bundles directories show shared artifact cards responsiv
   const skill = page.locator('.artifact-card')
   await expect(skill.getByText('Skill', { exact: true })).toBeVisible()
   await expect(skill.getByRole('link', { name: 'Review a patch' })).toHaveAttribute('href', `/artifacts/${artifactId}`)
-  await expect(skill.getByText(/Use the Skill at https?:.*\/u\/ada\/skills\/review-a-patch/)).toBeVisible()
   await expect(skill.getByRole('button', { name: 'Copy prompt' })).toBeVisible()
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 })
@@ -132,8 +158,11 @@ test('global Skills and Bundles directories show shared artifact cards responsiv
 
   await page.goto('/#/bundles')
   await expect(page.getByRole('heading', { name: 'Bundles' })).toBeVisible()
-  await expect(page.locator('.artifact-card').getByText('Bundle', { exact: true })).toBeVisible()
-  await expect(page.getByText(new RegExp('Follow the Bundle setup at https?:.*' + artifactId))).toBeVisible()
+  const bundle = page.locator('.artifact-card')
+  await expect(bundle.getByText('Bundle', { exact: true })).toBeVisible()
+  await bundle.getByRole('button', { name: 'Copy prompt' }).click()
+  await expect(page.getByRole('status')).toHaveText('Copied.')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(`Follow the Bundle setup at ${new URL(page.url()).origin}/artifacts/${artifactId}`)
   await expect(page.getByRole('link', { name: 'Release workflow' })).toHaveAttribute('href', `/artifacts/${artifactId}`)
 })
 

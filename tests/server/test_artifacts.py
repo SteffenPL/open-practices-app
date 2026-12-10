@@ -76,6 +76,29 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertTrue(handle_routes(handler, self.conn, "/api/artifacts", {"category": ["practice"]}))
         self.assertEqual(handler.response[0], 400)
 
+    @patch("server.google_login.session_owner", return_value="subject-1")
+    def test_reader_description_roundtrips_and_patch_omission_preserves_it(self, _session):
+        from server.artifacts import read_artifacts
+        rich = {"root": {"type": "root", "version": 1, "children": [{"type": "paragraph", "version": 1, "children": [{"type": "text", "version": 1, "text": "Install the release tools."}]}]}}
+        payload = {"category": "bundle", "title": "Release kit", "readerDescription": "A repeatable release setup.", "instructions": json.dumps(rich)}
+        created = Handler("POST", payload)
+        handle_routes(created, self.conn, "/api/artifacts")
+        self.assertEqual(created.response[0], 201)
+        artifact_id = created.response[1]["item"]["id"]
+        self.assertEqual(read_artifacts(self.conn, "a.id=?", (artifact_id,))[0]["readerDescription"], "A repeatable release setup.")
+
+        # Older API clients omit readerDescription from PATCH; preserve the stored value.
+        edited = Handler("PATCH", {"category": "bundle", "title": "Release kit v2", "instructions": json.dumps(rich)})
+        handle_routes(edited, self.conn, f"/api/artifacts/{artifact_id}")
+        self.assertEqual(edited.response[0], 200)
+        saved = self.conn.execute("SELECT reader_description FROM artifacts WHERE id=?", (artifact_id,)).fetchone()[0]
+        self.assertEqual(saved, "A repeatable release setup.")
+
+        cleared = Handler("PATCH", {"category": "bundle", "title": "Release kit v2", "readerDescription": "", "instructions": json.dumps(rich)})
+        handle_routes(cleared, self.conn, f"/api/artifacts/{artifact_id}")
+        self.assertEqual(cleared.response[0], 200)
+        self.assertEqual(self.conn.execute("SELECT reader_description FROM artifacts WHERE id=?", (artifact_id,)).fetchone()[0], "")
+
     @patch("server.artifacts.verify_public_source")
     @patch("server.google_login.session_owner", return_value="subject-1")
     def test_create_edit_delete_and_reuse_short_address_keeps_permanent_identity(self, _verify, _session):
@@ -308,7 +331,7 @@ class ArtifactApiTests(unittest.TestCase):
         self.conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug) VALUES(?,?,?,?,?)",(artifact,"profile-1","skill","Review","review")); self.conn.commit()
         handler=Handler("GET")
         handle_routes(handler,self.conn,f"/api/artifacts/{artifact}")
-        self.assertEqual(handler.response[1]["item"],{"id":artifact,"title":"Review","permalink":f"/artifacts/{artifact}","removed":False,"category":"skill","description":"","sourceUrl":None,"instructionsUrl":f"/artifacts/{artifact}?instructions=1"})
+        self.assertEqual(handler.response[1]["item"],{"id":artifact,"title":"Review","permalink":f"/artifacts/{artifact}","removed":False,"category":"skill","readerDescription":"","description":"","sourceUrl":None,"instructionsUrl":f"/artifacts/{artifact}?instructions=1"})
 
     def test_instructions_url_serves_markdown_without_accept_header(self):
         from server.public_artifacts import handle_route
@@ -558,6 +581,7 @@ class PublicArtifactRouteTests(unittest.TestCase):
         row = {
             "id": "11111111-1111-4111-8111-111111111111",
             "category": "skill",
+            "reader_description": "",
             "source_url": "https://github.com/ito-works/jimemo/blob/main/skill/SKILL.md",
         }
         markup = _artifact_metadata(Handler(), row, "/u/ada/skills/jimemo")
@@ -615,6 +639,8 @@ class PublicArtifactRouteTests(unittest.TestCase):
         self.assertIn('<a href="https://example.test/setup">the guide</a>', rendered)
         self.assertEqual(rendered.count("<li>"), 2)
         self.assertIn("<pre><code>echo hello</code></pre>", rendered)
+        self.assertIn('<ol><li>first step and its continuation</li><li>second step</li></ol>',
+                      _markdown_html('1. first step\n   and its continuation\n2. second step'))
         unsafe = _markdown_html("[bad](javascript:alert(1))")
         self.assertNotIn('<a ', unsafe)
 
@@ -652,7 +678,7 @@ class PublicArtifactRouteTests(unittest.TestCase):
         conn.close()
 
     @patch("server.public_artifacts.read_public_documentation", return_value=("README.md", "# Human guide\n\n[Setup](./setup.md)\n\nUse <care>fully.", "https://github.com/owner/repo/blob/feature/review/docs/README.md"))
-    def test_public_reader_uses_safe_upstream_human_documentation(self, _read_docs):
+    def test_public_detail_does_not_eagerly_load_github_documentation(self, read_docs):
         import io
         from server.public_artifacts import handle_route
         conn=sqlite3.connect(":memory:"); conn.row_factory=sqlite3.Row; initialize_schema(conn)
@@ -666,10 +692,37 @@ class PublicArtifactRouteTests(unittest.TestCase):
             def send_header(self,*args): pass
             def end_headers(self): pass
         response=Response(); handle_route(response,conn,f"/artifacts/{artifact}"); body=response.wfile.getvalue()
-        self.assertIn(b"Human guide",body); self.assertIn(b"&lt;care&gt;fully.",body)
-        self.assertIn(b'href="https://github.com/owner/repo/blob/feature/review/docs/setup.md"',body)
+        self.assertIn(b'data-has-reader-description="false"',body)
+        self.assertIn(b'href="/artifacts/33333333-3333-4333-8333-333333333333?view=instructions"',body)
+        self.assertNotIn(b"Human guide",body)
+        read_docs.assert_not_called()
         self.assertNotIn(b"Fallback instructions",body)
         self.assertNotIn(b"Edited by Author",body)
+        conn.close()
+
+    @patch("server.listings.read_skill_file", return_value='---\nname: jimemo\ndescription: Keep notes.\n---\n\n# Skill\n\n[Guide](./guide.md)\n')
+    def test_instruction_fragment_renders_exact_skill_and_relative_links(self, read_skill):
+        import io
+        from server.public_artifacts import handle_route
+        conn=sqlite3.connect(":memory:"); conn.row_factory=sqlite3.Row; initialize_schema(conn)
+        profile="11111111-1111-4111-8111-111111111111"; artifact="33333333-3333-4333-8333-333333333333"
+        conn.execute("INSERT INTO profiles(id,google_subject,display_name) VALUES(?,?,?)",(profile,"public","Author"))
+        conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,description,source_url,github_owner,github_repo,github_folder,github_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                     (artifact,profile,"skill","Jimemo","jimemo","Use it to keep notes.","https://github.com/ito-works/jimemo/blob/main/skill/SKILL.md","ito-works","jimemo","skill","main")); conn.commit()
+        class Response:
+            command="GET"
+            def __init__(self): self.wfile=io.BytesIO(); self.headers={}; self.headers_out={}
+            def send_response(self,status): self.status=status
+            def send_header(self,key,value): self.headers_out[key]=value
+            def end_headers(self): pass
+        response=Response(); self.assertTrue(handle_route(response,conn,f"/artifacts/{artifact}","view=instructions"))
+        body=response.wfile.getvalue()
+        self.assertEqual(response.status,200)
+        self.assertEqual(response.headers_out["Cache-Control"],"public, no-store")
+        self.assertIn(b"Use it to keep notes.",body)
+        self.assertIn(b'href="https://github.com/ito-works/jimemo/blob/main/skill/guide.md"',body)
+        self.assertNotIn(b"name: jimemo",body)
+        read_skill.assert_called_once_with("ito-works","jimemo","skill","main")
         conn.close()
 
     def test_permalink_renders_local_rich_text_and_removed_notice(self):
@@ -692,7 +745,10 @@ class PublicArtifactRouteTests(unittest.TestCase):
             def end_headers(self): pass
         response=Response()
         self.assertTrue(handle_route(response,conn,f"/artifacts/{artifact}"))
-        self.assertIn(b"Local instructions",response.wfile.getvalue())
+        self.assertNotIn(b"Local instructions",response.wfile.getvalue())
+        self.assertIn(b'href="/artifacts/22222222-2222-4222-8222-222222222222?view=instructions"',response.wfile.getvalue())
+        instruction_response=Response(); handle_route(instruction_response,conn,f"/artifacts/{artifact}","view=instructions")
+        self.assertIn(b"Local instructions",instruction_response.wfile.getvalue())
         self.assertNotIn(b"Fallback instructions",response.wfile.getvalue())
         self.assertNotIn(b"{\\\"root\\\"",response.wfile.getvalue())
         conn.execute("UPDATE artifacts SET deleted_at='now',instructions='' WHERE id=?",(artifact,)); conn.commit()

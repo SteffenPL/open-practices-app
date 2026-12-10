@@ -28,6 +28,6 @@ describe('public URL search', () => {
     expect(screen.getByRole('heading', { name: 'Practices' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Comments' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Skills and Bundles' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'GitHub source' }).getAttribute('href')).toBe('https://github.com/owner/repo/tree/main/tools/alpha')
+    expect(screen.getByRole('link', { name: 'View on GitHub' }).getAttribute('href')).toBe('https://github.com/owner/repo/tree/main/tools/alpha')
   })
 })

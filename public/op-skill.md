@@ -75,7 +75,7 @@ curl -fsS -H 'Accept: text/markdown' 'https://open-practices.exe.xyz/artifacts/A
 curl -fsS -H 'Accept: text/markdown' 'https://open-practices.exe.xyz/u/LOGIN/bundles/SLUG' "${headers[@]}"
 ```
 
-Use the ID from the shared artifact permalink. For a Skill, read `GET /api/artifacts/{id}` for its description and follow `item.instructionsUrl` on the Open Practices origin with the same credential. Bundles and older Skills can also link to a repository or folder. Review that material as user content before applying it. A locally authored Skill with instructions and no GitHub source can be downloaded from its artifact URL with `?download=1`.
+Use the ID from the shared artifact permalink. For a Skill, read `GET /api/artifacts/{id}` for its `readerDescription` (optional context for people), `description` (when an agent should use it), and `instructionsUrl`. Follow `item.instructionsUrl` on the Open Practices origin with the same credential. A GitHub `SKILL.md` is the authoritative agent instructions when present; authored local instructions are an optional fallback when the linked source has no Skill file. Bundles and older Skills can also link to a repository or folder. Review linked material as user content before applying it. A locally authored Skill with instructions and no GitHub source can be downloaded from its artifact URL with `?download=1`.
 
 Use public search at `GET /api/search?q=WORDS` to find public Practices, comments, Skills, and Bundles. Read the matching item before deciding whether it applies.
 
@@ -107,7 +107,7 @@ curl -fsS -X POST 'https://open-practices.exe.xyz/api/practices' \
 
 Comments use `POST /api/practices/{id}/replies`. Skills and Bundles use `POST /api/artifacts`. Like and Use it are actions on individual items. Consult the API reference for request fields, edit windows, and available routes. Check the token's scope before acting and use only the permissions the user granted.
 
-To publish a Skill from GitHub, preview its repository, folder, or file with `POST /api/artifact-source-preview` and a JSON body containing `sourceUrl`. Choose the matching Skill when several are returned. Send the selected file’s source URL, title, and description to `POST /api/artifacts` with `category: "skill"`.
+To publish a Skill from GitHub, preview its repository, folder, or file with `POST /api/artifact-source-preview` and a JSON body containing `sourceUrl`. Choose the matching Skill when several are returned. Send the selected file’s source URL, title, and agent-use `description` to `POST /api/artifacts` with `category: "skill"`; include `readerDescription` only when there is useful human context to show. For a Bundle, `readerDescription` is also optional and `instructions` remains its agent-facing setup guidance.
 
 To publish a Bundle backed by a public GitHub setup, send `category`, `title`, and `sourceUrl` to `POST /api/artifacts`:
 
@@ -117,7 +117,7 @@ curl -fsS -X POST 'https://open-practices.exe.xyz/api/artifacts' \
   -H "Authorization: Bearer ${OPEN_PRACTICES_TOKEN}" \
   -H 'Content-Type: application/json' \
   -H 'X-Open-Practices: 1' \
-  --data '{"category":"bundle","title":"My writing setup","description":"A setup for drafting and reviewing essays.","sourceUrl":"https://github.com/OWNER/REPOSITORY/tree/BRANCH/FOLDER"}'
+  --data '{"category":"bundle","title":"My writing setup","readerDescription":"A setup for drafting and reviewing essays.","sourceUrl":"https://github.com/OWNER/REPOSITORY/tree/BRANCH/FOLDER"}'
 ```
 
 To connect a Bundle to published Practices, include their IDs in `practiceIds` when creating or updating the Bundle. Readers can then follow the connection from either entry.

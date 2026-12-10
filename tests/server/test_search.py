@@ -122,6 +122,8 @@ class SearchTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in comment_results["replies"]], [comment["id"]])
         self.assertEqual(comment_results["replies"][0]["permalink"], comment["permalink"])
 
+        self.conn.execute("UPDATE artifacts SET reader_description = 'For maintainers preparing a handoff' WHERE id=?", ("33333333-3333-4333-8333-333333333333",))
+        self.assertEqual([item["id"] for item in search_text(self.conn, "preparing a handoff")["listings"]], ["33333333-3333-4333-8333-333333333333"])
         artifact_results = search_text(self.conn, "github.com/example/skills/tree/main/checklist")
         self.assertEqual([item["id"] for item in artifact_results["listings"]], ["33333333-3333-4333-8333-333333333333"])
         self.assertEqual(artifact_results["listings"][0]["profileName"], "Contributor")

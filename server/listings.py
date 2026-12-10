@@ -255,7 +255,7 @@ def list_profile_listings(conn: sqlite3.Connection, profile_id: str, category: s
             author = {"type":"human","is_bot":False,"id":row["profile_id"],"display_name":row["owner_name"] or "Open Practices contributor","picture_url":row["owner_picture"],"profile_url":f"/#/profile/{row['profile_id']}"}
         item = {"id":row["id"],"profileId":primary_id(conn,profile_id),"category":row["category"],"name":row["title"],"title":row["title"],
                 "sourceUrl":row["source_url"],"githubOwner":row["github_owner"],"githubRepo":row["github_repo"],
-                "githubFolder":row["github_folder"],"slug":row["slug"],"description":row["description"],
+                "githubFolder":row["github_folder"],"slug":row["slug"],"description":row["description"],"readerDescription":row["reader_description"],
                 "permalink":"/artifacts/"+row["id"],"instructions":row["instructions"],"readme":None,"createdAt":row["created_at"],
                 "author":author}
         same_editor = (row["editor_actor_type"] == row["actor_type"] and
@@ -298,7 +298,7 @@ def delete_listing(conn: sqlite3.Connection, profile_id: str, listing_id: str, *
     artifact = conn.execute("SELECT id FROM artifacts WHERE id=? AND profile_id IN (" + ",".join("?" for _ in members) + ") AND deleted_at IS NULL", (listing_id, *members)).fetchone()
     if artifact:
         from datetime import datetime, timezone
-        conn.execute("UPDATE artifacts SET deleted_at=?,instructions='',description='',slug='!deleted-' || id WHERE id=?", (datetime.now(timezone.utc).isoformat(), listing_id))
+        conn.execute("UPDATE artifacts SET deleted_at=?,instructions='',description='',reader_description='',slug='!deleted-' || id WHERE id=?", (datetime.now(timezone.utc).isoformat(), listing_id))
     cursor = conn.execute("DELETE FROM github_listings WHERE id = ? AND profile_id IN (" + ",".join("?" for _ in members) + ")", (listing_id, *members))
     return cursor.rowcount > 0 or bool(artifact)
 

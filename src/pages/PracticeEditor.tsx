@@ -74,7 +74,7 @@ function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange:
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished, discussionId, replyToId, commentArtifactId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, editExpired = false, artifactCategory, artifactTitle, artifactDescription, artifactSource, artifactSourceControl, artifactPracticeIds, requireLocalInstructions, awaitingSourceSelection, onCancel, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; commentArtifactId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; editExpired?: boolean; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactSource?: string; artifactSourceControl?: ReactNode; artifactPracticeIds?: string[]; requireLocalInstructions?: boolean; awaitingSourceSelection?: boolean; onCancel?: () => void; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
+export function PracticeEditor({ onPublished, discussionId, replyToId, commentArtifactId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, editExpired = false, artifactCategory, artifactTitle, artifactDescription, artifactReaderDescription, artifactSource, artifactPracticeIds, requireLocalInstructions, awaitingSourceSelection, onCancel, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; commentArtifactId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; editExpired?: boolean; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactReaderDescription?: string; artifactSource?: string; artifactPracticeIds?: string[]; requireLocalInstructions?: boolean; awaitingSourceSelection?: boolean; onCancel?: () => void; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
   const { session } = usePublicSession()
   const dataSource = useAppDataSource()
   const [state, setState] = useState<EditorState | null>(null)
@@ -128,7 +128,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, commentAr
     try {
       const response = await dataSource.request(artifactCategory ? (editUrl || '/api/artifacts') : editUrl || (commentArtifactId ? `/api/artifacts/${commentArtifactId}/comments` : replying ? `/api/practices/${discussionId}/replies` : '/api/practices'), {
         method: editUrl ? 'PATCH' : 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(artifactCategory ? { category: artifactCategory, title: artifactTitle, description: artifactDescription, instructions: JSON.stringify(body), sourceUrl: artifactSource, ...(artifactCategory === 'bundle' ? { practiceIds: artifactPracticeIds ?? [] } : {}) } : editUrl ? { body: persistedBody } : commentArtifactId ? { body, reply_to_id: replyToId ?? null } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null, subject_artifact_id: subjectArtifact?.id ?? null }),
+        body: JSON.stringify(artifactCategory ? { category: artifactCategory, title: artifactTitle, description: artifactDescription, readerDescription: artifactReaderDescription ?? '', instructions: JSON.stringify(body), sourceUrl: artifactSource, ...(artifactCategory === 'bundle' ? { practiceIds: artifactPracticeIds ?? [] } : {}) } : editUrl ? { body: persistedBody } : commentArtifactId ? { body, reply_to_id: replyToId ?? null } : replying ? { body, reply_to_id: replyToId ?? null } : { body, parent_practice_id: parentPracticeId ?? null, subject_artifact_id: subjectArtifact?.id ?? null }),
       })
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not publish this Practice.')
@@ -141,7 +141,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, commentAr
     } finally { setBusy(false) }
   }
   return <section className="practice-composer" aria-label={artifactCategory ? `Write a ${artifactCategory}` : replying ? 'Write a comment' : 'Write a Practice'}>
-    <h2>{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? 'Instructions for the agent' : replying ? (replyToId ? 'Reply to comment' : 'Add a comment') : 'Share a practice'}</h2>
+    <h2>{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? (artifactSource && !requireLocalInstructions ? 'Local instructions (optional)' : 'Instructions for the agent') : replying ? (replyToId ? 'Reply to comment' : 'Add a comment') : 'Share a practice'}</h2>
     {subjectArtifact && <p className="practice-subject">Reply to: {subjectArtifact.category && <span className={`artifact-kind-badge artifact-kind-${subjectArtifact.category}`}>{subjectArtifact.category === 'skill' ? 'Skill' : 'Bundle'}</span>} <a href={subjectArtifact.permalink}>{subjectArtifact.title}</a></p>}
     {!session?.signedIn && <p className="composer-signin"><a href={signInUrl}>Sign in</a> to {replying ? 'comment' : 'share what works for you'}.</p>}
     {session?.signedIn && <>
@@ -156,8 +156,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, commentAr
           <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} onInitialCitations={saveInitialCitations} />
         </div>
       </LexicalComposer>
-      {artifactSourceControl}
-      <div className="composer-actions"><span>{editExpired ? 'The one-hour edit window has closed.' : pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? 'Rich text and GitHub can be combined.' : editUrl ? 'Edits keep the original publication time.' : 'Mentioning a tool? Paste its URL.'}</span>{onCancel && <Button variant="outline" type="button" onClick={onCancel}>Cancel</Button>}<Button type="button" onClick={publish} disabled={busy || pendingArtifactCitation || editExpired || awaitingSourceSelection}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Post comment' : 'Publish practice'}</Button></div>
+      <div className="composer-actions"><span>{editExpired ? 'The one-hour edit window has closed.' : pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? '' : editUrl ? 'Edits keep the original publication time.' : 'Mentioning a tool? Paste its URL.'}</span>{onCancel && <Button variant="outline" type="button" onClick={onCancel}>Cancel</Button>}<Button type="button" onClick={publish} disabled={busy || pendingArtifactCitation || editExpired || awaitingSourceSelection}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Post comment' : 'Publish practice'}</Button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
     </>}
   </section>
@@ -303,6 +302,7 @@ export interface ArtifactCardItem {
   category: 'skill' | 'bundle'
   title: string
   description?: string
+  readerDescription?: string
   instructions?: string
   sourceUrl?: string
   githubOwner?: string
@@ -322,7 +322,7 @@ export interface ArtifactCardItem {
   practices?: { practice_id: string; excerpt: string; permalink: string; published_at: string }[]
 }
 
-export function ArtifactCard({ artifact, onEdit, onDelete }: { artifact: ArtifactCardItem; onEdit?: (item: ArtifactCardItem) => void; onDelete?: (id: string) => void }) {
+export function ArtifactCard({ artifact, onEdit, onDelete, isDetail = false }: { artifact: ArtifactCardItem; onEdit?: (item: ArtifactCardItem) => void; onDelete?: (id: string) => void; isDetail?: boolean }) {
   const { session } = usePublicSession()
   const dataSource = useAppDataSource()
   const [searchParams] = useSearchParams()
@@ -363,11 +363,9 @@ export function ArtifactCard({ artifact, onEdit, onDelete }: { artifact: Artifac
     <Attribution author={artifact.author} editor={artifact.editor} publishedAt={artifact.published_at || artifact.createdAt} actions={ownerActions} />
     <div className="practice-card-content">
       <h2 className="artifact-card-title"><Badge variant="secondary" className={`artifact-kind-badge artifact-kind-${artifact.category}`}>{artifact.category === 'bundle' ? 'Bundle' : 'Skill'}</Badge> {dataSource.mode === 'preview' ? <Link to={appPath}>{artifact.title}</Link> : <a href={permalink}>{artifact.title}</a>}</h2>
-      {artifact.description && <p>{artifact.description}</p>}
-      {body && <PracticeBody body={body} />}
+      {artifact.readerDescription && <p className="artifact-reader-description">{artifact.readerDescription}</p>}
+      <ArtifactMetadata key={`${artifact.id}:${artifact.sourceUrl || ''}:${artifact.description || ''}:${Boolean(artifact.readerDescription)}:${artifact.instructions || ''}`} category={artifact.category} permalink={permalink} shortPath={artifact.shortPath} sourceUrl={artifact.sourceUrl} owner={Boolean(owner)} isDetail={isDetail} hasReaderDescription={Boolean(artifact.readerDescription)} localInstructions={body && <PracticeBody body={body} />} agentDescription={artifact.description} />
       {artifact.category === 'bundle' && (artifact.practices?.length || 0) > 0 && <section className="artifact-practices-in-bundle"><h3>Practices in this setup</h3><ul>{artifact.practices?.map(practice => <li key={practice.practice_id}><Link to={practice.permalink.replace('/#', '')}>{practice.excerpt}</Link></li>)}</ul></section>}
-      <ArtifactMetadata category={artifact.category} permalink={permalink} shortPath={artifact.shortPath} sourceUrl={artifact.sourceUrl} owner={Boolean(owner)} />
-      {artifact.category === 'skill' && artifact.instructions && !artifact.sourceUrl && <p><a href={`${permalink}?download=1`}>Download SKILL.md</a></p>}
       <footer className="practice-actions">
         <div className="practice-actions-primary">
           <ReactionActions target="artifacts" id={artifact.id} likeCount={artifact.like_count ?? 0} liked={artifact.liked_by_me ?? false} useCount={artifact.use_count} used={artifact.used_by_me} hideSignInPrompt replyHref={replyHref} />

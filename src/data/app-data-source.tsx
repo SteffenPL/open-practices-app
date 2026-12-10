@@ -65,6 +65,7 @@ export function createPreviewDataSource(): AppDataSource {
     return { id: artifact.id, profileId, category: artifact.category, name: artifact.title, title: artifact.title,
       permalink: artifact.permalink, sourceUrl, githubOwner: 'adachen', githubRepo: repo, githubFolder: folder,
       description: artifact.category === 'skill' ? 'Use for focused pull request reviews.' : 'A compact review setup.',
+      readerDescription: artifact.category === 'skill' ? 'A review checklist for small pull requests.' : '',
       instructions: JSON.stringify(artifact.instructions),
       author: { id: profileId, display_name: identity.displayName },
       comment_count: artifactComments.get(artifact.id)?.filter(comment => !comment.deleted).length ?? 0,
@@ -129,7 +130,7 @@ export function createPreviewDataSource(): AppDataSource {
         .filter(comment => !comment.deleted && searchableText(comment.body).toLocaleLowerCase().includes(needle))
       const listings = previewArtifacts.filter(artifact => {
         const card = artifactCard(artifact)
-        return `${card.title} ${card.description} ${searchableText(artifact.instructions)} ${card.sourceUrl} ${card.githubOwner} ${card.githubRepo} ${card.githubFolder}`.toLocaleLowerCase().includes(needle)
+        return `${card.title} ${card.description} ${card.readerDescription} ${searchableText(artifact.instructions)} ${card.sourceUrl} ${card.githubOwner} ${card.githubRepo} ${card.githubFolder}`.toLocaleLowerCase().includes(needle)
       }).map(artifactCard)
       return jsonResponse({ practices: practices.slice(0, 20), replies: comments.slice(0, 20), listings: listings.slice(0, 20) })
     }

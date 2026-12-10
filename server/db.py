@@ -154,6 +154,7 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             title TEXT NOT NULL,
             slug TEXT NOT NULL,
             description TEXT NOT NULL DEFAULT '',
+            reader_description TEXT NOT NULL DEFAULT '',
             instructions TEXT NOT NULL DEFAULT '',
             source_url TEXT,
             github_owner TEXT,
@@ -173,6 +174,8 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         """
     )
     artifact_columns = {row[1] for row in conn.execute("PRAGMA table_info(artifacts)")}
+    if "reader_description" not in artifact_columns:
+        conn.execute("ALTER TABLE artifacts ADD COLUMN reader_description TEXT NOT NULL DEFAULT ''")
     if "editor_profile_id" not in artifact_columns:
         conn.execute("ALTER TABLE artifacts ADD COLUMN editor_profile_id TEXT")
     # Removed artifacts retain their permanent UUID but release their readable

@@ -22,6 +22,7 @@ export function ArtifactAuthoring({ profileId, artifact, category: fixedCategory
   const [composing, setComposing] = useState(Boolean(artifact) || initiallyOpen)
   const [title, setTitle] = useState(artifact?.title || '')
   const [description, setDescription] = useState(artifact?.description || '')
+  const [readerDescription, setReaderDescription] = useState(artifact?.readerDescription || '')
   const [source, setSource] = useState(artifact?.sourceUrl || '')
   const [awaitingSourceSelection, setAwaitingSourceSelection] = useState(false)
   const [needsLocalInstructions, setNeedsLocalInstructions] = useState(false)
@@ -61,6 +62,7 @@ export function ArtifactAuthoring({ profileId, artifact, category: fixedCategory
     setCategory(nextCategory)
     setTitle('')
     setDescription('')
+    setReaderDescription('')
     setSource('')
     setNeedsLocalInstructions(false)
     setAwaitingSourceSelection(false)
@@ -88,13 +90,17 @@ export function ArtifactAuthoring({ profileId, artifact, category: fixedCategory
           setDescription(candidate.description)
           setNeedsLocalInstructions(false)
         }} />}
+      {category === 'bundle' && <details className="artifact-github"><summary>Link GitHub (optional)</summary><FormField label="Public repository or folder URL">{props => <Input {...props} type="url" value={source} onChange={event => setSource(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" />}</FormField>{source && <p>Agents can use linked GitHub material as the source for current setup details.</p>}</details>}
+      <p className="text-sm font-medium">For humans</p>
       <FormField label="Title">{props => <Input {...props} required value={title} onChange={event => setTitle(event.target.value)} />}</FormField>
+      <FormField label="Description (optional)">{props => <textarea {...props} rows={3} maxLength={2000} value={readerDescription} onChange={event => setReaderDescription(event.target.value)} />}</FormField>
       {sharePath && <p className="text-sm text-muted-foreground">Short URL · {sharePath}</p>}
-      {category === 'skill' && <FormField label="Description">{props => <textarea {...props} rows={2} placeholder="When should an agent use this Skill?" value={description} onChange={event => setDescription(event.target.value)} />}</FormField>}
+      <p className="text-sm font-medium">For agents</p>
+      {category === 'skill' && <FormField label="When should an agent use this Skill?">{props => <textarea {...props} rows={2} placeholder="When should an agent use this Skill?" value={description} onChange={event => setDescription(event.target.value)} />}</FormField>}
       {category === 'bundle' && <BundlePracticePicker profileId={profileId} linked={artifact?.practices}
         selected={selectedPracticeIds} onChange={setSelectedPracticeIds} />}
-      <PracticeEditor key={artifact?.id || `new-${category}`} initialBody={artifactBody(artifact?.instructions)} artifactCategory={category} artifactTitle={title} artifactDescription={description} artifactSource={source} artifactPracticeIds={selectedPracticeIds} requireLocalInstructions={needsLocalInstructions} awaitingSourceSelection={awaitingSourceSelection} onCancel={category === 'skill' ? close : undefined}
-        artifactSourceControl={category === 'bundle' && <details className="artifact-github"><summary>Link GitHub (optional)</summary><FormField label="Public repository or folder URL">{props => <Input {...props} type="url" value={source} onChange={event => setSource(event.target.value)} placeholder="https://github.com/owner/repo/tree/main/folder" />}</FormField>{source && <p>Agents use GitHub first for the current version. Put human documentation in open-practices.md or README.md.</p>}</details>} editUrl={artifact ? `/api/artifacts/${encodeURIComponent(artifact.id)}` : undefined} onArtifactSaved={() => { setComposing(false); setError(''); notifyProfileActivity(); onSaved?.() }} onPublished={() => {}} />
+      <PracticeEditor key={artifact?.id || `new-${category}`} initialBody={artifactBody(artifact?.instructions)} artifactCategory={category} artifactTitle={title} artifactDescription={description} artifactReaderDescription={readerDescription} artifactSource={source} artifactPracticeIds={selectedPracticeIds} requireLocalInstructions={needsLocalInstructions} awaitingSourceSelection={awaitingSourceSelection} onCancel={category === 'skill' ? close : undefined}
+        editUrl={artifact ? `/api/artifacts/${encodeURIComponent(artifact.id)}` : undefined} onArtifactSaved={() => { setComposing(false); setError(''); notifyProfileActivity(); onSaved?.() }} onPublished={() => {}} />
       {category === 'bundle' && !artifact && !hasCategoryItems[category] && examples[category].length > 0 && <div className="listing-empty"><h3>Examples</h3><ul>{examples[category].map(example => <li key={example.url}><a href={example.url} target="_blank" rel="noreferrer">{example.name}</a></li>)}</ul></div>}
       {category === 'bundle' && <Button variant="outline" type="button" onClick={close}>Cancel</Button>}
       {error && <p role="alert" className="listing-error">{error}</p>}
