@@ -6,7 +6,7 @@ import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
 import { GlobalSearch } from './GlobalSearch'
 
-function AccountMenu() {
+function AccountMenu({ preview }: { preview: boolean }) {
   const { session } = usePublicSession()
   const details = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
@@ -29,6 +29,9 @@ function AccountMenu() {
 
   if (!session?.signedIn) return null
   const displayName = session.displayName?.trim() || 'Profile'
+  function closeMenu() {
+    if (details.current) details.current.open = false
+  }
   return <details className="account-dropdown" ref={details}>
     <summary className="account-trigger" aria-label={`Account profile menu, ${displayName}`}>
       <Avatar className="account-avatar" src={session.avatarUrl} name={session.displayName} />
@@ -36,9 +39,10 @@ function AccountMenu() {
       <span className="account-chevron" aria-hidden="true">⌄</span>
     </summary>
     <div className="account-panel">
-      {session.profileId && <Link to={`/profile/${encodeURIComponent(session.profileId)}`}>View profile</Link>}
-      <Link to="/settings">Settings</Link>
-      <form method="post" action="/auth/logout"><Button variant="outline" type="submit">Sign out</Button></form>
+      <Link to="/inbox" onClick={closeMenu}>Inbox</Link>
+      {session.profileId && <Link to={`/profile/${encodeURIComponent(session.profileId)}`} onClick={closeMenu}>View profile</Link>}
+      <Link to="/settings" onClick={closeMenu}>Settings</Link>
+      {!preview && <form method="post" action="/auth/logout"><Button variant="outline" type="submit">Sign out</Button></form>}
     </div>
   </details>
 }
@@ -52,7 +56,7 @@ export function Header(_props?: Record<string, never>) {
   const about = routeParams.get('about')
   const signInHref = about && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(about)
     ? `/auth/google/start?about=${encodeURIComponent(about)}`
-    : '/auth/google/start'
+    : location.pathname === '/inbox' ? '/auth/google/start?inbox=1' : '/auth/google/start'
   return (
     <header className="site-header">
       <div className="site-header-inner">
@@ -66,11 +70,12 @@ export function Header(_props?: Record<string, never>) {
           <NavLink to="/bundles">Bundles</NavLink>
           <NavLink to="/about">Welcome</NavLink>
           <NavLink to="/api">API</NavLink>
+          {(isPreview || session?.signedIn) && <NavLink className="inbox-nav-link" to="/inbox">Inbox</NavLink>}
         </nav>
         <GlobalSearch initialQuery={routeParams.get('q') || routeParams.get('url') || ''} />
         {(isPreview || session?.signedIn || !onSettings) && <nav className="site-nav" aria-label="Account">
-          {isPreview ? <><span className="site-login muted">Preview</span><NavLink className="site-login" to="/settings">Settings</NavLink></> : !session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
-          {!isPreview && session?.signedIn && <AccountMenu />}
+          {isPreview ? <span className="site-login muted">Preview</span> : !session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
+          {session?.signedIn && <AccountMenu preview={isPreview} />}
         </nav>}
       </div>
     </header>

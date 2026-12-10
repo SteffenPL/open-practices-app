@@ -201,6 +201,29 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     handler.send_json(403, {"error": "URL previews require an unrestricted read scope."})
                     return True
                 return handle_preview_routes(handler, path, query)
+        if path == "/api/inbox":
+            if handler.command not in ("GET", "HEAD"):
+                _method_not_allowed(handler, "GET, HEAD")
+                return True
+            if reader:
+                profile_id = reader["profile_id"]
+            else:
+                subject = google_login.session_owner(handler)
+                if subject is None:
+                    handler.send_json(401, {"error": "Sign in to view your inbox."})
+                    return True
+                from server.profiles import ensure_profile
+                profile_id = ensure_profile(conn, subject)["id"]
+                conn.commit()
+            from server.inbox import list_inbox
+            try:
+                result = list_inbox(conn, profile_id, query.get("cursor", [None])[0], actor=reader)
+            except ValueError as exc:
+                handler.send_json(400, {"error": str(exc)})
+                return True
+            handler.send_json(200, result)
+            return True
+
         from server.reactions import handle_routes as handle_reaction_routes
         if handle_reaction_routes(handler, conn, path, query):
             return True

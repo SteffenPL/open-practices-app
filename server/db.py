@@ -194,6 +194,9 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS bundle_practices_practice ON bundle_practices(practice_id, bundle_id)")
     _enable_artifact_discussion(conn)
+    conn.execute("CREATE INDEX IF NOT EXISTS practices_author ON practices(author_profile_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS comments_author ON practice_replies(author_profile_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS comments_reply_to ON practice_replies(reply_to_id) WHERE reply_to_id IS NOT NULL")
     if "human_selected" not in {row[1] for row in conn.execute("PRAGMA table_info(practice_reactions)")}:
         conn.execute("ALTER TABLE practice_reactions ADD COLUMN human_selected INTEGER NOT NULL DEFAULT 1")
     _migrate_github_listings(conn)

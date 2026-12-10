@@ -55,17 +55,17 @@ class GoogleLoginTests(unittest.TestCase):
         self.assertEqual(login.verified(token, login.SESSION), "simulated-google-subject")
 
     @patch.dict(os.environ, GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret")
-    def test_sign_in_returns_to_the_selected_artifact_composer(self):
-        for category in ("skill", "bundle"):
-            with self.subTest(category=category):
-                start = Request("/auth/google/start?create=" + category)
+    def test_sign_in_returns_to_the_selected_destination(self):
+        for query, target in (("create=skill", "/#/skills?new=1"), ("create=bundle", "/#/bundles?new=1"), ("inbox=1", "/#/inbox")):
+            with self.subTest(query=query):
+                start = Request("/auth/google/start?" + query)
                 login.handle_google(start, "/auth/google/start")
                 state = parse_qs(urlsplit(dict(start.response_headers)["Location"]).query)["state"][0]
                 cookies = "; ".join(value.split(";", 1)[0] for name, value in start.response_headers if name == "Set-Cookie")
                 callback = Request("/auth/google/callback?code=simulated&state=" + state, cookies)
                 with patch.object(login, "google_subject", return_value="simulated-google-subject"):
                     login.handle_google(callback, "/auth/google/callback")
-                self.assertEqual(dict(callback.response_headers)["Location"], f"/#/{category}s?new=1")
+                self.assertEqual(dict(callback.response_headers)["Location"], target)
 
     @patch.dict(os.environ, GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret")
     def test_callback_requires_valid_browser_flow(self):

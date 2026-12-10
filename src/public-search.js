@@ -7,6 +7,14 @@ import { GlobalSearch } from './components/GlobalSearch'
 const mount = document.getElementById('public-search')
 if (mount) createRoot(mount).render(createElement(GlobalSearch))
 
+const inboxLink = document.getElementById('public-inbox')
+if (inboxLink) {
+  fetch('/auth/session', { cache: 'no-store', headers: { Accept: 'application/json' } })
+    .then(response => response.ok ? response.json() : null)
+    .then(session => { inboxLink.hidden = !session?.signedIn })
+    .catch(() => {})
+}
+
 document.querySelectorAll('[data-artifact-metadata]').forEach(element => {
   const { category, permalink, shortPath, sourceUrl } = element.dataset
   const root = createRoot(element)

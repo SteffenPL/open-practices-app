@@ -145,7 +145,7 @@ def _page(title: str, body: str) -> str:
               '<nav aria-label="Open Practices"><a href="/">Practices</a>'
               '<a href="/#/skills">Skills</a><a href="/#/bundles">Bundles</a>'
               '<a href="/#/about">Welcome</a><a href="/#/api">API</a></nav>'
-              '<div id="public-search"><a href="/#/search" aria-label="Search">Search</a></div></div></header>')
+              '<div id="public-search"><a href="/#/search" aria-label="Search">Search</a></div><a id="public-inbox" href="/#/inbox" hidden>Inbox</a></div></header>')
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\"><link rel=\"stylesheet\" href=\"/artifact-theme.css\"><link rel=\"stylesheet\" href=\"/artifact.css\"><script src=\"/artifact-copy-link.js\" defer></script>"
             '<link rel="stylesheet" href="/src/theme.css"><link rel="stylesheet" href="/global-search.css"><script type="module" src="/src/public-search.js"></script>'

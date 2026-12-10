@@ -17,6 +17,7 @@ a:hover { color: #555; }
 .artifact-brand-mark { display: block; width: 2rem; height: 2rem; flex: 0 0 2rem; border-radius: 8px; }
 .artifact-nav-inner > nav { display: flex; flex: 0 0 auto; gap: clamp(.45rem, 1.3vw, 1rem); }
 .artifact-nav-inner > nav a { font-size: clamp(.7rem, .9vw, .9rem); text-decoration: none; }
+#public-inbox { font-size: .8rem; }
 #public-search { flex: 0 1 15rem; min-width: 0; margin-left: auto; }
 #public-search > a { display: inline-block; max-width: 100%; overflow: hidden; font-size: .75rem; text-overflow: clip; }
 #public-search .global-search { width: 100%; }
@@ -38,6 +39,11 @@ a:hover { color: #555; }
   .artifact-nav-inner { gap: .25rem; padding-inline: .25rem; }
   .artifact-nav-inner > nav { gap: .18rem; }
   .artifact-nav-inner > nav a { font-size: .72rem; }
+}
+@media (max-width: 400px) {
+  .artifact-nav-inner:has(#public-inbox:not([hidden])) { flex-wrap: wrap; row-gap: .15rem; padding-inline: .6rem; }
+  .artifact-nav-inner:has(#public-inbox:not([hidden])) > nav { order: 1; width: 100%; justify-content: space-between; }
+  .artifact-nav-inner:has(#public-inbox:not([hidden])) > nav a { font-size: .82rem; }
 }
 .artifact-main { width: min(680px, calc(100% - 2rem)); max-width: 680px; margin: 0 auto; padding: 2rem 0 4rem; overflow-wrap: anywhere; }
 .artifact-document, .artifact-collection { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }

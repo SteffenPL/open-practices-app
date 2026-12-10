@@ -104,6 +104,13 @@ export function createPreviewDataSource(): AppDataSource {
       if (category !== 'skill' && category !== 'bundle') return jsonResponse({ error: 'Choose Skill or Bundle.' }, 400)
       return jsonResponse({ items: previewArtifacts.filter(artifact => artifact.category === category).map(artifactCard) })
     }
+    if (method === 'GET' && path === '/api/inbox') {
+      const skill = previewArtifacts[0]
+      return jsonResponse({ items: [{
+        id: 'preview-inbox-use', kind: 'use', actorName: 'Ada Chen', targetLabel: 'your Skill “' + skill.title + '”',
+        excerpt: '', url: skill.permalink, createdAt: '2026-12-07T10:24:00.000Z',
+      }], nextCursor: null })
+    }
     if (method === 'GET' && path === '/api/search') {
       const query = (url.searchParams.get('q') ?? '').trim().replace(/\s+/g, ' ')
       if (url.searchParams.has('url')) {

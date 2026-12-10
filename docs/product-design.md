@@ -14,6 +14,8 @@ Use Lexical for rich-text editing, with neutral gray controls and focus states. 
 
 Site navigation opens the global Practices, Skills, and Bundles collections. Search follows the navigation tabs in the same row and shows matching results as readers type text or paste a URL. A comment result opens the discussion at that comment. Inline links and preview cards match the same destination. Search preserves meaningful URL paths so two tools in different folders of the same repository remain distinguishable.
 
+Signed-in contributors can open Inbox for incoming Likes, uses, comments, and replies across their linked profiles. Each activity links to the publication or comment that prompted it. Removing a reaction also removes it from the inbox.
+
 ## Profiles
 
 The profile has separate Practices, Skills, and Bundles tabs alongside Feed and Used Practices. Skill and Bundle badges appear before item titles. Feed presents publications and uses in time order as standard item cards, with the original author and item actions. Marking a Practice as used adds it to the person's profile activity.
