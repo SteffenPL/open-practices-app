@@ -177,6 +177,38 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
             conn.commit()
             handler.send_json(200, {"verified": False})
             return True
+        if path in ("/api/profile/inbox-status", "/api/inbox/open"):
+            is_open = path == "/api/inbox/open"
+            allowed = "POST" if is_open else "GET, HEAD"
+            if handler.command not in (("POST",) if is_open else ("GET", "HEAD")):
+                _method_not_allowed(handler, allowed)
+                return True
+            if handler.headers.get("Authorization") is not None:
+                handler.send_json(403, {"error": "Inbox read state is available to the signed-in human only."})
+                return True
+            if is_open and not _same_origin(handler):
+                handler.send_json(403, {"error": "Requests must come from this site."})
+                return True
+            subject = google_login.session_owner(handler)
+            if subject is None:
+                handler.send_json(401, {"error": "Sign in to view your inbox."})
+                return True
+            from server.profiles import ensure_profile
+            from server.inbox import inbox_status, open_inbox
+            if is_open:
+                conn.execute("BEGIN IMMEDIATE")
+                profile_id = ensure_profile(conn, subject)["id"]
+                result = open_inbox(conn, profile_id)
+                conn.commit()
+            else:
+                profile = conn.execute("SELECT id FROM profiles WHERE google_subject=?", (subject,)).fetchone()
+                if profile is None:
+                    handler.send_json(200, {"hasUnread": False})
+                    return True
+                profile_id = profile["id"]
+                result = inbox_status(conn, profile_id)
+            handler.send_json(200, result)
+            return True
         from server.export import handle_routes as handle_export_routes
         if handle_export_routes(handler, conn, path):
             return True

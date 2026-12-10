@@ -55,6 +55,12 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
             primary_profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS inbox_seen (
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            event_key TEXT NOT NULL,
+            stamp TEXT NOT NULL,
+            PRIMARY KEY (event_key, profile_id, stamp)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS profile_identity_preferences (
             profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
             display_name TEXT,
@@ -194,6 +200,13 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS bundle_practices_practice ON bundle_practices(practice_id, bundle_id)")
     _enable_artifact_discussion(conn)
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS forget_removed_inbox_reaction
+        AFTER DELETE ON practice_reactions BEGIN
+            DELETE FROM inbox_seen WHERE event_key =
+                'reaction:' || OLD.target_type || ':' || OLD.target_id || ':' || OLD.profile_id || ':' || OLD.reaction;
+        END
+    """)
     conn.execute("CREATE INDEX IF NOT EXISTS practices_author ON practices(author_profile_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS comments_author ON practice_replies(author_profile_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS comments_reply_to ON practice_replies(reply_to_id) WHERE reply_to_id IS NOT NULL")

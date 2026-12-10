@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
+import { INBOX_OPENED_EVENT } from '../auth/useInboxStatus'
 import { Button } from '../components/ui/button'
 import './inbox.css'
 
@@ -31,7 +32,7 @@ function ActivityList() {
   const [error, setError] = useState('')
   const request = useRef<AbortController | null>(null)
 
-  const load = useCallback(async (after: string | null) => {
+  const load = useCallback(async (after: string | null, acknowledge = false) => {
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
@@ -39,12 +40,14 @@ function ActivityList() {
     setError('')
     try {
       const query = after ? `?cursor=${encodeURIComponent(after)}` : ''
-      const response = await dataSource.request(`/api/inbox${query}`, {
+      const response = await dataSource.request(acknowledge ? '/api/inbox/open' : `/api/inbox${query}`, {
+        method: acknowledge ? 'POST' : 'GET',
         cache: 'no-store', headers: { Accept: 'application/json' }, signal: controller.signal,
       })
       if (!response.ok) throw new Error('Could not load your inbox.')
       const payload: InboxResponse = await response.json()
       if (controller.signal.aborted) return
+      if (acknowledge) window.dispatchEvent(new Event(INBOX_OPENED_EVENT))
       setItems(current => {
         if (!after) return payload.items
         const seen = new Set(current.map(item => item.id))
@@ -59,7 +62,7 @@ function ActivityList() {
   }, [dataSource])
 
   useEffect(() => {
-    void load(null)
+    void load(null, true)
     return () => request.current?.abort()
   }, [load])
 
@@ -75,7 +78,7 @@ function ActivityList() {
     </ol>}
     {loading && !items.length && <p role="status">Loading inbox…</p>}
     {!loading && !error && !items.length && <p className="inbox-empty">No activity yet.</p>}
-    {error ? <div className="inbox-error" role="alert"><p>{error}</p><Button type="button" variant="outline" onClick={() => void load(cursor)}>Retry</Button></div>
+    {error ? <div className="inbox-error" role="alert"><p>{error}</p><Button type="button" variant="outline" onClick={() => void load(cursor, !cursor)}>Retry</Button></div>
       : cursor && <div className="inbox-more"><Button type="button" variant="outline" disabled={loading} onClick={() => void load(cursor)}>{loading ? 'Loading…' : 'Load more'}</Button></div>}
   </>
 }

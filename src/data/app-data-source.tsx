@@ -37,6 +37,7 @@ function parsedBody(init?: RequestInit): Record<string, unknown> {
 }
 
 export function createPreviewDataSource(): AppDataSource {
+  let inboxUnread = true
   let scenario: FeedPreviewScenario = 'typical'
   const listeners = new Set<() => void>()
   const allItems = allPreviewPractices()
@@ -104,7 +105,10 @@ export function createPreviewDataSource(): AppDataSource {
       if (category !== 'skill' && category !== 'bundle') return jsonResponse({ error: 'Choose Skill or Bundle.' }, 400)
       return jsonResponse({ items: previewArtifacts.filter(artifact => artifact.category === category).map(artifactCard) })
     }
-    if (method === 'GET' && path === '/api/inbox') {
+    if (method === 'GET' && path === '/api/profile/inbox-status') return jsonResponse({ hasUnread: inboxUnread })
+    const openingInbox = method === 'POST' && path === '/api/inbox/open'
+    if (openingInbox || (method === 'GET' && path === '/api/inbox')) {
+      if (openingInbox) inboxUnread = false
       const skill = previewArtifacts[0]
       return jsonResponse({ items: [{
         id: 'preview-inbox-use', kind: 'use', actorName: 'Ada Chen', targetLabel: 'your Skill “' + skill.title + '”',

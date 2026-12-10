@@ -7,22 +7,36 @@ const records = [
 
 test('inbox lists activity newest first and loads another cursor page', async ({ page }) => {
   const requests: string[] = []
+  let hasUnread = true
+  let releaseOpen!: () => void
+  const openGate = new Promise<void>(resolve => { releaseOpen = resolve })
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer' } }))
+  await page.route('**/api/profile/inbox-status', route => route.fulfill({ json: { hasUnread } }))
   await page.route('**/api/inbox**', async route => {
+    if (route.request().method() === 'POST') {
+      requests.push('open')
+      await openGate
+      hasUnread = false
+      return route.fulfill({ json: { items: records.slice(0, 1), nextCursor: 'older-page' } })
+    }
     const url = new URL(route.request().url())
     requests.push(url.searchParams.get('cursor') || 'first')
     if (url.searchParams.has('cursor')) return route.fulfill({ json: { items: [records[1]], nextCursor: null } })
     return route.fulfill({ json: { items: records.slice(0, 1), nextCursor: 'older-page' } })
   })
   await page.goto('/#/inbox')
+  await expect(page.locator('.account-notification-dot')).toBeVisible()
+  await expect(page.locator('summary.account-trigger')).toHaveAttribute('aria-label', /unread inbox activity/)
+  releaseOpen()
   await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.locator('.account-notification-dot')).toHaveCount(0)
   await expect(page.getByText('Ada commented on Review a patch')).toBeVisible()
   await expect(page.getByRole('link', { name: /Ada commented on Review a patch/ })).toHaveAttribute('href', '#/practices/practice-1?reply=comment-1')
   await expect(page.getByRole('button', { name: 'Load more' })).toBeVisible()
   await page.getByRole('button', { name: 'Load more' }).click()
   await expect(page.getByText('Grace used Release Bundle')).toBeVisible()
-  expect(requests[0]).toBe('first')
-  expect(requests.filter(cursor => cursor !== 'first')).toEqual(['older-page'])
+  expect(requests).toContain('open')
+  expect(requests.filter(request => request !== 'open')).toEqual(['older-page'])
   if (page.viewportSize()!.width <= 600) {
     await expect(page.locator('.inbox-nav-link')).toBeHidden()
   } else {
@@ -33,6 +47,7 @@ test('inbox lists activity newest first and loads another cursor page', async ({
 test('mobile account menu links to inbox and signed-out inbox offers sign in', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 850 })
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer' } }))
+  await page.route('**/api/profile/inbox-status', route => route.fulfill({ json: { hasUnread: false } }))
   await page.route('**/api/inbox**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   await page.goto('/#/inbox')
   await expect(page.getByText('No activity yet.')).toBeVisible()
@@ -49,8 +64,17 @@ test('mobile account menu links to inbox and signed-out inbox offers sign in', a
 
 test('inbox retries failed requests and keeps older page retries on the same cursor', async ({ page }) => {
   let cursorAttempts = 0
+  let failOpen = true
+  let releaseOpen!: () => void
+  const openGate = new Promise<void>(resolve => { releaseOpen = resolve })
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer' } }))
+  await page.route('**/api/profile/inbox-status', route => route.fulfill({ json: { hasUnread: true } }))
   await page.route('**/api/inbox**', async route => {
+    if (route.request().method() === 'POST') {
+      await openGate
+      if (failOpen) return route.fulfill({ status: 503, json: { error: 'Try again.' } })
+      return route.fulfill({ json: { items: [records[0]], nextCursor: 'older-page' } })
+    }
     const url = new URL(route.request().url())
     if (url.searchParams.has('cursor')) {
       cursorAttempts += 1
@@ -60,6 +84,13 @@ test('inbox retries failed requests and keeps older page retries on the same cur
     return route.fulfill({ json: { items: [records[0]], nextCursor: 'older-page' } })
   })
   await page.goto('/#/inbox')
+  await expect(page.locator('.account-notification-dot')).toBeVisible()
+  releaseOpen()
+  await expect(page.getByRole('alert')).toContainText('Could not load your inbox.')
+  await expect(page.locator('.account-notification-dot')).toBeVisible()
+  failOpen = false
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.locator('.account-notification-dot')).toHaveCount(0)
   await page.getByRole('button', { name: 'Load more' }).click()
   await expect(page.getByRole('alert')).toContainText('Could not load your inbox.')
   await page.getByRole('button', { name: 'Retry' }).click()

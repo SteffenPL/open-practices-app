@@ -34,9 +34,9 @@ class InboxApiTests(unittest.TestCase):
         self.temp.cleanup()
         os.environ.pop("OPEN_PRACTICES_DB", None)
 
-    def request(self, method, path, data=None, *, cookie=None, bearer=None):
+    def request(self, method, path, data=None, *, cookie=None, bearer=None, origin=None):
         raw = None if data is None else json.dumps(data).encode()
-        headers = {"Origin": self.base}
+        headers = {"Origin": origin or self.base}
         if cookie:
             headers["Cookie"] = cookie
         if bearer:
@@ -108,6 +108,68 @@ class InboxApiTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/inbox", bearer=token["token"])[0], 200)
         self.assertEqual(self.request("GET", "/api/inbox", bearer="invalid")[0], 401)
         self.assertEqual(self.request("POST", "/api/inbox", cookie=self.owner_cookie)[0], 405)
+
+    def test_open_marks_activity_seen_but_get_and_tokens_do_not(self):
+        _, practice = self.request("POST", "/api/practices", {"body": self.body}, cookie=self.owner_cookie)
+        practice_id = practice["item"]["id"]
+        self.request("POST", f"/api/practices/{practice_id}/like", cookie=self.actor_cookie)
+        self.assertEqual(self.request("GET", "/api/profile/inbox-status", cookie=self.owner_cookie),
+                         (200, {"hasUnread": True}))
+        _, token = self.request("POST", "/api/tokens", {
+            "tier": "read-only", "userScope": "own", "contentScope": "all"
+        }, cookie=self.owner_cookie)
+        self.assertEqual(self.request("GET", "/api/inbox", bearer=token["token"])[0], 200)
+        self.assertEqual(self.request("GET", "/api/profile/inbox-status", cookie=self.owner_cookie)[1], {"hasUnread": True})
+        opened = self.request("POST", "/api/inbox/open", cookie=self.owner_cookie)
+        self.assertEqual(opened[0], 200)
+        self.assertEqual(opened[1]["items"][0]["kind"], "like")
+        self.assertEqual(self.request("GET", "/api/profile/inbox-status", cookie=self.owner_cookie)[1], {"hasUnread": False})
+        self.assertEqual(self.request("POST", "/api/inbox/open", bearer=token["token"])[0], 403)
+        self.assertEqual(self.request("POST", "/api/inbox/open", cookie=self.owner_cookie, origin="https://other.example")[0], 403)
+
+    def test_reapplied_reaction_is_unread_after_it_was_opened(self):
+        _, practice = self.request("POST", "/api/practices", {"body": self.body}, cookie=self.owner_cookie)
+        path = f"/api/practices/{practice['item']['id']}/like"
+        self.request("POST", path, cookie=self.actor_cookie)
+        self.request("POST", "/api/inbox/open", cookie=self.owner_cookie)
+        self.assertEqual(self.request("GET", "/api/profile/inbox-status", cookie=self.owner_cookie)[1], {"hasUnread": False})
+        self.request("DELETE", path, cookie=self.actor_cookie)
+        self.request("POST", path, cookie=self.actor_cookie)
+        self.assertEqual(self.request("GET", "/api/profile/inbox-status", cookie=self.owner_cookie)[1], {"hasUnread": True})
+
+    def test_read_state_survives_linked_login_and_primary_switch(self):
+        from server import google_login
+        from server.db import get_db
+
+        sibling_cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "inbox-sibling", 3600)
+        _, practice = self.request("POST", "/api/practices", {"body": self.body}, cookie=self.owner_cookie)
+        self.request("POST", f"/api/practices/{practice['item']['id']}/like", cookie=self.actor_cookie)
+        _, sibling_practice = self.request("POST", "/api/practices", {"body": self.body}, cookie=sibling_cookie)
+        sibling_id = sibling_practice["item"]["author"]["id"]
+
+        conn = get_db()
+        owner_id = practice["item"]["author"]["id"]
+        conn.execute("INSERT INTO profile_group_members(profile_id,primary_profile_id) VALUES(?,?)", (owner_id, owner_id))
+        conn.execute("INSERT INTO profile_group_members(profile_id,primary_profile_id) VALUES(?,?)", (sibling_id, owner_id))
+        conn.commit()
+        conn.close()
+
+        self.assertEqual(self.request("GET", "/api/profile/inbox-status", cookie=sibling_cookie)[1], {"hasUnread": True})
+        self.request("POST", "/api/inbox/open", cookie=self.owner_cookie)
+        self.assertEqual(self.request("GET", "/api/profile/inbox-status", cookie=sibling_cookie)[1], {"hasUnread": False})
+
+        conn = get_db()
+        conn.execute("UPDATE profile_group_members SET primary_profile_id=? WHERE profile_id IN (?,?)",
+                     (sibling_id, owner_id, sibling_id))
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.request("GET", "/api/profile/inbox-status", cookie=sibling_cookie)[1], {"hasUnread": False})
+
+        conn = get_db()
+        conn.execute("DELETE FROM profile_group_members WHERE profile_id=?", (owner_id,))
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.request("GET", "/api/profile/inbox-status", cookie=sibling_cookie)[1], {"hasUnread": False})
 
     def test_human_inbox_includes_linked_profiles_but_token_uses_original_owner(self):
         from server import google_login

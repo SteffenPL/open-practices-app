@@ -29,8 +29,7 @@ describe('public session navigation', () => {
     expect(signOut.closest('form')?.getAttribute('action')).toBe('/auth/logout')
     expect(signOut.closest('form')?.getAttribute('method')).toBe('post')
     expect(screen.queryByLabelText('Display name')).toBeNull()
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock.mock.calls.map(call => call[0])).toContain('/auth/session')
+    expect(fetchMock.mock.calls.map(call => call[0]).sort()).toEqual(['/api/practices', '/api/profile/inbox-status', '/auth/session'])
   })
 
   it('keeps an about subject in the shared header sign-in link', async () => {

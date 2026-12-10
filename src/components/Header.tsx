@@ -4,9 +4,10 @@ import { useEffect, useRef } from 'react'
 import { Link, NavLink, useLocation, useMatch } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
+import { useInboxStatus } from '../auth/useInboxStatus'
 import { GlobalSearch } from './GlobalSearch'
 
-function AccountMenu({ preview }: { preview: boolean }) {
+function AccountMenu({ preview, hasUnread }: { preview: boolean; hasUnread: boolean }) {
   const { session } = usePublicSession()
   const details = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
@@ -33,8 +34,11 @@ function AccountMenu({ preview }: { preview: boolean }) {
     if (details.current) details.current.open = false
   }
   return <details className="account-dropdown" ref={details}>
-    <summary className="account-trigger" aria-label={`Account profile menu, ${displayName}`}>
-      <Avatar className="account-avatar" src={session.avatarUrl} name={session.displayName} />
+    <summary className="account-trigger" aria-label={`Account profile menu, ${displayName}${hasUnread ? ', unread inbox activity' : ''}`}>
+      <span className="account-avatar-indicator">
+        <Avatar className="account-avatar" src={session.avatarUrl} name={session.displayName} />
+        {hasUnread && <span className="account-notification-dot" aria-hidden="true" />}
+      </span>
       <span className="account-trigger-label">{displayName}</span>
       <span className="account-chevron" aria-hidden="true">⌄</span>
     </summary>
@@ -50,6 +54,7 @@ function AccountMenu({ preview }: { preview: boolean }) {
 export function Header(_props?: Record<string, never>) {
   const { session } = usePublicSession()
   const isPreview = useAppDataSource().mode === 'preview'
+  const hasUnread = useInboxStatus()
   const location = useLocation()
   const onSettings = useMatch('/settings')
   const routeParams = new URLSearchParams(location.search)
@@ -75,7 +80,7 @@ export function Header(_props?: Record<string, never>) {
         <GlobalSearch initialQuery={routeParams.get('q') || routeParams.get('url') || ''} />
         {(isPreview || session?.signedIn || !onSettings) && <nav className="site-nav" aria-label="Account">
           {isPreview ? <span className="site-login muted">Preview</span> : !session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
-          {session?.signedIn && <AccountMenu preview={isPreview} />}
+          {session?.signedIn && <AccountMenu preview={isPreview} hasUnread={hasUnread} />}
         </nav>}
       </div>
     </header>

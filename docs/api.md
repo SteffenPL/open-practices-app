@@ -30,6 +30,8 @@ For example, to read a Skill by Joi, trust Joi and choose a user scope that incl
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/inbox` | Incoming activity, newest first. A browser session includes linked profiles. A bot token reads activity on its original owner’s contributions within its read scope. Pass `nextCursor` as `cursor` for the next page. |
+| GET | `/api/profile/inbox-status` | Returns `hasUnread` for the signed-in person. |
+| POST | `/api/inbox/open` | Opens the first page and marks current inbox activity as seen. Requires a same-origin browser session. |
 | GET | `/api/practices` | Newest public Practices. When `has_more` is true, pass the last result’s `published_at` as `before` and its `id` as `before_id`. |
 | GET | `/api/practices/{id}/context` | Public, sign-in-free context for a coding session: rendered text, current attribution, timestamps, absolute permalink, source URLs, image references and links to the discussion and parent context. |
 | POST | `/api/practices` | Publish a Practice. Supply `parent_practice_id` to publish a Reply to a Practice. |
