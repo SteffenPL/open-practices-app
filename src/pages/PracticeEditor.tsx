@@ -1,6 +1,5 @@
 import { Badge } from '../components/ui/badge'
 import { ArtifactMetadata } from '../components/ArtifactMetadata'
-import { useEditWindow } from './useEditWindow'
 import { Button } from '../components/ui/button'
 import { Avatar } from '../components/ui/avatar'
 import { notifyProfileActivity } from './useProfileRevision'
@@ -74,7 +73,7 @@ function BodyStatePlugin({ onChange, onEditor, onInitialCitations }: { onChange:
   return <OnChangePlugin onChange={(state) => onChange(state)} />
 }
 
-export function PracticeEditor({ onPublished, discussionId, replyToId, commentArtifactId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, editExpired = false, artifactCategory, artifactTitle, artifactDescription, artifactReaderDescription, artifactSource, artifactPracticeIds, requireLocalInstructions, awaitingSourceSelection, onCancel, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; commentArtifactId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; editExpired?: boolean; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactReaderDescription?: string; artifactSource?: string; artifactPracticeIds?: string[]; requireLocalInstructions?: boolean; awaitingSourceSelection?: boolean; onCancel?: () => void; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
+export function PracticeEditor({ onPublished, discussionId, replyToId, commentArtifactId, parentPracticeId, subjectArtifact, sourceUrl, initialBody, editUrl, artifactCategory, artifactTitle, artifactDescription, artifactReaderDescription, artifactSource, artifactPracticeIds, requireLocalInstructions, awaitingSourceSelection, onCancel, onArtifactSaved }: { onPublished: (item: PracticeItem | ReplyItem) => void; discussionId?: string; replyToId?: string; commentArtifactId?: string; parentPracticeId?: string; subjectArtifact?: ArtifactSubject | null; sourceUrl?: string; initialBody?: Record<string, unknown>; editUrl?: string; artifactCategory?: 'skill'|'bundle'; artifactTitle?: string; artifactDescription?: string; artifactReaderDescription?: string; artifactSource?: string; artifactPracticeIds?: string[]; requireLocalInstructions?: boolean; awaitingSourceSelection?: boolean; onCancel?: () => void; onArtifactSaved?: (item: {id:string;slug:string;title:string;category:string})=>void }) {
   const { session } = usePublicSession()
   const dataSource = useAppDataSource()
   const [state, setState] = useState<EditorState | null>(null)
@@ -98,7 +97,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, commentAr
     ? `/auth/google/start?about=${encodeURIComponent(subjectArtifact.id)}`
     : parentPracticeId ? `/auth/google/start?parent=${encodeURIComponent(parentPracticeId)}` : '/auth/google/start'
   async function publish() {
-    if (!session?.signedIn || editExpired || awaitingSourceSelection) return
+    if (!session?.signedIn || awaitingSourceSelection) return
     const currentState = editorRef.current?.getEditorState() ?? state
     if (!currentState) return
     if (hasPendingArtifactCitation(currentState)) {
@@ -156,7 +155,7 @@ export function PracticeEditor({ onPublished, discussionId, replyToId, commentAr
           <BodyStatePlugin onChange={setState} onEditor={(editor) => { editorRef.current = editor }} onInitialCitations={saveInitialCitations} />
         </div>
       </LexicalComposer>
-      <div className="composer-actions"><span>{editExpired ? 'The one-hour edit window has closed.' : pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? '' : editUrl ? 'Edits keep the original publication time.' : 'Mentioning a tool? Paste its URL.'}</span>{onCancel && <Button variant="outline" type="button" onClick={onCancel}>Cancel</Button>}<Button type="button" onClick={publish} disabled={busy || pendingArtifactCitation || editExpired || awaitingSourceSelection}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Post comment' : 'Publish practice'}</Button></div>
+      <div className="composer-actions"><span>{pendingArtifactCitation ? 'Resolving artifact link…' : artifactCategory ? '' : editUrl ? 'Edits keep the original publication time.' : 'Mentioning a tool? Paste its URL.'}</span>{onCancel && <Button variant="outline" type="button" onClick={onCancel}>Cancel</Button>}<Button type="button" onClick={publish} disabled={busy || pendingArtifactCitation || awaitingSourceSelection}>{busy ? (editUrl ? 'Saving…' : 'Publishing…') : artifactCategory ? (editUrl ? 'Save changes' : 'Publish artifact') : editUrl ? 'Save changes' : replying ? 'Post comment' : 'Publish practice'}</Button></div>
       {error && <p className="composer-error" role="alert">{error}</p>}
     </>}
   </section>
@@ -247,13 +246,11 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
   const owner = session?.signedIn && (session.profileId === original.author.id || session.ownedProfileIds?.includes(original.author.id))
   const commentCount = commentCountOverride ?? item.reply_count ?? 0
   const editableOwner = Boolean(owner && !item.deleted && dataSource.mode !== 'preview')
-  const windowOpen = useEditWindow(editableOwner ? item.edit_until : undefined)
   const [editing, setEditing] = useState(false)
   useEffect(() => setItem(original), [original])
   useEffect(() => {
-    const canStartEdit = Date.now() < Date.parse(item.edit_until ?? '')
-    setEditing(alreadyEditing => initialEditing && editableOwner && (alreadyEditing || canStartEdit))
-  }, [initialEditing, editableOwner, item.edit_until])
+    setEditing(initialEditing && editableOwner)
+  }, [initialEditing, editableOwner])
   async function remove() {
     if (!window.confirm('Delete this Practice? Its public text and images will be removed.')) return
     const response = await dataSource.request(`/api/practices/${item.id}`, { method: 'DELETE', credentials: 'same-origin' })
@@ -263,7 +260,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
     setItem({ ...item, body: null, deleted: true })
   }
   const ownerActions = owner && !item.deleted ? <>
-    {editableOwner && (windowOpen || editing) && <button type="button" onClick={() => {
+    {editableOwner && <button type="button" onClick={() => {
       const next = !editing
       setEditing(next)
       onEditingChange?.(next)
@@ -277,7 +274,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
     {!!item.bundle_links?.length && <p className="practice-parent-preview">Used in {item.bundle_links.map((bundle, index) =>
       <span key={bundle.id}>{index > 0 && ', '}<Link to={bundle.permalink}>{bundle.title}</Link></span>)}</p>}
     <div className="practice-card-content">
-    {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && editableOwner && item.body ? <PracticeEditor editExpired={!windowOpen} initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false); onEditingChange?.(false) }} /> : <PracticeBody body={item.body} />}
+    {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && editableOwner && item.body ? <PracticeEditor initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false); onEditingChange?.(false) }} /> : <PracticeBody body={item.body} />}
     {(item.parent_preview || item.parent_permalink) && <aside className="practice-parent-preview"><span className="practice-parent-label">Reply to this Practice</span><Link className="practice-parent-title" to={(item.parent_preview?.permalink || item.parent_permalink || '').replace('/#', '')}>{item.parent_preview?.title || 'Original Practice'}</Link>{item.parent_preview?.body && <div className="practice-parent-excerpt"><PracticeBody body={item.parent_preview.body} /></div>}</aside>}
     {item.subject && <aside className="practice-parent-preview practice-subject-preview"><span className="practice-parent-label">Reply to</span>{dataSource.mode === 'preview'
       ? <Link className="practice-parent-title" to={`/artifacts/${encodeURIComponent(item.subject.id)}`}>{item.subject.category && <span className={`artifact-kind-badge artifact-kind-${item.subject.category}`}>{item.subject.category === 'skill' ? 'Skill' : 'Bundle'}</span>} {item.subject.title}{item.subject.removed ? ' (removed)' : ''}</Link>

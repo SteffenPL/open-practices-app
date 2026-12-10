@@ -41,7 +41,7 @@ describe('Practice feed', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<PublicSessionContext.Provider value={{ session: { signedIn: true, loginAvailable: true, profileId: 'profile-1' }, loading: false, refresh: async () => {} }}><MemoryRouter><TimelineFeed /></MemoryRouter></PublicSessionContext.Provider>)
     expect(await screen.findByText('My practice.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(await screen.findByText('No practices shared yet.')).toBeTruthy()
     expect(fetchMock).toHaveBeenLastCalledWith(`/api/practices/${id}`, { method: 'DELETE', credentials: 'same-origin' })

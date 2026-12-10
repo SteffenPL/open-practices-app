@@ -32,7 +32,7 @@ test('dismissing one preview keeps both inline links through publish and edit', 
   await expect(post.locator('.link-gallery-card')).toHaveCount(1)
 })
 
-test('the original edit deadline applies to open cards and direct edit links', async ({ page }) => {
+test('authors can keep editing a Practice and its comments past the former cutoff', async ({ page }) => {
   const published = new Date('2026-01-10T12:00:00Z')
   const deadline = new Date('2026-01-10T13:00:00Z')
   await page.clock.install({ time: new Date(deadline.getTime() - 30000) })
@@ -50,11 +50,11 @@ test('the original edit deadline applies to open cards and direct edit links', a
   await expect(page.getByText('Mentioning a tool? Paste its URL.')).toBeVisible()
   await page.locator('.practice-card').getByRole('button', { name: 'Edit', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled()
-  await page.clock.fastForward(30000)
-  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(2)
+  await page.clock.fastForward(60000)
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(2)
+  await page.goto('/#/practices/p1?edit=1')
   await page.reload()
-  await expect(page.locator('.practice-card').getByText('A tool I tried.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
+  await expect(page.locator('.practice-card').getByRole('button', { name: 'Save changes' })).toBeEnabled()
 })

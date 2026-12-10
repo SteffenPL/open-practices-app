@@ -28,7 +28,7 @@ export function AboutPage() {
     </section>
     <section className="grid max-w-2xl gap-2">
       <h2 className="m-0 text-xl font-semibold">Join the discussion</h2>
-      <p>Choose <strong>Comment</strong> to ask a question, or <strong>Reply</strong> to publish a Practice about your own variation. Mark something <strong>Use it</strong> when it’s part of your workflow. You can edit your Practices and comments for an hour after publishing.</p>
+      <p>Choose <strong>Comment</strong> to ask a question, or <strong>Reply</strong> to publish a Practice about your own variation. Mark something <strong>Use it</strong> when it’s part of your workflow. You can edit your Practices and comments at any time after publishing.</p>
     </section>
     <section className="grid max-w-2xl justify-items-start gap-3">
       <h2 className="m-0 text-xl font-semibold">Use a Skill in a session</h2>

@@ -7,23 +7,12 @@ import uuid
 import base64
 import binascii
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 
-EDIT_WINDOW = timedelta(hours=1)
 MAX_IMAGE_BYTES = 3_000_000
 MAX_DOCUMENT_BYTES = 10_000_000  # Includes base64-encoded attachments.
-
-
-def edit_deadline(published_at: str) -> str | None:
-    try:
-        published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if published.tzinfo is None:
-        published = published.replace(tzinfo=timezone.utc)
-    return (published + EDIT_WINDOW).isoformat(timespec="milliseconds")
 
 
 def now_iso() -> str:
@@ -244,7 +233,7 @@ def _practice_dto(row) -> dict:
     return {
         "id": row["id"],
         "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
-        "edit_until": edit_deadline(row["published_at"]),
+        "edit_until": None,
         "published_at": row["published_at"],
         "updated_at": row["updated_at"],
         "reply_count": row["reply_count"] if "reply_count" in row.keys() else 0,
@@ -291,7 +280,7 @@ def _reply_dto(row) -> dict:
     route = "artifacts" if artifact_id else "practices"
     return {
         "id": row["id"], "practice_id": row["practice_id"], "artifact_id": artifact_id, "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
-        "edit_until": edit_deadline(row["published_at"]),
+        "edit_until": None,
         "published_at": row["published_at"], "updated_at": row["updated_at"],
         "permalink": f"/#/{route}/{parent}?reply={row['id']}" if parent else None,
         "reply_to_id": row["reply_to_id"],
@@ -356,28 +345,27 @@ def _writable_profiles(conn, profile_id, actor):
 
 
 def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner_id: str, body: dict, actor=None) -> tuple[int, dict | None]:
-    """Atomically update an owner contribution before its original one-hour deadline."""
+    """Atomically update an owner contribution without changing its publication time."""
     if kind not in ("practice", "reply"):
         raise ValueError("Unknown contribution type.")
     table, fetch, key = ("practices", get_practice, "id") if kind == "practice" else ("practice_replies", get_reply, "id")
     owner_column = "author_profile_id"
     owners = _writable_profiles(conn, owner_id, actor)
-    row = conn.execute(f"SELECT {owner_column}, published_at, deleted_at FROM {table} WHERE {key}=?", (item_id,)).fetchone()
+    row = conn.execute(f"SELECT {owner_column}, deleted_at FROM {table} WHERE {key}=?", (item_id,)).fetchone()
     if row is None or row[owner_column] not in owners:
         return 404, None
     if row["deleted_at"] is not None:
         return 404, None
     serialized = validate_body(body, "Practice" if kind == "practice" else "Comment")
-    cutoff = (datetime.now(timezone.utc) - EDIT_WINDOW).isoformat(timespec="microseconds").replace("+00:00", "Z")
     updated = now_iso()
     cursor = conn.execute(
-        f"UPDATE {table} SET body=?, updated_at=?, editor_actor_type=?, editor_bot_id=?, editor_profile_id=? WHERE {key}=? AND {owner_column}=? AND deleted_at IS NULL AND julianday(published_at)>julianday(?)",
+        f"UPDATE {table} SET body=?, updated_at=?, editor_actor_type=?, editor_bot_id=?, editor_profile_id=? WHERE {key}=? AND {owner_column}=? AND deleted_at IS NULL",
         (serialized, updated, "bot" if actor and actor.get("actor_type") == "bot" else "human",
          actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None,
-         owner_id, item_id, row["author_profile_id"], cutoff),
+         owner_id, item_id, row["author_profile_id"]),
     )
     if cursor.rowcount != 1:
-        return 409, None
+        return 404, None
     return 200, fetch(conn, item_id)
 
 

@@ -60,7 +60,7 @@ For a publication or edit, send JSON with an editable Lexical document under `bo
 }
 ```
 
-A successful publication returns HTTP 201, with the public ID and permalink under `item`. Edits use the original publication time and return HTTP 409 when the hour has elapsed. A deleted Practice’s permalink retains its discussion.
+A successful publication returns HTTP 201, with the public ID and permalink under `item`. Authors can edit Practices and comments at any time. Edits preserve the original publication time. The API returns `null` for `edit_until`. A deleted Practice’s permalink retains its discussion.
 
 “Use in coding session” on a Practice opens its context endpoint. Callers can fetch that JSON without credentials; its `links.discussion` points to the flat discussion endpoint, and `links.parent_context` and `links.parent_discussion` are present when a parent exists. `permalink` and `parent_permalink` are absolute public URLs. `source_urls` and `image_references` are references only: fetching context does not download or install resources. For a deleted Practice, the context response keeps attribution, timestamps and permalink but returns empty `text`, `source_urls` and `image_references`.
 

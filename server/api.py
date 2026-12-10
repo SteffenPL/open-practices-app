@@ -395,8 +395,6 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                                 item = get_practice(conn, item_id) if kind == "practice" else get_reply(conn, item_id)
                             conn.commit()
                             handler.send_json(200, {"item": item})
-                        elif status == 409:
-                            handler.send_json(409, {"error": "The one-hour edit window has closed."})
                         else:
                             handler.send_json(status, {"error": "Contribution not found or not owned by this profile."})
                     else:

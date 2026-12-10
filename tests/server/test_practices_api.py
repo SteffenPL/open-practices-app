@@ -7,7 +7,6 @@ import unittest
 import urllib.error
 import urllib.request
 from unittest.mock import patch
-from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -426,7 +425,7 @@ class PracticesApiTests(unittest.TestCase):
         self.assertEqual(self.request("GET", f"/api/profile/{practice['item']['author']['id']}/listings?category=skill")[1]["items"][0]["author"]["display_name"], listed["item"]["author"]["display_name"])
         self.assertEqual(self.request("DELETE", f"/api/listings/{listing_id}", bearer=token["token"])[0], 200)
 
-    def test_patch_is_owner_only_and_original_one_hour_window_survives_edits(self):
+    def test_owners_can_edit_old_practices_and_comments(self):
         from server import google_login
         from server.db import get_db
         cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "edit-owner", 3600)
@@ -444,38 +443,19 @@ class PracticesApiTests(unittest.TestCase):
         self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}/replies/{reply['item']['id']}", {"body": changed}, cookie)[0], 200)
         conn = get_db()
         conn.execute("UPDATE practices SET published_at='2000-01-01T00:00:00.000Z' WHERE id=?", (practice_id,))
+        reply_id = reply["item"]["id"]
+        conn.execute("UPDATE practice_replies SET published_at='2000-01-01T00:00:00.000Z' WHERE id=?", (reply_id,))
         conn.commit(); conn.close()
         _, actions = self.request("GET", f"/api/practices/{practice_id}?actions=1", cookie=cookie)
-        self.assertFalse(actions["item"]["viewer_can_edit"])
+        self.assertTrue(actions["item"]["viewer_can_edit"])
+        self.assertIsNone(actions["item"]["edit_until"])
         self.assertTrue(actions["item"]["viewer_can_delete"])
-        self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}", {"body": changed}, cookie)[0], 409)
+        for path in (f"/api/practices/{practice_id}", f"/api/practices/{practice_id}/replies/{reply_id}"):
+            status, edited = self.request("PATCH", path, {"body": changed}, cookie)
+            self.assertEqual(status, 200)
+            self.assertIsNone(edited["item"]["edit_until"])
+            self.assertEqual(edited["item"]["published_at"], "2000-01-01T00:00:00.000Z")
         self.assertEqual(self.request("PATCH", f"/api/practices/{reply['item']['practice_id']}/replies/{reply['item']['id']}", {"body": {}}, other_cookie)[0], 404)
-
-    def test_patch_is_allowed_just_before_cutoff_and_rejected_at_cutoff(self):
-        from server import google_login, practices
-        from server.db import get_db
-        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "cutoff-owner", 3600)
-        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "A."}]}]}}
-        _, result = self.request("POST", "/api/practices", {"body": body}, cookie)
-        practice_id = result["item"]["id"]
-        conn = get_db()
-        conn.execute("UPDATE practices SET published_at='2026-12-07T12:00:00.000Z' WHERE id=?", (practice_id,))
-        conn.commit(); conn.close()
-        real_datetime = practices.datetime
-
-        class FrozenDateTime(datetime):
-            current = datetime(2026, 12, 7, 12, 59, 59, tzinfo=timezone.utc)
-            @classmethod
-            def now(cls, tz=None):
-                return cls.current.astimezone(tz) if tz else cls.current
-
-        try:
-            practices.datetime = FrozenDateTime
-            self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}", {"body": body}, cookie)[0], 200)
-            FrozenDateTime.current = datetime(2026, 12, 7, 13, 0, 0, tzinfo=timezone.utc)
-            self.assertEqual(self.request("PATCH", f"/api/practices/{practice_id}", {"body": body}, cookie)[0], 409)
-        finally:
-            practices.datetime = real_datetime
 
     def test_delete_tombstones_practice_and_reply_without_losing_discussion_anchors(self):
         from server import google_login

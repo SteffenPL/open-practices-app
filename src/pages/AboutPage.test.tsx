@@ -21,7 +21,7 @@ describe('public About page', () => {
       expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(`#${path}`)
     }
     expect(screen.getByText(/paste a tool’s URL/i)).toBeTruthy()
-    expect(screen.getByText(/for an hour after publishing/i)).toBeTruthy()
+    expect(screen.getByText(/at any time after publishing/i)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/api')
   })
 

@@ -43,19 +43,17 @@ async function loadActions(actionRoot, actionBar) {
       signIn.className = 'artifact-signin-action'
       actionBar.append(signIn)
     }
-    const editTimeLeft = item.edit_until ? Date.parse(item.edit_until) - Date.now() : Infinity
     const metadata = actionRoot.querySelector('[data-artifact-metadata]')
     if (metadata && item.viewer_can_edit) {
       metadata.dataset.owner = 'true'
       metadata.dispatchEvent(new Event('artifact-owner'))
     }
-    if (item.viewer_can_edit && editTimeLeft > 0) {
+    if (item.viewer_can_edit) {
       const edit = document.createElement('a')
       edit.href = `/#/${targetType}/${encodeURIComponent(actionId)}?edit=1`
       edit.textContent = 'Edit'
       edit.className = 'artifact-owner-action'
       ownerBar?.append(edit)
-      if (Number.isFinite(editTimeLeft)) window.setTimeout(() => edit.remove(), editTimeLeft)
     }
     if (item.viewer_can_delete) {
       const remove = document.createElement('button')
