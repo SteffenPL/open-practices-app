@@ -35,8 +35,8 @@
   right: 0;
   bottom: 0;
   z-index: 1;
-  width: 50%;
-  height: 50%;
+  width: 80%;
+  height: 80%;
   overflow: hidden;
   border: 1.5px solid var(--app-paper, white);
   border-radius: 50%;
