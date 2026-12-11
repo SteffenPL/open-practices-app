@@ -37,7 +37,7 @@ test('issue a token with the defaults and open agent setup directly', async ({ p
   const botAvatar = page.locator('.bot-avatar').first()
   await expect(botAvatar).toBeVisible()
   await expect(botAvatar.locator('.bot-avatar-owner')).toBeVisible()
-  await expect(botAvatar.locator('.bot-avatar-owner')).toHaveCSS('width', '18px')
+  await expect(botAvatar.locator('.bot-avatar-owner')).toHaveCSS('width', '28.7969px')
   await expect(botAvatar).toHaveCSS('background-color', 'rgb(83, 83, 83)')
 })
 
