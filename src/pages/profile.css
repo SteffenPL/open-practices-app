@@ -10,7 +10,7 @@
 .profile-section-heading, .listing-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .profile-section-heading h2, .listing-heading h2 { margin: 0; }
 .profile-empty { color: var(--app-muted); }
-.profile-picture { display: grid; flex: none; place-items: center; width: 6.5rem; height: 6.5rem; border-radius: 50%; object-fit: cover; background: #171717; color: white; font-size: 2rem; }
+.profile-picture { display: grid; flex: none; place-items: center; width: 6.5rem; height: 6.5rem; border-radius: 50%; object-fit: cover; background: var(--foreground); color: var(--background); font-size: 2rem; }
 .profile-github, .profile-note { color: var(--app-muted); }
 .used-practices { display: grid; gap: .4rem; margin-top: 2rem; }
 .used-practices h2 { margin: 0; font-size: 1.25rem; }
@@ -41,11 +41,11 @@
 .artifact-card-content h3 a { color: var(--app-ink); text-decoration: none; }
 .artifact-entry-actions { font-size: .85rem; display: flex; align-items: center; justify-content: space-between; gap: .8rem 1rem; margin-top: .35rem; }
 .artifact-entry-actions .write-about-action { display: inline-flex; align-items: center; gap: .3rem; min-height: 2rem; color: var(--app-muted); text-decoration: none; }
-.artifact-entry-actions .write-about-action > span { color: #26824b; font-size: 1.2rem; line-height: 1; }
+.artifact-entry-actions .write-about-action > span { color: var(--positive); font-size: 1.2rem; line-height: 1; }
 .artifact-entry-actions .write-about-action:hover { color: var(--app-ink); text-decoration: none; }
 .artifact-owner-actions { position: absolute; top: .65rem; right: 0; display: flex; align-items: center; gap: .3rem; }
 .artifact-entry-actions .artifact-owner-actions button { display: grid; place-items: center; width: 2rem; height: 2rem; padding: .2rem; border: 0; border-radius: .25rem; background: transparent; color: var(--app-muted); font-size: 1.05rem; cursor: pointer; }
-.artifact-entry-actions .artifact-owner-actions button:hover { color: var(--app-ink); background: #f0f2ef; }
+.artifact-entry-actions .artifact-owner-actions button:hover { color: var(--app-ink); background: var(--muted); }
 .artifact-entry-actions .artifact-owner-actions .listing-remove { font-size: 1.35rem; }
 .listing-attribution { color: var(--app-muted); font-size: .9rem; }
 .artifact-entry details pre { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }

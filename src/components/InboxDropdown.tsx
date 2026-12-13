@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useInRouterContext } from 'react-router-dom'
+import * as Popover from '@radix-ui/react-popover'
+import { Inbox, X } from 'lucide-react'
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
-import { INBOX_OPENED_EVENT } from '../auth/useInboxStatus'
-import { Button } from '../components/ui/button'
-import './inbox.css'
+import { INBOX_OPENED_EVENT, useInboxStatus } from '../auth/useInboxStatus'
+import { Button } from './ui/button'
 
 interface InboxItem {
   id: string
@@ -25,6 +26,7 @@ const verbs = { like: 'liked', use: 'used', comment: 'commented on', reply: 'rep
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 function ActivityList() {
+  const inRouter = useInRouterContext()
   const dataSource = useAppDataSource()
   const [items, setItems] = useState<InboxItem[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
@@ -69,13 +71,19 @@ function ActivityList() {
 
   return <>
     {items.length > 0 && <ol className="inbox-list" aria-label="Recent activity">
-      {items.map(item => <li className="inbox-item" key={item.id}>
-        <Link className="inbox-item-link" to={item.url}>
+      {items.map(item => {
+        const label = <>
           <span className="inbox-item-copy"><strong>{item.actorName}</strong> {verbs[item.kind]} <span className="inbox-target">{item.targetLabel}</span></span>
           {item.excerpt && <span className="inbox-excerpt">{item.excerpt}</span>}
-        </Link>
-        <time className="inbox-time" dateTime={item.createdAt}>{dateFormat.format(new Date(item.createdAt))}</time>
-      </li>)}
+          <time className="inbox-time" dateTime={item.createdAt}>{dateFormat.format(new Date(item.createdAt))}</time>
+        </>
+        return <li key={item.id}>
+          <Popover.Close asChild>
+            {inRouter ? <Link className="inbox-item-link" to={item.url}>{label}</Link>
+              : <a className="inbox-item-link" href={`/#${item.url}`}>{label}</a>}
+          </Popover.Close>
+        </li>
+      })}
     </ol>}
     {loading && !items.length && <p role="status">Loading inbox…</p>}
     {!loading && !error && !items.length && <p className="inbox-empty">No activity yet.</p>}
@@ -84,14 +92,22 @@ function ActivityList() {
   </>
 }
 
-export function InboxPage() {
-  const location = useLocation()
-  const { session, loading } = usePublicSession()
-  return <main className="timeline-page"><div className="timeline-shell inbox-page">
-    <header className="inbox-heading"><h1>Inbox</h1></header>
-    {loading ? <p role="status">Loading inbox…</p> : session?.signedIn
-      ? <ActivityList key={JSON.stringify([location.key, session.profileId, session.ownedProfileIds])} />
-      : <><p className="inbox-empty">Sign in to see activity on your Practices, Skills, and Bundles.</p>
-        <Button asChild><a href="/auth/google/start?inbox=1">Sign in</a></Button></>}
-  </div></main>
+export function InboxDropdown() {
+  const { session } = usePublicSession()
+  const hasUnread = useInboxStatus()
+  if (!session?.signedIn) return null
+  return <Popover.Root key={JSON.stringify([session.profileId, session.ownedProfileIds])}>
+    <Popover.Trigger className="header-icon inbox-trigger" data-slot="inbox-trigger" title="Inbox" aria-label={hasUnread ? 'Inbox, unread activity' : 'Inbox'}>
+      <Inbox size={21} aria-hidden="true" />
+      {hasUnread && <span className="account-notification-dot" aria-hidden="true" />}
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content className="inbox-dropdown" align="end" sideOffset={8} collisionPadding={10} aria-label="Inbox">
+        <header className="inbox-heading"><h2>Inbox</h2>
+          <Popover.Close className="header-icon" aria-label="Close inbox"><X size={17} /></Popover.Close>
+        </header>
+        <div className="inbox-scroll"><ActivityList /></div>
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>
 }

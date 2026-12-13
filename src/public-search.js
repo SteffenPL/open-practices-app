@@ -1,6 +1,8 @@
 import '@vitejs/plugin-react/preamble'
 import { AgentIcons } from './components/Agents'
-import { Inbox } from 'lucide-react'
+import { PublicSessionProvider } from './auth/PublicSessionProvider'
+import { InboxDropdown } from './components/InboxDropdown'
+import { ThemeToggle } from './components/ThemeToggle'
 import { ArtifactMetadata } from './components/ArtifactMetadata'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -13,22 +15,9 @@ document.querySelectorAll('[data-agents]').forEach(element => {
   createRoot(element).render(createElement(AgentIcons, { agents: JSON.parse(element.dataset.agents) }))
 })
 
-const inboxLink = document.getElementById('public-inbox')
-if (inboxLink) {
-  fetch('/auth/session', { cache: 'no-store', headers: { Accept: 'application/json' } })
-    .then(response => response.ok ? response.json() : null)
-    .then(async session => {
-      if (!session?.signedIn) return
-      createRoot(inboxLink).render(createElement(Inbox, { size: 21, 'aria-hidden': true }))
-      inboxLink.hidden = false
-      const response = await fetch('/api/profile/inbox-status', { cache: 'no-store' })
-      if (response.ok && (await response.json()).hasUnread) {
-        inboxLink.classList.add('unread')
-        inboxLink.setAttribute('aria-label', 'Inbox, unread activity')
-      }
-    })
-    .catch(() => {})
-}
+const controls = document.getElementById('public-controls')
+if (controls) createRoot(controls).render(createElement(PublicSessionProvider, null,
+  createElement(ThemeToggle), createElement(InboxDropdown)))
 
 document.querySelectorAll('[data-artifact-metadata]').forEach(element => {
   const { category, permalink, shortPath, sourceUrl } = element.dataset

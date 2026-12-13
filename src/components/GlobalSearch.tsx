@@ -1,3 +1,4 @@
+import { documentSummary } from '../rich/documentSummary'
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useAppDataSource } from '../data/app-data-source'
 import type { PracticeItem, ReplyItem, ArtifactCardItem } from '../pages/PracticeEditor'
@@ -22,18 +23,6 @@ function resultHref(value: string | undefined, fallback: string, preview: boolea
   if (value.startsWith('/practices/')) return `/#${value}`
   if (value.startsWith('/artifacts/') && preview) return `/#${value}`
   return value
-}
-
-function documentSummary(body: Record<string, unknown> | null) {
-  const pieces: string[] = []
-  function visit(node: unknown) {
-    if (!node || typeof node !== 'object') return
-    const value = node as { text?: unknown; children?: unknown[] }
-    if (typeof value.text === 'string') pieces.push(value.text)
-    if (Array.isArray(value.children)) value.children.forEach(visit)
-  }
-  visit(body?.root)
-  return pieces.join(' ').replace(/\s+/g, ' ').trim()
 }
 
 function SearchSection({ title, children }: { title: string; children: ReactNode }) {

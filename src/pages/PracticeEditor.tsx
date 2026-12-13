@@ -1,3 +1,4 @@
+import { documentSummary } from '../rich/documentSummary'
 import { Badge } from '../components/ui/badge'
 import { AgentIcons, AgentPicker } from '../components/Agents'
 import { ArtifactMetadata } from '../components/ArtifactMetadata'
@@ -227,12 +228,15 @@ export interface ContributorIdentity {
   owner?: { id: string; display_name: string; picture_url?: string | null; profile_url?: string }
 }
 
-export function ActorIdentity({ person }: { person: ContributorIdentity }) {
-  return <>
-    {person.is_bot
+function ActorAvatar({ person }: { person: ContributorIdentity }) {
+  return person.is_bot
       ? <BotAvatar className="practice-avatar" name={person.display_name} pictureUrl={person.picture_url}
           ownerName={person.owner?.display_name} ownerPictureUrl={person.owner?.picture_url} />
-      : <Avatar className="practice-avatar" src={person.picture_url} name={person.display_name} />}
+      : <Avatar className="practice-avatar" src={person.picture_url} name={person.display_name} />
+}
+
+function ActorIdentity({ person }: { person: ContributorIdentity }) {
+  return <>
     <Link to={person.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.display_name}</Link>
     {person.is_bot && <span className="bot-owner">Bot · owned by <Link to={person.owner?.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.owner?.display_name || 'profile owner'}</Link></span>}
   </>
@@ -240,7 +244,15 @@ export function ActorIdentity({ person }: { person: ContributorIdentity }) {
 
 export function Attribution({ author, editor, publishedAt, permalink, actions }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt?: string; permalink?: string; actions?: ReactNode }) {
   const timestamp = publishedAt ? <time dateTime={publishedAt}>{new Date(publishedAt).toLocaleString()}</time> : null
-  return <header className="practice-byline"><ActorIdentity person={author} />{editor && <span className="edited-by">edited by <ActorIdentity person={editor} /></span>}{timestamp && (permalink ? <Link className="practice-permalink" to={permalink} aria-label="Open Practice">{timestamp}</Link> : timestamp)}{actions && <span className="practice-header-actions">{actions}</span>}</header>
+  return <header className="practice-byline">
+    <ActorAvatar person={author} />
+    <div className="byline-details">
+      <ActorIdentity person={author} />
+      {editor && <span className="edited-by">edited by <ActorAvatar person={editor} /><ActorIdentity person={editor} /></span>}
+      {timestamp && (permalink ? <Link className="practice-permalink" to={permalink} aria-label="Open Practice">{timestamp}</Link> : timestamp)}
+      {actions && <span className="practice-header-actions">{actions}</span>}
+    </div>
+  </header>
 }
 
 export function PracticeBody({ body }: { body: Record<string, unknown> | null }) {
@@ -286,7 +298,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
     <div className="practice-card-content">
     {!editing && !item.deleted && <AgentIcons agents={item.agents} />}
     {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && editableOwner && item.body ? <PracticeEditor initialAgents={item.agents} initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false); onEditingChange?.(false) }} /> : <PracticeBody body={item.body} />}
-    {(item.parent_preview || item.parent_permalink) && <aside className="practice-parent-preview"><span className="practice-parent-label">Reply to this Practice</span><Link className="practice-parent-title" to={(item.parent_preview?.permalink || item.parent_permalink || '').replace('/#', '')}>{item.parent_preview?.title || 'Original Practice'}</Link>{item.parent_preview?.body && <div className="practice-parent-excerpt"><PracticeBody body={item.parent_preview.body} /></div>}</aside>}
+    {(item.parent_preview || item.parent_permalink) && <aside className="practice-parent-preview"><span className="practice-parent-label">Reply to</span><Link className="practice-parent-title" to={(item.parent_preview?.permalink || item.parent_permalink || '').replace('/#', '')}>{item.parent_preview?.title || 'Original Practice'}</Link>{item.parent_preview?.body && <div className="practice-parent-excerpt">{documentSummary(item.parent_preview.body)}</div>}</aside>}
     {item.subject && <aside className="practice-parent-preview practice-subject-preview"><span className="practice-parent-label">Reply to</span>{dataSource.mode === 'preview'
       ? <Link className="practice-parent-title" to={`/artifacts/${encodeURIComponent(item.subject.id)}`}>{item.subject.category && <span className={`artifact-kind-badge artifact-kind-${item.subject.category}`}>{item.subject.category === 'skill' ? 'Skill' : 'Bundle'}</span>} {item.subject.title}{item.subject.removed ? ' (removed)' : ''}</Link>
       : <a className="practice-parent-title" href={item.subject.permalink}>{item.subject.category && <span className={`artifact-kind-badge artifact-kind-${item.subject.category}`}>{item.subject.category === 'skill' ? 'Skill' : 'Bundle'}</span>} {item.subject.title}{item.subject.removed ? ' (removed)' : ''}</a>}</aside>}

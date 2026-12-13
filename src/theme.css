@@ -2,6 +2,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source("./");
 @import "tw-animate-css";
+@import "./components/inbox.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
@@ -20,6 +21,41 @@
   --ring: #737373;
   --destructive: #a93232;
   --radius: .5rem;
+  --app-paper: var(--background);
+  --app-surface: var(--card);
+  --app-ink: var(--foreground);
+  --app-muted: var(--muted-foreground);
+  --app-rule: var(--border);
+  --app-accent: var(--primary);
+  --app-error: var(--destructive);
+  --link-ink: #245581;
+  --positive: #26824b;
+  --editor: #fafafa;
+  --hover: #e5e7e9;
+  color-scheme: light;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+:root.dark {
+  color-scheme: dark;
+  --background: #292c30;
+  --card: #34383e;
+  --foreground: #f1f2f4;
+  --muted: #393d43;
+  --muted-foreground: #b9c0c9;
+  --border: #494e55;
+  --input: #60666f;
+  --ring: #99c6f4;
+  --destructive: #ff9898;
+  --link-ink: #9dceff;
+  --positive: #82d9ac;
+  --editor: #30343a;
+  --hover: #464c54;
+  --artifact-skill-ink: #b7ddff;
+  --artifact-skill-surface: #324c63;
+  --artifact-bundle-ink: #f4d3a0;
+  --artifact-bundle-surface: #554638;
 }
 
 @theme inline {
@@ -80,3 +116,9 @@
 .agent-icons { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem; vertical-align: middle; }
 .agent-icons img, .agent-options img { display: block; width: 18px; height: 18px; }
 .agent-initials { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: #283546; color: white; font: 700 10px/1 system-ui; }
+
+.header-icon { display: inline-grid; position: relative; flex: none; place-items: center; width: 2.35rem; height: 2.35rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--foreground); cursor: pointer; transition: background .15s ease; }
+.header-icon:hover, .header-icon[data-state=open] { background: var(--muted); }
+.account-notification-dot { position: absolute; top: .28rem; right: .24rem; width: .63rem; height: .63rem; box-sizing: border-box; border: 2px solid var(--background); border-radius: 50%; background: #ef485c; }
+.dark .agent-icons img, .dark .agent-options button:not([aria-pressed=true]) img { background: #f1f2f4; border-radius: 4px; padding: 1px; }
+.dark .brand-mark, .dark .artifact-brand-mark { filter: invert(1); }

@@ -1,11 +1,11 @@
-import { Inbox } from 'lucide-react'
+import { InboxDropdown } from './InboxDropdown'
+import { ThemeToggle } from './ThemeToggle'
 import { Avatar } from './ui/avatar'
 import { Button } from './ui/button'
 import { useEffect, useRef } from 'react'
 import { Link, NavLink, useLocation, useMatch } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
-import { useInboxStatus } from '../auth/useInboxStatus'
 import { GlobalSearch } from './GlobalSearch'
 
 function AccountMenu({ preview }: { preview: boolean }) {
@@ -53,14 +53,13 @@ function AccountMenu({ preview }: { preview: boolean }) {
 export function Header(_props?: Record<string, never>) {
   const { session } = usePublicSession()
   const isPreview = useAppDataSource().mode === 'preview'
-  const hasUnread = useInboxStatus()
   const location = useLocation()
   const onSettings = useMatch('/settings')
   const routeParams = new URLSearchParams(location.search)
   const about = routeParams.get('about')
   const signInHref = about && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(about)
     ? `/auth/google/start?about=${encodeURIComponent(about)}`
-    : location.pathname === '/inbox' ? '/auth/google/start?inbox=1' : '/auth/google/start'
+    : '/auth/google/start'
   return (
     <header className="site-header">
       <div className="site-header-inner">
@@ -77,14 +76,12 @@ export function Header(_props?: Record<string, never>) {
           <NavLink to="/api">API</NavLink>
         </nav>
         <GlobalSearch initialQuery={routeParams.get('q') || routeParams.get('url') || ''} />
-        {(isPreview || session?.signedIn || !onSettings) && <nav className="site-nav" aria-label="Account">
-          {isPreview ? <span className="site-login muted">Preview</span> : !session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
-          {session?.signedIn && <NavLink className="inbox-nav-link" to="/inbox" title="Inbox" aria-label={hasUnread ? 'Inbox, unread activity' : 'Inbox'}>
-            <Inbox size={21} aria-hidden="true" />
-            {hasUnread && <span className="account-notification-dot" aria-hidden="true" />}
-          </NavLink>}
+        <nav className="site-nav" aria-label="Account">
+          <ThemeToggle />
+          <InboxDropdown />
+          {isPreview ? <span className="site-login muted">Preview</span> : !session?.signedIn && !onSettings && <a className="site-login" href={signInHref}>Sign in</a>}
           {session?.signedIn && <AccountMenu preview={isPreview} />}
-        </nav>}
+        </nav>
       </div>
     </header>
   )

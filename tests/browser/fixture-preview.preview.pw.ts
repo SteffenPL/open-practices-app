@@ -14,7 +14,7 @@ test('preview supports rich comments and fixture Practice routes without backend
   const detailHref = await detailLink.getAttribute('href')
   await detailLink.click()
   await expect(page.getByRole('heading', { name: 'Practice' })).toBeVisible()
-  await expect(page.getByText('Reply to this Practice')).toBeVisible()
+  await expect(page.getByText('Reply to', { exact: true })).toBeVisible()
   const detailComments = page.locator('#discussion-panel')
   if (testInfo.project.name === 'preview-phone') {
     await expect(detailComments).toHaveClass(/discussion-panel-mobile-collapsed/)

@@ -447,7 +447,7 @@ export function PracticeEditorToolbar({ children }: { children: ReactNode }) {
           <PopoverPrimitive.Content className="practice-emoji-picker" aria-label="Choose emoji" side="top" sideOffset={4} collisionPadding={8}
             onCloseAutoFocus={event => event.preventDefault()} onEscapeKeyDown={() => editor.focus()}>
             <Suspense fallback={<span role="status">Loading emoji…</span>}>
-              <EmojiPicker width="100%" height="100%" previewConfig={{ showPreview: false }} onEmojiClick={({ emoji }) => insertEmoji(emoji)} />
+              <EmojiPicker theme={document.documentElement.classList.contains('dark') ? 'dark' : 'light'} width="100%" height="100%" previewConfig={{ showPreview: false }} onEmojiClick={({ emoji }) => insertEmoji(emoji)} />
             </Suspense>
           </PopoverPrimitive.Content>
         </PopoverPrimitive.Portal>

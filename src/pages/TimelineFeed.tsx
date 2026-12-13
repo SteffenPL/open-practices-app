@@ -1,9 +1,10 @@
+import { documentSummary } from '../rich/documentSummary'
 import { Button } from '../components/ui/button'
 import './timeline.css'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAppDataSource, useFeedPreviewScenario } from '../data/app-data-source'
-import { ArtifactCard, type ArtifactCardItem, PracticeBody, PracticeCard, PracticeEditor, type ArtifactSubject, type PracticeItem, type ReplyItem } from './PracticeEditor'
+import { ArtifactCard, type ArtifactCardItem, PracticeCard, PracticeEditor, type ArtifactSubject, type PracticeItem, type ReplyItem } from './PracticeEditor'
 import { DiscussionHeading, PracticeDiscussion } from './PracticePage'
 import type { FeedPreviewScenario } from './feed-preview-fixtures'
 
@@ -147,7 +148,7 @@ export function TimelineFeed({ practicesOnly = false }: { practicesOnly?: boolea
       </header>
       {composing && <div ref={composerRef} tabIndex={-1}>
         {aboutId && !subjectArtifact ? <p role={subjectError ? 'alert' : 'status'}>{subjectError || 'Loading artifact…'}</p> : <>
-        {parentPracticeId && parentContext && <aside className="practice-parent-preview"><span className="practice-parent-label">Reply to this Practice</span><strong className="practice-parent-title">{parentContext.author.display_name}</strong><div className="practice-parent-excerpt"><PracticeBody body={parentContext.body} /></div></aside>}
+        {parentPracticeId && parentContext && <aside className="practice-parent-preview"><span className="practice-parent-label">Reply to this Practice</span><strong className="practice-parent-title">{parentContext.author.display_name}</strong><div className="practice-parent-excerpt">{documentSummary(parentContext.body)}</div></aside>}
         <PracticeEditor key={subjectArtifact?.id || sourceUrl || parentPracticeId || 'blank'} onPublished={item => { addPublished(item); setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('source'); next.delete('about'); next.delete('parent'); return next }); setComposing(false) }} subjectArtifact={subjectArtifact} sourceUrl={sourceUrl} parentPracticeId={parentPracticeId} />
         </>}
       </div>}

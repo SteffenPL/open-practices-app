@@ -13,7 +13,6 @@ import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
 import { SearchPage } from './pages/SearchPage'
 import { ArtifactPageRoute } from './pages/ArtifactPage'
 import { ArtifactDirectoryPage } from './pages/ArtifactDirectoryPage'
-import { InboxPage } from './pages/InboxPage'
 import { previewWriter } from './pages/feed-preview-fixtures'
 
 function Shell() {
@@ -26,7 +25,6 @@ function Shell() {
         <Route path="/about" element={<AboutPage />} />
         <Route path="/api" element={<ApiPage />} />
         <Route path="/search" element={<SearchPage />} />
-        <Route path="/inbox" element={<InboxPage />} />
         <Route path="/skills" element={<ArtifactDirectoryPage key="skills" category="skill" />} />
         <Route path="/bundles" element={<ArtifactDirectoryPage key="bundles" category="bundle" />} />
         <Route path="/profile/:profileId" element={<ProfilePage />} />
