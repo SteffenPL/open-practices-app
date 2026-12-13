@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
 import { INBOX_OPENED_EVENT } from '../auth/useInboxStatus'
@@ -62,8 +62,9 @@ function ActivityList() {
   }, [dataSource])
 
   useEffect(() => {
-    void load(null, true)
-    return () => request.current?.abort()
+    let active = true
+    queueMicrotask(() => { if (active) void load(null, true) })
+    return () => { active = false; request.current?.abort() }
   }, [load])
 
   return <>
@@ -84,11 +85,12 @@ function ActivityList() {
 }
 
 export function InboxPage() {
+  const location = useLocation()
   const { session, loading } = usePublicSession()
   return <main className="timeline-page"><div className="timeline-shell inbox-page">
     <header className="inbox-heading"><h1>Inbox</h1></header>
     {loading ? <p role="status">Loading inbox…</p> : session?.signedIn
-      ? <ActivityList key={JSON.stringify([session.profileId, session.ownedProfileIds])} />
+      ? <ActivityList key={JSON.stringify([location.key, session.profileId, session.ownedProfileIds])} />
       : <><p className="inbox-empty">Sign in to see activity on your Practices, Skills, and Bundles.</p>
         <Button asChild><a href="/auth/google/start?inbox=1">Sign in</a></Button></>}
   </div></main>

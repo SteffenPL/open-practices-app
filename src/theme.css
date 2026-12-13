@@ -76,3 +76,7 @@
 .artifact-reader-toolbar button { background-color: transparent; border: 0; cursor: pointer; }
 .artifact-reader-content img { max-width: 100%; height: auto; }
 .artifact-reader-content .artifact-instructions a { text-decoration: underline; }
+
+.agent-icons { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem; vertical-align: middle; }
+.agent-icons img, .agent-options img { display: block; width: 18px; height: 18px; }
+.agent-initials { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: #283546; color: white; font: 700 10px/1 system-ui; }

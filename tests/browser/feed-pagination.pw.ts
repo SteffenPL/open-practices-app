@@ -13,7 +13,7 @@ test('readers can page through 1,000 practices and open the oldest', async ({ pa
   })
   const oldest = items[999]
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: false } }))
-  await page.route(url => url.pathname === '/api/practices', route => {
+  await page.route(url => url.pathname === '/api/feed', route => {
     const params = new URL(route.request().url()).searchParams
     const cursor = params.get('before_id')
     const start = cursor ? items.findIndex(item => item.id === cursor) + 1 : 0
@@ -25,9 +25,9 @@ test('readers can page through 1,000 practices and open the oldest', async ({ pa
   })
   await page.route('**/api/practices/' + oldest.id, route => route.fulfill({ json: { item: oldest, replies: [], child_practices: [] } }))
   await page.goto('/')
-  const feed = page.getByRole('region', { name: 'Practices' })
+  const feed = page.getByRole('region', { name: 'Feed' })
   const links = feed.locator('a[aria-label="Open Practice"]')
-  const more = feed.getByRole('button', { name: 'Load more practices' })
+  const more = feed.getByRole('button', { name: 'Load more' })
   await expect(links).toHaveCount(20)
   for (let count = 40; count <= items.length; count += 20) {
     await more.click()

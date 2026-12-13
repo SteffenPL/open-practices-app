@@ -1,3 +1,4 @@
+import { Inbox } from 'lucide-react'
 import { Avatar } from './ui/avatar'
 import { Button } from './ui/button'
 import { useEffect, useRef } from 'react'
@@ -7,7 +8,7 @@ import { useAppDataSource } from '../data/app-data-source'
 import { useInboxStatus } from '../auth/useInboxStatus'
 import { GlobalSearch } from './GlobalSearch'
 
-function AccountMenu({ preview, hasUnread }: { preview: boolean; hasUnread: boolean }) {
+function AccountMenu({ preview }: { preview: boolean }) {
   const { session } = usePublicSession()
   const details = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
@@ -34,16 +35,14 @@ function AccountMenu({ preview, hasUnread }: { preview: boolean; hasUnread: bool
     if (details.current) details.current.open = false
   }
   return <details className="account-dropdown" ref={details}>
-    <summary className="account-trigger" aria-label={`Account profile menu, ${displayName}${hasUnread ? ', unread inbox activity' : ''}`}>
+    <summary className="account-trigger" aria-label={`Account profile menu, ${displayName}`}>
       <span className="account-avatar-indicator">
         <Avatar className="account-avatar" src={session.avatarUrl} name={session.displayName} />
-        {hasUnread && <span className="account-notification-dot" aria-hidden="true" />}
       </span>
       <span className="account-trigger-label">{displayName}</span>
       <span className="account-chevron" aria-hidden="true">⌄</span>
     </summary>
     <div className="account-panel">
-      <Link to="/inbox" onClick={closeMenu}>Inbox</Link>
       {session.profileId && <Link to={`/profile/${encodeURIComponent(session.profileId)}`} onClick={closeMenu}>View profile</Link>}
       <Link to="/settings" onClick={closeMenu}>Settings</Link>
       {!preview && <form method="post" action="/auth/logout"><Button variant="outline" type="submit">Sign out</Button></form>}
@@ -70,17 +69,21 @@ export function Header(_props?: Record<string, never>) {
           <span className="brand-name">Open Practices</span>
         </Link>
         <nav className="section-nav" aria-label="Open Practices">
-          <NavLink to="/" end>Practices</NavLink>
+          <NavLink to="/" end>Feed</NavLink>
+          <NavLink to="/practices">Practices</NavLink>
           <NavLink to="/skills">Skills</NavLink>
           <NavLink to="/bundles">Bundles</NavLink>
           <NavLink to="/about">Welcome</NavLink>
           <NavLink to="/api">API</NavLink>
-          {(isPreview || session?.signedIn) && <NavLink className="inbox-nav-link" to="/inbox">Inbox</NavLink>}
         </nav>
         <GlobalSearch initialQuery={routeParams.get('q') || routeParams.get('url') || ''} />
         {(isPreview || session?.signedIn || !onSettings) && <nav className="site-nav" aria-label="Account">
           {isPreview ? <span className="site-login muted">Preview</span> : !session?.signedIn && <a className="site-login" href={signInHref}>Sign in</a>}
-          {session?.signedIn && <AccountMenu preview={isPreview} hasUnread={hasUnread} />}
+          {session?.signedIn && <NavLink className="inbox-nav-link" to="/inbox" title="Inbox" aria-label={hasUnread ? 'Inbox, unread activity' : 'Inbox'}>
+            <Inbox size={21} aria-hidden="true" />
+            {hasUnread && <span className="account-notification-dot" aria-hidden="true" />}
+          </NavLink>}
+          {session?.signedIn && <AccountMenu preview={isPreview} />}
         </nav>}
       </div>
     </header>

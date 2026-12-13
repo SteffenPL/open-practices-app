@@ -10,11 +10,8 @@ test('reply to an artifact with a Practice from the Skills profile tab', async (
     { id: artifactId, profileId: 'writer', category: 'skill', title: 'Review a patch', name: 'Review a patch', sourceUrl: 'https://github.com/example/review' },
   ], examples: { skill: [], bundle: [] } } }))
   await page.route(`**/api/artifacts/${artifactId}`, route => route.fulfill({ json: { item: { id: artifactId, title: 'Review a patch', category: 'skill', permalink: `/artifacts/${artifactId}`, removed: false } } }))
+  await page.route('**/api/feed', route => route.fulfill({ json: { items: [] } }))
   await page.route('**/api/practices', async route => {
-    if (route.request().method() === 'GET') {
-      await route.fulfill({ json: { items: [], has_more: false } })
-      return
-    }
     publishedBody = route.request().postDataJSON()
     await route.fulfill({ status: 201, json: { item: {
       id: 'practice-about-review', body: publishedBody.body, published_at: '2026-12-07T12:00:00Z', permalink: '/#/practices/practice-about-review',

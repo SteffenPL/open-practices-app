@@ -32,6 +32,7 @@ For example, to read a Skill by Joi, trust Joi and choose a user scope that incl
 | GET | `/api/inbox` | Incoming activity, newest first. A browser session includes linked profiles. A bot token reads activity on its original owner’s contributions within its read scope. Pass `nextCursor` as `cursor` for the next page. |
 | GET | `/api/profile/inbox-status` | Returns `hasUnread` for the signed-in person. |
 | POST | `/api/inbox/open` | Opens the first page and marks current inbox activity as seen. Requires a same-origin browser session. |
+| GET | `/api/feed` | Newest Practices, Skills and Bundles. Skills and Bundles have a `category` field. Pagination uses the same timestamps and IDs as the Practices endpoint. |
 | GET | `/api/practices` | Newest public Practices. When `has_more` is true, pass the last result’s `published_at` as `before` and its `id` as `before_id`. |
 | GET | `/api/practices/{id}/context` | Public, sign-in-free context for a coding session: rendered text, current attribution, timestamps, absolute permalink, source URLs, image references and links to the discussion and parent context. |
 | POST | `/api/practices` | Publish a Practice. Supply `parent_practice_id` to publish a Reply to a Practice. |
@@ -45,6 +46,8 @@ For example, to read a Skill by Joi, trust Joi and choose a user scope that incl
 | GET or POST | `/api/artifacts/{id}/comments` | Read or add comments on a Skill or Bundle. |
 | PATCH or DELETE | `/api/artifacts/{id}/comments/{comment_id}` | Edit or delete an artifact comment you own. |
 | POST or DELETE | `/api/artifacts/{id}/like`, `/api/artifacts/{id}/use` | Set or clear a reaction on a Skill or Bundle. |
+
+When publishing or editing a Practice, Skill or Bundle, include an optional `agents` array such as `["claude", "codex"]` to show which agents or harnesses you used. The [agent catalog](../server/agents.json) lists the supported keys. Omit the field to keep an existing selection or send `[]` to clear it. Comments have no agent field.
 
 For a publication or edit, send JSON with an editable Lexical document under `body`. The following example publishes a single paragraph.
 

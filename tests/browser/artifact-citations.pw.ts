@@ -10,7 +10,7 @@ const artifact = {
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: '01892bdd-e208-4621-95ed-455459573954', displayName: 'Test writer' } }))
-  await page.route('**/api/practices', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/feed', route => route.fulfill({ json: { items: [] } }))
   await page.route('**/api/artifact-citations/search?*', route => route.fulfill({ json: { items: [artifact] } }))
   await page.route('**/api/artifact-citations?*', route => {
     const url = new URL(route.request().url())

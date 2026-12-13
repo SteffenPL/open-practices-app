@@ -19,10 +19,13 @@ test('global search shows live results below the field and leaves global navigat
     await welcome.waitFor()
     const tab = (await welcome.boundingBox())!
     const field = (await page.locator('.global-search').boundingBox())!
-    expect(field.x).toBeGreaterThanOrEqual(tab.x + tab.width - 1)
-    expect(field.y).toBeLessThan(tab.y + tab.height)
-    expect(field.y + field.height).toBeGreaterThan(tab.y)
-
+    if (width <= 760) {
+      expect(field.y + field.height).toBeLessThanOrEqual(tab.y + 1)
+    } else {
+      expect(field.x).toBeGreaterThanOrEqual(tab.x + tab.width - 1)
+      expect(field.y).toBeLessThan(tab.y + tab.height)
+      expect(field.y + field.height).toBeGreaterThan(tab.y)
+    }
     // On phones the visible magnifier opens the input underneath it.
     const icon = (await page.getByRole('button', { name: 'Search', exact: true }).boundingBox())!
     await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2)

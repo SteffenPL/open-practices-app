@@ -162,14 +162,14 @@ def _sanitize_node(node: object, depth: int = 0) -> tuple[dict, str, bool]:
     return out, text, has_image
 
 
-def create_practice(conn: sqlite3.Connection, profile, body: dict, parent_practice_id: str | None = None, actor=None, subject_artifact_id: str | None = None) -> dict:
+def create_practice(conn: sqlite3.Connection, profile, body: dict, parent_practice_id: str | None = None, actor=None, subject_artifact_id: str | None = None, agents="[]") -> dict:
     serialized = validate_body(body, "Practice")
     practice_id = str(uuid.uuid4())
     published_at = now_iso()
     conn.execute(
-        "INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, parent_practice_id, author_actor_type, author_bot_id, subject_artifact_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, parent_practice_id, author_actor_type, author_bot_id, subject_artifact_id, agents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (practice_id, profile["id"], serialized, published_at, published_at, parent_practice_id,
-         "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None, subject_artifact_id),
+         "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None, subject_artifact_id, agents),
     )
     return get_practice(conn, practice_id)
 
@@ -233,6 +233,7 @@ def _practice_dto(row) -> dict:
     return {
         "id": row["id"],
         "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
+        "agents": json.loads(row["agents"]) if row["deleted_at"] is None else [],
         "edit_until": None,
         "published_at": row["published_at"],
         "updated_at": row["updated_at"],
@@ -344,7 +345,7 @@ def _writable_profiles(conn, profile_id, actor):
     return [profile_id] if actor else member_ids(conn, profile_id)
 
 
-def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner_id: str, body: dict, actor=None) -> tuple[int, dict | None]:
+def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner_id: str, body: dict, actor=None, agents=None) -> tuple[int, dict | None]:
     """Atomically update an owner contribution without changing its publication time."""
     if kind not in ("practice", "reply"):
         raise ValueError("Unknown contribution type.")
@@ -366,6 +367,8 @@ def update_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
     )
     if cursor.rowcount != 1:
         return 404, None
+    if kind == "practice" and agents is not None:
+        conn.execute("UPDATE practices SET agents=? WHERE id=?", (agents, item_id))
     return 200, fetch(conn, item_id)
 
 

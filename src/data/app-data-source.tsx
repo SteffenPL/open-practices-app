@@ -63,7 +63,8 @@ export function createPreviewDataSource(): AppDataSource {
     const repo = artifact.category === 'skill' ? 'skills' : 'bundles'
     const folder = artifact.category === 'skill' ? 'review-small-pull-request' : 'review-toolkit'
     const sourceUrl = `https://github.com/adachen/${repo}/tree/main/${folder}`
-    return { id: artifact.id, profileId, category: artifact.category, name: artifact.title, title: artifact.title,
+    return { id: artifact.id, profileId, published_at: '2026-12-05T10:24:00.000Z',
+      agents: artifact.category === 'skill' ? ['claude', 'codex'] : ['cline'], category: artifact.category, name: artifact.title, title: artifact.title,
       permalink: artifact.permalink, sourceUrl, githubOwner: 'adachen', githubRepo: repo, githubFolder: folder,
       description: artifact.category === 'skill' ? 'Use for focused pull request reviews.' : 'A compact review setup.',
       readerDescription: artifact.category === 'skill' ? 'A review checklist for small pull requests.' : '',
@@ -95,6 +96,10 @@ export function createPreviewDataSource(): AppDataSource {
   function responseFor(url: URL, init?: RequestInit): Response {
     const method = (init?.method ?? 'GET').toUpperCase()
     const path = url.pathname
+    if (method === 'GET' && path === '/api/feed') {
+      const artifacts = scenario === 'typical' ? previewArtifacts.map(artifactCard) : []
+      return jsonResponse({ items: [...scenarioItems(), ...artifacts].sort((a, b) => b.published_at.localeCompare(a.published_at)), has_more: false })
+    }
     if (method === 'GET' && path === '/api/practices') {
       const about = url.searchParams.get('about')
       const feed = scenarioItems().filter(item => !about || item.subject?.id === about)
@@ -191,6 +196,7 @@ export function createPreviewDataSource(): AppDataSource {
         parentPracticeId: body.parent_practice_id as string | undefined,
         subjectArtifactId: body.subject_artifact_id as string | undefined,
       }, [...items.values()])
+      item.agents = body.agents as string[] | undefined
       items.set(item.id, item)
       publishedIds.unshift(item.id)
       replies.set(item.id, [])

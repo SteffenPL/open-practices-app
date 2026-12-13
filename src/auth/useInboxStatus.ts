@@ -53,7 +53,7 @@ export function useInboxStatus() {
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener(INBOX_OPENED_EVENT, onInboxOpened)
-    refreshTimer = window.setInterval(onTimer, 60_000)
+    refreshTimer = window.setInterval(onTimer, 20_000)
     return () => {
       active = false
       ++requestId

@@ -6,7 +6,7 @@ test('published links keep their destinations and the image carousel cycles in b
     type: 'paragraph', children: [{ type: 'link', url, children: [{ type: 'text', text: i === 2 ? 'My notes' : url }] }],
   }))
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: false } }))
-  await page.route('**/api/practices', route => route.fulfill({ json: { items: [{
+  await page.route('**/api/feed', route => route.fulfill({ json: { items: [{
     id: 'p1', author: { id: 'writer', display_name: 'Writer' }, published_at: new Date().toISOString(),
     body: { root: { type: 'root', children: links } },
   }] } }))
@@ -29,7 +29,7 @@ test('published links keep their destinations and the image carousel cycles in b
 
 test('removing the fourth card restores the static gallery and failed thumbnails keep their link', async ({ page }) => {
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer' } }))
-  await page.route('**/api/practices', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/feed', route => route.fulfill({ json: { items: [] } }))
   await page.route('**/api/preview?*', route => route.fulfill({ json: {} }))
   await page.route('https://example.org/missing.png', route => route.fulfill({ status: 404, body: '' }))
   await page.goto('/')

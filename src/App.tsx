@@ -21,7 +21,8 @@ function Shell() {
     <div className="app-shell">
       <Header />
       <Routes>
-        <Route path="/" element={<TimelineFeed />} />
+        <Route path="/" element={<TimelineFeed key="feed" />} />
+        <Route path="/practices" element={<TimelineFeed key="practices" practicesOnly />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/api" element={<ApiPage />} />
         <Route path="/search" element={<SearchPage />} />

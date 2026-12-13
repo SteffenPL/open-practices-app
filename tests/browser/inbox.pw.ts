@@ -26,7 +26,7 @@ test('inbox lists activity newest first and loads another cursor page', async ({
   })
   await page.goto('/#/inbox')
   await expect(page.locator('.account-notification-dot')).toBeVisible()
-  await expect(page.locator('summary.account-trigger')).toHaveAttribute('aria-label', /unread inbox activity/)
+  await expect(page.locator('.inbox-nav-link')).toHaveAttribute('aria-label', /unread activity/)
   releaseOpen()
   await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
   await expect(page.locator('.account-notification-dot')).toHaveCount(0)
@@ -37,22 +37,20 @@ test('inbox lists activity newest first and loads another cursor page', async ({
   await expect(page.getByText('Grace used Release Bundle')).toBeVisible()
   expect(requests).toContain('open')
   expect(requests.filter(request => request !== 'open')).toEqual(['older-page'])
-  if (page.viewportSize()!.width <= 600) {
-    await expect(page.locator('.inbox-nav-link')).toBeHidden()
-  } else {
-    await expect(page.getByRole('navigation', { name: 'Open Practices' }).getByRole('link', { name: 'Inbox' })).toBeVisible()
-  }
+  await expect(page.getByRole('link', { name: 'Inbox' })).toBeVisible()
+  await page.locator('.inbox-nav-link').click()
+  await expect(page.getByText('Grace used Release Bundle')).toHaveCount(0)
+  expect(requests.filter(request => request === 'open')).toHaveLength(2)
 })
 
-test('mobile account menu links to inbox and signed-out inbox offers sign in', async ({ page }) => {
+test('mobile inbox opens directly and signed-out inbox offers sign in', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 850 })
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer' } }))
   await page.route('**/api/profile/inbox-status', route => route.fulfill({ json: { hasUnread: false } }))
   await page.route('**/api/inbox**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
-  await page.goto('/#/inbox')
+  await page.goto('/#/about')
+  await page.getByRole('link', { name: 'Inbox' }).click()
   await expect(page.getByText('No activity yet.')).toBeVisible()
-  await page.locator('summary.account-trigger').click()
-  await page.locator('.account-panel').getByRole('link', { name: 'Inbox' }).click()
   await expect(page).toHaveURL(/inbox$/)
   await expect(page.locator('details.account-dropdown')).not.toHaveJSProperty('open', true)
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

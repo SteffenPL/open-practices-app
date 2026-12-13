@@ -14,7 +14,7 @@ describe('public session navigation', () => {
 
     const signIn = (await screen.findAllByRole('link', { name: 'Sign in' }))[0]
     expect(signIn.getAttribute('href')).toBe('/auth/google/start')
-    expect(fetchMock.mock.calls.map(call => call[0])).toContain('/api/practices')
+    expect(fetchMock.mock.calls.map(call => call[0])).toContain('/api/feed')
   })
 
   it('shows the account menu and POST sign-out form for a signed-in visitor', async () => {
@@ -29,7 +29,7 @@ describe('public session navigation', () => {
     expect(signOut.closest('form')?.getAttribute('action')).toBe('/auth/logout')
     expect(signOut.closest('form')?.getAttribute('method')).toBe('post')
     expect(screen.queryByLabelText('Display name')).toBeNull()
-    expect(fetchMock.mock.calls.map(call => call[0]).sort()).toEqual(['/api/practices', '/api/profile/inbox-status', '/auth/session'])
+    expect(fetchMock.mock.calls.map(call => call[0]).sort()).toEqual(['/api/feed', '/api/profile/inbox-status', '/auth/session'])
   })
 
   it('keeps an about subject in the shared header sign-in link', async () => {

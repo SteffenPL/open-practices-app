@@ -1,15 +1,21 @@
 import { Button } from '../components/ui/button'
 import './timeline.css'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAppDataSource, useFeedPreviewScenario } from '../data/app-data-source'
-import { PracticeBody, PracticeCard, PracticeEditor, type ArtifactSubject, type PracticeItem, type ReplyItem } from './PracticeEditor'
+import { ArtifactCard, type ArtifactCardItem, PracticeBody, PracticeCard, PracticeEditor, type ArtifactSubject, type PracticeItem, type ReplyItem } from './PracticeEditor'
 import { DiscussionHeading, PracticeDiscussion } from './PracticePage'
 import type { FeedPreviewScenario } from './feed-preview-fixtures'
 
+const FeedPractice = memo(PracticeCard)
+const FeedArtifact = memo(ArtifactCard)
+
 type FeedDiscussion = { id: string; item: PracticeItem | null; replies: ReplyItem[]; loading: boolean; error?: string }
 
-export function TimelineFeed() {
+type FeedItem = PracticeItem | (ArtifactCardItem & { published_at: string })
+
+export function TimelineFeed({ practicesOnly = false }: { practicesOnly?: boolean }) {
+  const heading = practicesOnly ? 'Practices' : 'Feed'
   const dataSource = useAppDataSource()
   const scenario = useFeedPreviewScenario(dataSource)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -19,8 +25,8 @@ export function TimelineFeed() {
   const [subjectArtifact, setSubjectArtifact] = useState<ArtifactSubject | null>(null)
   const [parentContext, setParentContext] = useState<PracticeItem | null>(null)
   const [subjectError, setSubjectError] = useState('')
-  const [items, setItems] = useState<PracticeItem[]>([])
-  const itemsRef = useRef<PracticeItem[]>([])
+  const [items, setItems] = useState<FeedItem[]>([])
+  const itemsRef = useRef<FeedItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [hasMore, setHasMore] = useState(false)
@@ -36,7 +42,7 @@ export function TimelineFeed() {
   useEffect(() => {
     if (!parentPracticeId) { setParentContext(null); return }
     const existing = items.find(item => item.id === parentPracticeId)
-    if (existing) { setParentContext(existing); return }
+    if (existing && !("category" in existing)) { setParentContext(existing); return }
     let active = true
     void dataSource.request(`/api/practices/${encodeURIComponent(parentPracticeId)}`, { headers: { Accept: 'application/json' } })
       .then(async response => response.ok ? await response.json() : null)
@@ -59,11 +65,11 @@ export function TimelineFeed() {
     discussionRequest.current?.abort()
     updateDiscussion(null)
     window.setTimeout(() => {
-      const index = itemsRef.current.findIndex(item => item.id === id)
-      document.querySelectorAll<HTMLElement>('.timeline-feed > .practice-card .practice-replies-link')[index]?.focus()
+      const index = itemsRef.current.filter(item => !('category' in item)).findIndex(item => item.id === id)
+      document.querySelectorAll<HTMLElement>('.timeline-feed > .practice-card:not(.artifact-card) .practice-replies-link')[index]?.focus()
     }, 0)
   }
-  async function openDiscussion(id: string) {
+  const openDiscussion = useCallback(async (id: string) => {
     if (discussionRef.current?.id === id) {
       discussionRequest.current?.abort()
       updateDiscussion(null)
@@ -81,25 +87,29 @@ export function TimelineFeed() {
     } catch (cause) {
       if (!controller.signal.aborted && discussionRef.current?.id === id) updateDiscussion({ id, item: null, replies: [], loading: false, error: cause instanceof Error ? cause.message : 'Could not load comments.' })
     }
-  }
-  async function load(last?: PracticeItem) {
+  }, [dataSource])
+  const removePractice = useCallback((id: string) => {
+    itemsRef.current = itemsRef.current.filter(entry => entry.id !== id)
+    setItems(itemsRef.current)
+  }, [])
+  const load = useCallback(async (last?: FeedItem) => {
     if (last) setLoadingMore(true)
     const suffix = last ? '?' + new URLSearchParams({ before: last.published_at, before_id: last.id }) : ''
     try {
-      const response = await dataSource.request('/api/practices' + suffix, { headers: { Accept: 'application/json' } })
+      const response = await dataSource.request((practicesOnly ? '/api/practices' : '/api/feed') + suffix, { headers: { Accept: 'application/json' } })
       if (!response.ok) throw new Error('Could not load Practices.')
       const payload = await response.json()
-      const page: PracticeItem[] = Array.isArray(payload.items) ? payload.items : []
+      const page: FeedItem[] = Array.isArray(payload.items) ? payload.items : []
       const nextItems = last ? [...itemsRef.current, ...page] : page
       itemsRef.current = nextItems
       setItems(nextItems)
       setHasMore(payload.has_more === true)
       setError('')
     } catch {
-      setError('Practices could not be loaded. Try again in a moment.')
+      setError(`Could not load the ${heading.toLowerCase()}. Try again in a moment.`)
     } finally { setLoading(false); setLoadingMore(false) }
-  }
-  useEffect(() => { setLoading(true); void load(); updateDiscussion(null) }, [dataSource, scenario])
+  }, [dataSource, heading, practicesOnly])
+  useEffect(() => { setLoading(true); void load(); updateDiscussion(null) }, [load, scenario])
   useEffect(() => {
     let active = true
     setSubjectArtifact(null)
@@ -126,7 +136,7 @@ export function TimelineFeed() {
     <div className={`timeline-shell${discussion ? ' has-discussion' : ''}`}>
       <div className="timeline-main">
       <header className="feed-heading">
-        <h1>Feed</h1>
+        <h1>{heading}</h1>
         <Button variant={composing ? 'outline' : 'default'} className="create-button" type="button" aria-expanded={composing} onClick={() => {
           if (composing) setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('source'); next.delete('about'); next.delete('parent'); return next })
           setComposing(!composing)
@@ -141,16 +151,14 @@ export function TimelineFeed() {
         <PracticeEditor key={subjectArtifact?.id || sourceUrl || parentPracticeId || 'blank'} onPublished={item => { addPublished(item); setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('source'); next.delete('about'); next.delete('parent'); return next }); setComposing(false) }} subjectArtifact={subjectArtifact} sourceUrl={sourceUrl} parentPracticeId={parentPracticeId} />
         </>}
       </div>}
-      <section className="timeline-feed" aria-label="Practices">
-        {loading && <p className="timeline-empty" role="status">Loading practices…</p>}
+      <section className="timeline-feed" aria-label={heading}>
+        {loading && <p className="timeline-empty" role="status">Loading {heading.toLowerCase()}…</p>}
         {error && <p className="timeline-error" role="alert">{error}</p>}
-        {!loading && !error && items.length === 0 && <p className="timeline-empty">No practices shared yet.</p>}
-        {items.map(item => <PracticeCard key={item.id} item={item} onDeleted={id => {
-          const nextItems = itemsRef.current.filter(entry => entry.id !== id)
-          itemsRef.current = nextItems
-          setItems(nextItems)
-        }} onOpenReplies={id => void openDiscussion(id)} repliesOpen={discussion?.id === item.id} />)}
-        {hasMore && <Button variant="outline" type="button" disabled={loadingMore} onClick={() => void load(items[items.length - 1])}>{loadingMore ? 'Loading…' : 'Load more practices'}</Button>}
+        {!loading && !error && items.length === 0 && <p className="timeline-empty">{practicesOnly ? 'No practices shared yet.' : 'Nothing shared yet.'}</p>}
+        {items.map(item => 'category' in item
+          ? <FeedArtifact key={item.id} artifact={item} />
+          : <FeedPractice key={item.id} item={item} onDeleted={removePractice} onOpenReplies={openDiscussion} repliesOpen={discussion?.id === item.id} />)}
+        {hasMore && <Button variant="outline" type="button" disabled={loadingMore} onClick={() => void load(items[items.length - 1])}>{loadingMore ? 'Loading…' : practicesOnly ? 'Load more practices' : 'Load more'}</Button>}
       </section>
       </div>
       {discussion && <div className="feed-discussion-slot">

@@ -180,6 +180,10 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         """
     )
     artifact_columns = {row[1] for row in conn.execute("PRAGMA table_info(artifacts)")}
+    for table in ("practices", "artifacts"):
+        if not any(row[1] == "agents" for row in conn.execute(f"PRAGMA table_info({table})")):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN agents TEXT NOT NULL DEFAULT '[]'")
+    conn.execute("CREATE INDEX IF NOT EXISTS artifacts_feed_order ON artifacts(created_at DESC, id DESC) WHERE deleted_at IS NULL")
     if "reader_description" not in artifact_columns:
         conn.execute("ALTER TABLE artifacts ADD COLUMN reader_description TEXT NOT NULL DEFAULT ''")
     if "editor_profile_id" not in artifact_columns:

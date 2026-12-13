@@ -25,9 +25,9 @@ describe('Practice feed', () => {
   it('shows an empty state after a successful empty feed response', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ items: [], has_more: false }), { status: 200 }))
     render(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter><TimelineFeed /></MemoryRouter></PublicSessionContext.Provider>)
-    expect(await screen.findByText('No practices shared yet.')).toBeTruthy()
-    expect(screen.getByRole('region', { name: 'Practices' })).toBeTruthy()
-    expect(fetchMock).toHaveBeenCalledWith('/api/practices', { headers: { Accept: 'application/json' } })
+    expect(await screen.findByText('Nothing shared yet.')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Feed' })).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledWith('/api/feed', { headers: { Accept: 'application/json' } })
   })
 
   it('shows owner controls and removes a deleted Practice from the feed', async () => {
@@ -43,7 +43,7 @@ describe('Practice feed', () => {
     expect(await screen.findByText('My practice.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-    expect(await screen.findByText('No practices shared yet.')).toBeTruthy()
+    expect(await screen.findByText('Nothing shared yet.')).toBeTruthy()
     expect(fetchMock).toHaveBeenLastCalledWith(`/api/practices/${id}`, { method: 'DELETE', credentials: 'same-origin' })
   })
 })

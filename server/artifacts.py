@@ -8,9 +8,11 @@ import uuid
 from urllib.parse import quote
 from datetime import datetime, timezone
 
+from server.agents import encode_agents
 from server.listings import parse_github_source, verify_public_source
 
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
+
 
 def _editor_identity(row):
     actor_type = row["actor_type"]
@@ -79,7 +81,7 @@ def read_artifacts(conn, where, params, viewer_id=None, *, viewer_grouped=True):
                               owner={"id":editor["id"], "display_name":row["editor_profile_name"], "picture_url":row["editor_picture"]})
             else:
                 editor["picture_url"] = row["editor_picture"]
-        items.append({**_listing(row), "title": row["title"], "slug": row["slug"],
+        items.append({**_listing(row), "agents": json.loads(row["agents"]), "title": row["title"], "slug": row["slug"],
                       "description": row["description"], "readerDescription": row["reader_description"], "instructions": row["instructions"],
                       "instructionsUrl": f"/artifacts/{row['id']}?instructions=1" if row["category"] == "skill" else None,
                       "practices": linked_practices(conn, row),
@@ -307,6 +309,8 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
                     "permalink": f"/artifacts/{artifact_id}", "removed": bool(row["deleted_at"])}
             if not row["deleted_at"]:
                 item["readerDescription"] = row["reader_description"]
+                if row["agents"] != "[]":
+                    item["agents"] = json.loads(row["agents"])
             if row["category"] == "skill" and not row["deleted_at"]:
                 item.update(description=row["description"], sourceUrl=row["source_url"], instructionsUrl=f"/artifacts/{artifact_id}?instructions=1")
             handler.send_json(200, {"item": item})
@@ -365,7 +369,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
             from server.groups import member_ids
             aid=str(uuid.uuid4()); slug=_allocate(conn,member_ids(conn,profile_id),category,title)
             created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
-            conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,description,reader_description,instructions,source_url,github_owner,github_repo,github_folder,github_ref,actor_type,actor_bot_id,editor_actor_type,editor_bot_id,editor_profile_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,profile_id,category,title,slug,description,reader_description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,created_at))
+            conn.execute("INSERT INTO artifacts(id,profile_id,category,title,slug,description,reader_description,instructions,source_url,github_owner,github_repo,github_folder,github_ref,actor_type,actor_bot_id,editor_actor_type,editor_bot_id,editor_profile_id,created_at,agents) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,profile_id,category,title,slug,description,reader_description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,created_at,encode_agents(payload.get("agents", []))))
             _replace_bundle_practices(conn, aid, category, payload.get("practiceIds", []), actor)
             conn.commit(); handler.send_json(201,{"item":{"id":aid,"slug":slug,"title":title,"category":category,"permalink":f"/artifacts/{aid}"}})
         except (ValueError,UnicodeError,json.JSONDecodeError) as e:
@@ -382,7 +386,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         current=conn.execute("SELECT * FROM artifacts WHERE id=? AND deleted_at IS NULL",(aid,)).fetchone()
         if not may_maintain(current):
             conn.rollback(); handler.send_json(404,{"error":"Artifact not found."}); return True
-        conn.execute("UPDATE artifacts SET deleted_at=?,instructions='',description='',reader_description='',slug='!deleted-' || id WHERE id=?",(datetime.now(timezone.utc).isoformat(),aid)); conn.commit(); handler.send_json(200,{"deleted":True}); return True
+        conn.execute("UPDATE artifacts SET deleted_at=?,agents='[]',instructions='',description='',reader_description='',slug='!deleted-' || id WHERE id=?",(datetime.now(timezone.utc).isoformat(),aid)); conn.commit(); handler.send_json(200,{"deleted":True}); return True
     try:
         payload = _body(handler, MAX_CONTRIBUTION_REQUEST_BYTES)
         candidate_source = payload.get("sourceUrl")
@@ -397,7 +401,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
         if "readerDescription" not in payload:
             reader_description = current["reader_description"]
         fields=parsed[:4] if parsed else (None,None,"",""); slug=_allocate(conn,current["profile_id"],category,title,aid)
-        conn.execute("UPDATE artifacts SET title=?,slug=?,description=?,reader_description=?,instructions=?,source_url=?,github_owner=?,github_repo=?,github_folder=?,github_ref=?,editor_actor_type=?,editor_bot_id=?,editor_profile_id=? WHERE id=?",(title,slug,description,reader_description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,aid))
+        conn.execute("UPDATE artifacts SET agents=?,title=?,slug=?,description=?,reader_description=?,instructions=?,source_url=?,github_owner=?,github_repo=?,github_folder=?,github_ref=?,editor_actor_type=?,editor_bot_id=?,editor_profile_id=? WHERE id=?",(encode_agents(payload["agents"]) if "agents" in payload else current["agents"],title,slug,description,reader_description,instructions,parsed[4] if parsed else None,*fields,"bot" if actor else "human",actor["bot_id"] if actor else None,profile_id,aid))
         if "practiceIds" in payload:
             existing = conn.execute("SELECT bp.practice_id,p.author_profile_id FROM bundle_practices bp JOIN practices p ON p.id=bp.practice_id WHERE bp.bundle_id=?", (aid,)).fetchall()
             for linked in existing:

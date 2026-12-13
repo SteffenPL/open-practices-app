@@ -115,7 +115,7 @@ test('opening feed replies keeps the Practice visible beside the discussion', as
   const replyId = 'abcdefab-1234-1234-1234-123456789abc'
   const body = (text: string) => ({ root: { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', text }] }] } })
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer', loginAvailable: true } }))
-  await page.route('**/api/practices', route => route.fulfill({ json: { items: [{
+  await page.route('**/api/feed', route => route.fulfill({ json: { items: [{
     id: practiceId, body: body('A useful Practice.'), published_at: '2026-12-07T10:00:00Z', permalink: `/#/practices/${practiceId}`,
     author: { id: 'writer', display_name: 'Writer' }, like_count: 2, use_count: 3, reply_count: 1,
   }], has_more: false } }))
@@ -165,7 +165,7 @@ test('reply target from one Practice is not submitted to another Practice', asyn
   const replyA = 'abcdefab-1234-1234-1234-123456789abc'
   const body = (text: string) => ({ root: { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', text }] }] } })
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer', loginAvailable: true } }))
-  await page.route('**/api/practices', route => route.fulfill({ json: { items: [
+  await page.route('**/api/feed', route => route.fulfill({ json: { items: [
     { id: practiceA, body: body('Practice A.'), published_at: '2026-12-07T10:00:00Z', permalink: `/#/practices/${practiceA}`, author: { id: 'writer', display_name: 'Writer' }, reply_count: 1 },
     { id: practiceB, body: body('Practice B.'), published_at: '2026-12-07T09:00:00Z', permalink: `/#/practices/${practiceB}`, author: { id: 'writer', display_name: 'Writer' }, reply_count: 0 },
   ], has_more: false } }))

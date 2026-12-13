@@ -6,6 +6,7 @@ import re
 from urllib.parse import parse_qs
 
 from server import google_login
+from server.agents import encode_agents
 from server.db import get_db
 from server.practices import (MAX_DOCUMENT_BYTES, create_practice, create_reply, delete_contribution, get_practice, get_reply,
                               list_children, list_practices, list_replies, update_contribution)
@@ -291,6 +292,19 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         from server.artifact_citations import handle_route as handle_artifact_citation_route
         if handle_artifact_citation_route(handler, conn, path, query):
             return True
+        if path == "/api/feed":
+            if handler.command not in ("GET", "HEAD"):
+                _method_not_allowed(handler, "GET, HEAD")
+                return True
+            from server.feed import read_feed
+            viewer, grouped = _viewer_scope(handler, conn)
+            try:
+                limit = int(query.get("limit", [20])[0])
+            except ValueError:
+                handler.send_json(400, {"error": "Invalid feed pagination."})
+                return True
+            handler.send_json(200, read_feed(conn, viewer, grouped, limit, query.get("before", [None])[0], query.get("before_id", [""])[0]))
+            return True
         if path == "/api/practices":
             if handler.command in ("GET", "HEAD"):
                 try:
@@ -344,7 +358,7 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                             from server.bots import can_read_item
                             if not can_read_item(conn, actor, "artifact", subject_id):
                                 raise ValueError("Artifact subject not found.")
-                    item = create_practice(conn, profile, data.get("body"), parent_id, actor, subject_id)
+                    item = create_practice(conn, profile, data.get("body"), parent_id, actor, subject_id, encode_agents(data.get("agents", [])))
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     conn.rollback()
                     handler.send_json(400, {"error": str(exc)})
@@ -440,9 +454,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                     return True
                 try:
                     if handler.command == "PATCH":
-                        if set(data) != {"body"}:
+                        if set(data) != {"body"} and not (kind == "practice" and set(data) == {"body", "agents"}):
                             raise ValueError("Only the body can be changed.")
-                        status, item = update_contribution(conn, kind, item_id, profile["id"], data["body"], actor)
+                        status, item = update_contribution(conn, kind, item_id, profile["id"], data["body"], actor, encode_agents(data["agents"]) if "agents" in data else None)
                         if status == 200:
                             if actor and (actor["user_scope"] != "all" or actor["content_scope"] != "all"):
                                 from server.token_scope import restrict_read_connection

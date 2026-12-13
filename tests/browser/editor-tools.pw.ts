@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/auth/session', route => route.fulfill({
     json: { signedIn: true, profileId, displayName: 'Test writer' },
   }))
-  await page.route('**/api/practices', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/feed', route => route.fulfill({ json: { items: [] } }))
   await page.goto('/')
   await page.getByRole('button', { name: 'New post' }).click()
 })

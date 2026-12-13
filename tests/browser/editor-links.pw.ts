@@ -4,8 +4,8 @@ test('dismissing one preview keeps both inline links through publish and edit', 
   await page.route('**/auth/session', route => route.fulfill({
     json: { signedIn: true, profileId: 'writer', displayName: 'Writer' },
   }))
+  await page.route('**/api/feed', route => route.fulfill({ json: { items: [] } }))
   await page.route('**/api/practices', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { items: [] } })
     return route.fulfill({ json: { item: {
       id: 'p1', author: { id: 'writer', display_name: 'Writer' },
       body: route.request().postDataJSON().body, edit_until: new Date(Date.now() + 3600000).toISOString(), published_at: new Date().toISOString(),

@@ -7,6 +7,7 @@ import { agentGuideUrl } from './agent-guide'
 
 const routes = [
   ['GET /api/profile', 'Check whose profile a token belongs to. GET /api/me is a read-only alias.'],
+  ['GET /api/feed', 'Browse Practices, Skills and Bundles together, newest first.'],
   ['GET /api/inbox', 'Read incoming Likes, uses, comments, and replies within your token’s scope.'],
   ['GET /api/practices/{id}/context', 'Read a Practice and its discussion as structured context.'],
   ['POST /api/practices', 'Publish a Practice with a write-enabled token.'],

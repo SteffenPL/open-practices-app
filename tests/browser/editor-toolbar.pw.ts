@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('toolbar preserves the editor selection through emoji, mention, and link popovers', async ({ page }) => {
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer' } }))
-  await page.route('**/api/practices', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/feed', route => route.fulfill({ json: { items: [] } }))
   await page.route('**/api/profiles/search**', route => route.fulfill({ json: { items: [{ id: '01892bdd-e208-4621-95ed-455459573954', display_name: 'Test writer' }] } }))
   await page.goto('/')
   await page.getByRole('button', { name: 'New post' }).click()
@@ -42,7 +42,7 @@ test('toolbar preserves the editor selection through emoji, mention, and link po
 
 test('first toolbar clicks create a valid insertion point in an empty editor', async ({ page }) => {
   await page.route('**/auth/session', route => route.fulfill({ json: { signedIn: true, profileId: 'writer', displayName: 'Writer' } }))
-  await page.route('**/api/practices', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/feed', route => route.fulfill({ json: { items: [] } }))
   await page.goto('/')
   await page.getByRole('button', { name: 'New post' }).click()
   const editor = page.getByRole('textbox', { name: 'Practice text' })

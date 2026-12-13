@@ -74,6 +74,39 @@ class PracticesApiTests(unittest.TestCase):
         with get_db() as conn:
             self.assertIsNone(ensure_profile(conn, "avatar-owner", picture_url="https://example.test/google.png")["picture_url"])
 
+    def test_mixed_feed_and_optional_agent_selections(self):
+        from server import google_login
+        from urllib.parse import urlencode
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "feed-author", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "Check a patch."}]}]}}
+        agents = ["codex", "claude"]
+        practice = {"body": body, "agents": agents + ["codex"]}
+        self.assertEqual(self.request("POST", "/api/practices", {**practice, "agents": ["unknown"]}, cookie)[0], 400)
+        status, result = self.request("POST", "/api/practices", practice, cookie)
+        self.assertEqual(status, 201)
+        practice_url = "/api/practices/" + result["item"]["id"]
+        self.assertEqual(self.request("PATCH", practice_url, {"body": body}, cookie)[1]["item"]["agents"], agents)
+        for category in ("skill", "bundle"):
+            artifact = {"category": category, "title": "Check", "description": "Review a patch",
+                        "instructions": json.dumps(body), "agents": agents}
+            status, result = self.request("POST", "/api/artifacts", artifact, cookie)
+            self.assertEqual(status, 201, result)
+            artifact_url = "/api/artifacts/" + result["item"]["id"]
+        path = "/api/feed?limit=1"
+        for kind in ("bundle", "skill", "practice"):
+            status, page = self.request("GET", path)
+            self.assertEqual(status, 200)
+            self.assertEqual(len(page["items"]), 1)
+            item = page["items"][0]
+            self.assertEqual(item.get("category", "practice"), kind)
+            self.assertEqual(item["agents"], agents)
+            self.assertEqual(page["has_more"], kind != "practice")
+            path = "/api/feed?" + urlencode({"limit": 1, "before": item["published_at"], "before_id": item["id"]})
+        self.assertEqual(self.request("PATCH", artifact_url, {**artifact, "agents": []}, cookie)[0], 200)
+        self.assertEqual(self.request("GET", artifact_url + "?detail=1")[1]["item"]["agents"], [])
+        self.assertEqual(self.request("PATCH", practice_url, {"body": body, "agents": []}, cookie)[1]["item"]["agents"], [])
+        self.assertEqual(len(self.request("GET", "/api/practices")[1]["items"]), 1)
+
     def test_feed_pages_through_1000_practices_with_tied_timestamps(self):
         from server.db import get_db
         from urllib.parse import urlencode

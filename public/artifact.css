@@ -112,3 +112,9 @@ ul, ol { padding-left: 1.5rem; }
   .artifact-live-actions { max-width: 100%; }
   .artifact-card-content { margin-inline-start: 2.7rem; }
 }
+#public-inbox:not([hidden]) { position: relative; display: grid; place-items: center; width: 2.35rem; height: 2.35rem; }
+#public-inbox.unread::after { content: ""; position: absolute; top: .28rem; right: .25rem; width: .5rem; height: .5rem; border-radius: 50%; background: #c72b3b; border: 2px solid white; }
+@media (max-width: 760px) {
+  .artifact-nav-inner { flex-wrap: wrap; row-gap: .15rem; }
+  .artifact-nav-inner > nav { order: 1; width: 100%; justify-content: space-between; }
+}
