@@ -8,12 +8,9 @@ When a change is complete and verified, commit the task’s files and push autom
 
 `.env.local` holds `SUPABASE_DB_URL` and `SUPABASE_ACCESS_TOKEN` (real secrets). It is gitignored and must stay uncommitted. Never copy secret values into issues, agent briefs, PR bodies, comments, or command output that gets posted anywhere.
 
-## Working on the interface
+## UI checks
 
-- Keep the home Feed mixed and newest first. The [feed API](docs/api.md#publishing-and-discussion) paginates Practices, Skills and Bundles together. The Practices tab has its own list.
-- For header or theme changes, check both the [React app](src/components/Header.tsx) and [public artifact pages](server/public_artifacts.py). The latter mount shared controls through [public-search.js](src/public-search.js). Inbox opens in place. Check both themes on desktop and phone.
-- Keep reply previews compact and bot ownership inline when space permits. The optional `agents` field records [agents and harnesses](server/agents.json) used with a Practice, Skill or Bundle, independently of [who created or edited it](docs/adr/0007-record-contribution-actors.md).
-- For signed-in UI checks without OAuth, use `npm run dev:preview`. The fixture tests run separately with `npm run test:browser:preview` and are outside the release script.
+For shared UI changes, check both the React app and [server-rendered artifact pages](server/public_artifacts.py). The release script skips `npm run test:browser:preview`.
 
 ## Agent skills
 
