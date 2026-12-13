@@ -21,7 +21,7 @@ describe('public URL search', () => {
     window.location.hash = '#/search?url=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Ftree%2Fmain%2Ftools%2Falpha'
     render(<App />)
 
-    const searchInput = await screen.findByRole('searchbox', { name: 'Search Practices, Skills and Bundles' }) as HTMLInputElement
+    const searchInput = await screen.findByRole('searchbox', { name: 'Search Practices, Questions, Skills and Bundles' }) as HTMLInputElement
     expect(searchInput.value).toBe('https://github.com/owner/repo/tree/main/tools/alpha')
 
     expect((await screen.findByRole('link', { name: 'Link to comment' })).getAttribute('href')).toBe(`#/practices/${practiceId}?reply=${replyId}`)

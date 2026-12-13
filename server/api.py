@@ -308,7 +308,11 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         if path == "/api/practices":
             if handler.command in ("GET", "HEAD"):
                 try:
-                    items, more = list_practices(conn, int(query.get("limit", [20])[0]), query.get("before", [None])[0], query.get("before_id", [None])[0])
+                    requested_kind = query.get("kind", [None])[0]
+                    if requested_kind not in (None, "practice", "question"):
+                        handler.send_json(400, {"error": "Choose Practice or Question."})
+                        return True
+                    items, more = list_practices(conn, int(query.get("limit", [20])[0]), query.get("before", [None])[0], query.get("before_id", [None])[0], requested_kind)
                 except (ValueError, TypeError):
                     handler.send_json(400, {"error": "Invalid feed pagination."})
                     return True
@@ -358,7 +362,12 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                             from server.bots import can_read_item
                             if not can_read_item(conn, actor, "artifact", subject_id):
                                 raise ValueError("Artifact subject not found.")
-                    item = create_practice(conn, profile, data.get("body"), parent_id, actor, subject_id, encode_agents(data.get("agents", [])))
+                    kind = data.get("kind", "practice")
+                    if kind not in ("practice", "question"):
+                        raise ValueError("Choose Practice or Question.")
+                    if kind == "question" and (parent_id or subject_id):
+                        raise ValueError("Questions cannot be replies to another item.")
+                    item = create_practice(conn, profile, data.get("body"), parent_id, actor, subject_id, encode_agents(data.get("agents", [])), kind)
                 except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                     conn.rollback()
                     handler.send_json(400, {"error": str(exc)})

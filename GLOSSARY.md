@@ -7,6 +7,9 @@ A community where people describe how they work, discuss each other's practices,
 **Practice**:
 A rich-text post describing how someone works. Each Practice can be liked, marked as used, and discussed independently, including a Practice published in response to another.
 
+**Question**:
+A community post that asks for advice or experience. Questions use the Practice discussion, reactions, attribution, and permalink features, and appear in the Questions collection.
+
 **Comment**:
 A contribution to the discussion under a Practice, Skill, or Bundle. A Comment can address an earlier Comment in the same discussion.
 

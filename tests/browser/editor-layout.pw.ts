@@ -5,7 +5,7 @@ test('the empty editor hint stays inside the writing area below the toolbar', as
     json: { signedIn: true, loginAvailable: true, profileId: 'test-writer', displayName: 'Test writer' },
   }))
   await page.route('**/api/feed', route => route.fulfill({ json: { items: [], has_more: false } }))
-  await page.goto('/')
+  await page.goto('/#/feed')
   await page.getByRole('button', { name: 'New post' }).click()
   const toolbar = page.getByRole('toolbar', { name: 'Text formatting' })
   const editor = page.getByRole('textbox', { name: 'Practice text' })

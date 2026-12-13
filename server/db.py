@@ -77,6 +77,7 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             published_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             parent_practice_id TEXT REFERENCES practices(id),
+            kind TEXT NOT NULL DEFAULT 'practice' CHECK (kind IN ('practice', 'question')),
             deleted_at TEXT
         );
         CREATE TABLE IF NOT EXISTS practice_replies (
@@ -121,6 +122,9 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             ON practice_reactions(profile_id, reaction, created_at DESC);
         """
     )
+    practice_columns = {row[1] for row in conn.execute("PRAGMA table_info(practices)")}
+    if "kind" not in practice_columns:
+        conn.execute("ALTER TABLE practices ADD COLUMN kind TEXT NOT NULL DEFAULT 'practice'")
     profile_columns = {row[1] for row in conn.execute("PRAGMA table_info(profiles)")}
     for name in ("display_name_custom", "picture_custom"):
         if name not in profile_columns:

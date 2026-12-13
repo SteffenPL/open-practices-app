@@ -475,6 +475,15 @@ class MinimalServerTests(unittest.TestCase):
                     subject_callback = client.getresponse()
                     self.assertEqual(subject_callback.status, 303)
                     self.assertEqual(subject_callback.getheader("Location"), "/#/?about=" + artifact_id)
+                client.request("GET", "/auth/google/start?compose=question")
+                question_start = client.getresponse()
+                question_state = parse_qs(urlsplit(question_start.getheader("Location")).query)["state"][0]
+                question_cookies = "; ".join(item.split(";", 1)[0] for item in question_start.msg.get_all("Set-Cookie"))
+                with patch.object(google_login, "google_subject", return_value="http-test-subject"):
+                    client.request("GET", "/auth/google/callback?code=simulated&state=" + question_state, headers={"Cookie": question_cookies})
+                    question_callback = client.getresponse()
+                    self.assertEqual(question_callback.status, 303)
+                    self.assertEqual(question_callback.getheader("Location"), "/#/feed?compose=question")
             finally:
                 client.close()
 

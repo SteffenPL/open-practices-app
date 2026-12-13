@@ -6,11 +6,14 @@ test('global search shows live results below the field and leaves global navigat
     const url = new URL(route.request().url())
     expect(url.searchParams.get('q')).toBe('printer')
     await route.fulfill({ json: {
-      practices: [{ id: 'practice-1', permalink: '/practices/practice-1', body: { root: { children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Calibrate the printer' }] }] } }, author: { display_name: 'Local writer' } }],
+      practices: [
+        { id: 'practice-1', permalink: '/practices/practice-1', body: { root: { children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Calibrate the printer' }] }] } }, author: { display_name: 'Local writer' } },
+        { id: 'question-1', kind: 'question', permalink: '/practices/question-1', body: { root: { children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Which printer setting should I use?' }] }] } }, author: { display_name: 'Curious reader' } },
+      ],
       replies: [], listings: [],
     } })
   })
-  const input = page.getByRole('searchbox', { name: 'Search Practices, Skills and Bundles' })
+  const input = page.getByRole('searchbox', { name: 'Search Practices, Questions, Skills and Bundles' })
   const navigation = page.getByRole('navigation', { name: 'Open Practices', exact: true })
   const welcome = navigation.getByRole('link', { name: 'Welcome' })
   for (const width of [320, 768, 1280]) {
@@ -30,9 +33,12 @@ test('global search shows live results below the field and leaves global navigat
     const icon = (await page.getByRole('button', { name: 'Search', exact: true }).boundingBox())!
     await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2)
     await expect(input).toBeFocused()
+    await expect(page.getByText('Search text is sent to LunaRoute to find related community posts.')).toBeVisible()
     await input.fill('printer')
     const result = page.getByRole('link', { name: /Local writer.*Calibrate the printer/ })
     await expect(result).toHaveAttribute('href', '/#/practices/practice-1')
+    await expect(page.getByRole('heading', { name: 'Questions' })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Curious reader.*Which printer setting should I use/ })).toBeVisible()
     const form = (await page.locator('.global-search form').boundingBox())!
     const results = (await page.locator('.global-search-results').boundingBox())!
     expect(results.y).toBeGreaterThanOrEqual(form.y + form.height - 1)

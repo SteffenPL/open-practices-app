@@ -62,11 +62,11 @@ export function createPreviewReply(practiceId: string, replyBody: Record<string,
   const replyId = id('preview-reply')
   return { id: replyId, practice_id: practiceId, body: replyBody, published_at: new Date().toISOString(), permalink: `/#/practices/${practiceId}?reply=${replyId}`, reply_to_id: replyToId ?? null, author: previewWriter, like_count: 0 }
 }
-export function createPreviewPractice(practiceBody: Record<string, unknown>, options: { parentPracticeId?: string; subjectArtifactId?: string } = {}, practices: PracticeItem[] = allPreviewPractices()): PracticeItem {
+export function createPreviewPractice(practiceBody: Record<string, unknown>, options: { parentPracticeId?: string; subjectArtifactId?: string; kind?: 'practice' | 'question' } = {}, practices: PracticeItem[] = allPreviewPractices()): PracticeItem {
   const practiceId = id('preview-practice')
   const parentItem = options.parentPracticeId ? practices.find(item => item.id === options.parentPracticeId) : undefined
   const artifact = options.subjectArtifactId ? previewArtifacts.find(item => item.id === options.subjectArtifactId) : undefined
-  return { id: practiceId, body: practiceBody, published_at: new Date().toISOString(), permalink: `/practices/${practiceId}`, author: previewWriter, reply_count: 0,
+  return { id: practiceId, kind: options.kind ?? 'practice', body: practiceBody, published_at: new Date().toISOString(), permalink: `/practices/${practiceId}`, author: previewWriter, reply_count: 0,
     parent_practice_id: parentItem?.id ?? null, parent_permalink: parentItem?.permalink ?? null,
     subject: artifact ? { id: artifact.id, title: artifact.title, permalink: artifact.permalink, removed: false, category: artifact.category } : null }
 }

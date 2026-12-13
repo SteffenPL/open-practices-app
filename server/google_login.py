@@ -253,8 +253,10 @@ def handle_google(handler, path):
                                 scope="openid profile", state=digest("state:" + verifier),
                                 code_challenge=digest(verifier), code_challenge_method="S256"))
         return_query = parse_qs(urlsplit(handler.path).query)
-        reply_target = ""
+        reply_target = "compose=question" if return_query.get("compose") == ["question"] else ""
         for key in ("about", "parent"):
+            if reply_target:
+                break
             ids = return_query.get(key, [])
             if len(ids) == 1 and ARTIFACT_ID.fullmatch(ids[0]):
                 reply_target = key + "=" + ids[0]
@@ -332,6 +334,8 @@ def handle_google(handler, path):
             reply_target = "about=" + reply_target
         target_key, _, target_id = reply_target.partition("=")
         subject_route = "/#/?" + reply_target if target_key in ("about", "parent") and ARTIFACT_ID.fullmatch(target_id) else "/"
+        if reply_target == "compose=question":
+            subject_route = "/#/feed?compose=question"
         if target_key == "create" and target_id in ("skill", "bundle"):
             subject_route = f"/#/{target_id}s?new=1"
         reply(handler, 303, location=subject_route, cookies=[clear, clear_about, cookie(SESSION, sign(SESSION, owner, 3600), 3600)])

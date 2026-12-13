@@ -13,7 +13,7 @@ test('preview Inbox stays reachable on a narrow phone and shows fixture activity
 })
 
 test('Feed includes both artifact types and keeps agent selections on a new Practice', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/#/feed')
   const feed = page.getByRole('region', { name: 'Feed' })
   await expect(feed.locator('.artifact-kind-skill').first()).toBeVisible()
   await expect(feed.locator('.artifact-kind-bundle').first()).toBeVisible()

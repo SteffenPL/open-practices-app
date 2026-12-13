@@ -32,7 +32,7 @@ test('theme follows system until changed and compact attribution wraps only when
     author: { id: 'writer', display_name: 'Helper', is_bot: true, owner: { id: 'writer', display_name: 'Joichi Ito' } },
     body: { root: { children: [{ type: 'paragraph', children: [{ type: 'text', text: 'A compact reply' }] }] } },
   }] } }))
-  await page.goto('/')
+  await page.goto('/#/feed')
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
   const owner = page.locator('.bot-owner')
   await expect(owner).toContainText('Bot · owned by Joichi Ito')

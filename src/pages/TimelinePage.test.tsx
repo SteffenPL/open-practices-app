@@ -30,6 +30,33 @@ describe('Practice feed', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/feed', { headers: { Accept: 'application/json' } })
   })
 
+  it('publishes from the question composer as a Question', async () => {
+    const posted: RequestInit[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path === '/api/practices?kind=question') return new Response(JSON.stringify({ items: [], has_more: false }), { status: 200 })
+      if (path === '/api/practices' && init?.method === 'POST') {
+        posted.push(init)
+        const body = JSON.parse(String(init.body))
+        return new Response(JSON.stringify({ item: {
+          id: 'question-1', kind: body.kind, body: body.body, published_at: new Date().toISOString(), permalink: '/#/practices/question-1',
+          author: { id: 'profile-1', display_name: 'Ada' }, reply_count: 0,
+        } }), { status: 201 })
+      }
+      return new Response(JSON.stringify({ items: [], has_more: false }), { status: 200 })
+    })
+    render(<PublicSessionContext.Provider value={{ session: { signedIn: true, loginAvailable: true, profileId: 'profile-1' }, loading: false, refresh: async () => {} }}><MemoryRouter initialEntries={['/feed?compose=question']}><TimelineFeed /></MemoryRouter></PublicSessionContext.Provider>)
+    const editor = await screen.findByRole('textbox', { name: 'Question text' })
+    editor.textContent = 'How do you organize research notes?'
+    fireEvent.input(editor, { inputType: 'insertText', data: 'How do you organize research notes?' })
+    fireEvent.click(screen.getByRole('button', { name: 'Publish question' }))
+    expect(await screen.findByText('Question')).toBeTruthy()
+    expect(posted).toHaveLength(1)
+    const published = JSON.parse(String(posted[0].body))
+    expect(published.kind).toBe('question')
+    expect(published.body.root).toBeTruthy()
+  })
+
   it('shows owner controls and removes a deleted Practice from the feed', async () => {
     const id = '12345678-1234-1234-1234-123456789abc'
     const fetchMock = vi.spyOn(globalThis, 'fetch')

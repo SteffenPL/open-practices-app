@@ -134,7 +134,7 @@ function DiscussionPage({ id }: { id: string }) {
     return () => { active = false }
   }, [id, dataSource])
   return <main className="timeline-page"><div className="timeline-shell practice-detail-shell">
-    <header className="feed-heading"><h1>Practice</h1><Link to="/">Back to feed</Link></header>
+    <header className="feed-heading"><h1>{item?.kind === 'question' ? 'Question' : 'Practice'}</h1><Link to="/feed">Back to feed</Link></header>
     {state === 'loading' && <p role="status" className="timeline-empty">Loading Practice…</p>}
     {state === 'error' && <p role="alert" className="timeline-error">This Practice could not be loaded.</p>}
     {state === 'missing' && <p className="timeline-empty">Practice not found.</p>}

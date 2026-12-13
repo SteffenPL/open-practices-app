@@ -183,7 +183,7 @@ test('reply target from one Practice is not submitted to another Practice', asyn
     postedReply = route.request().postDataJSON()
     await route.fulfill({ status: 201, json: { item: { id: 'new-reply', practice_id: practiceB, body: body('Reply on B.'), published_at: '2026-12-07T10:10:00Z', permalink: `/#/practices/${practiceB}?reply=new-reply`, reply_to_id: postedReply.reply_to_id ?? null, author: { id: 'writer', display_name: 'Writer' } } } })
   })
-  await page.goto('/#/')
+  await page.goto('/#/feed')
   await page.getByRole('button', { name: 'Comment · 1' }).click()
   const firstPanel = page.getByRole('complementary', { name: 'Comments' })
   await firstPanel.getByRole('button', { name: 'Comment on this' }).click()

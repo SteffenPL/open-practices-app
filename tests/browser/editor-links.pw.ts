@@ -11,7 +11,7 @@ test('dismissing one preview keeps both inline links through publish and edit', 
       body: route.request().postDataJSON().body, edit_until: new Date(Date.now() + 3600000).toISOString(), published_at: new Date().toISOString(),
     } } })
   })
-  await page.goto('/')
+  await page.goto('/#/feed')
   await page.getByRole('button', { name: 'New post' }).click()
   const editor = page.getByRole('textbox', { name: 'Practice text' })
   const first = 'https://example.com/start'

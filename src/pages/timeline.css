@@ -99,6 +99,7 @@
 .composer-actions button:disabled { opacity: .55; cursor: wait; }
 .composer-signin { margin: .5rem 0 0; color: var(--app-muted); }
 .practice-card { display: grid; grid-template-columns: 2rem minmax(0, 1fr); column-gap: .65rem; padding: 1rem 0; border-bottom: 1px solid var(--app-rule); }
+.question-kind-badge { display: inline-flex; width: fit-content; margin: 0 0 .45rem; padding: .16rem .48rem; border-radius: 999px; color: var(--accent-foreground); background: var(--accent); font-size: .72rem; font-weight: 650; }
 .practice-parent-preview { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .35rem; min-width: 0; margin: .5rem 0 0; padding: .24rem .6rem; border-inline-start: 2px solid var(--input); color: var(--app-muted); font-size: .83rem; line-height: 1.35; overflow-wrap: anywhere; }
 .practice-card > .practice-parent-preview { grid-column: 2; }
 .practice-parent-preview .practice-parent-title { color: var(--app-ink); font-weight: 600; }

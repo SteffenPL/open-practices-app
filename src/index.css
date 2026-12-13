@@ -45,14 +45,16 @@ body { min-width: 320px; min-height: 100vh; margin: 0; }
   .section-nav { gap: .5rem; }
   .section-nav a { font-size: .75rem; }
   .site-header-inner > .global-search { flex-basis: 10rem; }
-  .account-trigger-label { max-width: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .account-trigger-label, .account-chevron { display: none; }
 }
 @media (max-width: 760px) {
   .site-header-inner { gap: .4rem; padding-inline: .5rem; }
   .section-nav { gap: clamp(.25rem, 1.6vw, .5rem); }
   .section-nav a { font-size: clamp(.78rem, 3.3vw, .82rem); }
   .site-header-inner { flex-wrap: wrap; row-gap: .12rem; padding-block: .25rem; }
-  .section-nav { order: 1; width: 100%; justify-content: space-between; }
+  .section-nav { order: 1; width: 100%; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .section-nav::-webkit-scrollbar { display: none; }
+  .section-nav a { flex: 0 0 auto; }
   .brand-name { display: inline; font-size: .9rem; }
   .site-header-inner > .global-search { flex: 0 0 2.25rem; width: 2.25rem; min-width: 2.25rem; margin-left: auto; }
   .account-trigger { gap: 0; padding-inline: .1rem; }

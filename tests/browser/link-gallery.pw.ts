@@ -13,7 +13,7 @@ test('published links keep their destinations and the image carousel cycles in b
   await page.route('**/api/preview?*', route => route.fulfill({ json: { image: 'https://example.org/card.png' } }))
   await page.route('https://example.org/card.png', route => route.fulfill({ contentType: 'image/png',
     body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64') }))
-  await page.goto('/')
+  await page.goto('/#/feed')
   const body = page.locator('.practice-body-content')
   await expect(body.getByRole('link', { name: 'exe.dev', exact: true })).toHaveAttribute('href', urls[0])
   await expect(body.getByRole('link', { name: 'example.org/guide?q=1#details' })).toHaveAttribute('href', urls[1])
@@ -32,7 +32,7 @@ test('removing the fourth card restores the static gallery and failed thumbnails
   await page.route('**/api/feed', route => route.fulfill({ json: { items: [] } }))
   await page.route('**/api/preview?*', route => route.fulfill({ json: {} }))
   await page.route('https://example.org/missing.png', route => route.fulfill({ status: 404, body: '' }))
-  await page.goto('/')
+  await page.goto('/#/feed')
   await page.getByRole('button', { name: 'New post' }).click()
   const editor = page.getByRole('textbox', { name: 'Practice text' })
   const urls = ['https://example.org/missing.png', 'https://example.org/b', 'https://example.org/c', 'https://example.org/d']

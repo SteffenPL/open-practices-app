@@ -102,7 +102,8 @@ export function createPreviewDataSource(): AppDataSource {
     }
     if (method === 'GET' && path === '/api/practices') {
       const about = url.searchParams.get('about')
-      const feed = scenarioItems().filter(item => !about || item.subject?.id === about)
+      const kind = url.searchParams.get('kind')
+      const feed = scenarioItems().filter(item => (!about || item.subject?.id === about) && (!kind || (item.kind ?? 'practice') === kind))
       return jsonResponse({ items: feed, has_more: false, ...(about ? { about } : {}) })
     }
     if (method === 'GET' && path === '/api/artifacts') {
@@ -195,6 +196,7 @@ export function createPreviewDataSource(): AppDataSource {
       const item = createPreviewPractice(body.body as Record<string, unknown>, {
         parentPracticeId: body.parent_practice_id as string | undefined,
         subjectArtifactId: body.subject_artifact_id as string | undefined,
+        kind: body.kind as 'practice' | 'question' | undefined,
       }, [...items.values()])
       item.agents = body.agents as string[] | undefined
       items.set(item.id, item)

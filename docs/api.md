@@ -32,10 +32,10 @@ For example, to read a Skill by Joi, trust Joi and choose a user scope that incl
 | GET | `/api/inbox` | Incoming activity, newest first. A browser session includes linked profiles. A bot token reads activity on its original owner’s contributions within its read scope. Pass `nextCursor` as `cursor` for the next page. |
 | GET | `/api/profile/inbox-status` | Returns `hasUnread` for the signed-in person. |
 | POST | `/api/inbox/open` | Opens the first page and marks current inbox activity as seen. Requires a same-origin browser session. |
-| GET | `/api/feed` | Newest Practices, Skills and Bundles. Skills and Bundles have a `category` field. Pagination uses the same timestamps and IDs as the Practices endpoint. |
-| GET | `/api/practices` | Newest public Practices. When `has_more` is true, pass the last result’s `published_at` as `before` and its `id` as `before_id`. |
+| GET | `/api/feed` | Newest Practices, Questions, Skills and Bundles. Skills and Bundles have a `category` field. Pagination uses the same timestamps and IDs as the Practices endpoint. |
+| GET | `/api/practices` | Newest public Practices and Questions. Set `kind=practice` or `kind=question` to filter. When `has_more` is true, pass the last result’s `published_at` as `before` and its `id` as `before_id`. |
 | GET | `/api/practices/{id}/context` | Public, sign-in-free context for a coding session: rendered text, current attribution, timestamps, absolute permalink, source URLs, image references and links to the discussion and parent context. |
-| POST | `/api/practices` | Publish a Practice. Supply `parent_practice_id` to publish a Reply to a Practice. |
+| POST | `/api/practices` | Publish a Practice. Set `kind` to `question` to ask the community. Supply `parent_practice_id` to publish a Reply to a Practice. |
 | GET | `/api/practices/{id}` | Read a Practice, its discussion and linked Replies. |
 | GET or POST | `/api/practices/{id}/replies` | Read the flat discussion or post a comment. Supply `reply_to_id` to address an earlier comment. |
 | PATCH or DELETE | `/api/practices/{id}` | Edit or delete a Practice you own. |
@@ -89,7 +89,7 @@ Use `GET /api/profile` to see the identity associated with the current credentia
 | Method | Path | Credential and scope |
 | --- | --- | --- |
 | GET | `/api/search?url={encoded_url}` | Public. Returns `practices`, `replies`, and `listings` for a destination. |
-| GET | `/api/search?q={text}` | Public. Searches Practices, comments, Skills, and Bundles. Returns up to 20 matches in each of `practices`, `replies`, and `listings`. |
+| GET | `/api/search?q={text}` | Public. Searches Practices, Questions, comments, Skills, and Bundles. Returns up to 20 matches in each of `practices`, `replies`, and `listings`. |
 | GET | `/api/artifacts?category=skill`, `/api/artifacts?category=bundle` | Public. Lists published artifacts of the requested type across profiles. |
 | POST | `/api/artifact-source-preview` | Preview a GitHub Skill or an existing Open Practices Skill link. Supplied credentials scope listing matches. |
 | GET | `/api/profile/{id}/activity`, `/practices`, `/listings`, `/used` (under the same profile path) | Public collections for the profile as currently linked. |
@@ -99,5 +99,7 @@ Use `GET /api/profile` to see the identity associated with the current credentia
 | GET or POST | `/api/tokens` | Human or admin bot. Create with `name`, `tier`, optional `botId`, `userScope`, `contentScope` and ISO `expiresAt`. The response includes the one-time `token`. |
 | DELETE | `/api/tokens/{id}` | Human or admin bot. Revocation also covers tokens issued through that credential. |
 | GET | `/api/profile/export` | Private JSON download. A human receives the currently linked profiles. An admin bot receives its original owner’s records. |
+
+Text search combines keyword matches with semantic matches from the first 500 characters of the 60 most recent public items in each group (Practices including Questions, comments, and artifacts) when the server has `LUNAROUTE_API_KEY` configured for Lunaroute's `emb-gemma` embeddings. Semantic suggestions are limited to three records and must be close to the strongest match. Embeddings are cached in memory with a bounded cache, and provider calls are limited globally. If the embedding service is unavailable, keyword search continues to work. URL search never calls the embedding service.
 
 The token tier strings are `read-only`, `read-write`, and `read-write-admin`. A delegated token expires by the issuing token’s deadline. An agent can retrieve a public Practice for a coding session without creating a token.

@@ -32,7 +32,7 @@ function SearchSection({ title, children }: { title: string; children: ReactNode
   </section>
 }
 
-export function GlobalSearch({ initialQuery = '' }: { initialQuery?: string }) {
+export function GlobalSearch({ initialQuery = '', variant = 'compact' }: { initialQuery?: string; variant?: 'compact' | 'home' }) {
   const dataSource = useAppDataSource()
   const preview = dataSource.mode === 'preview'
   const [query, setQuery] = useState(initialQuery)
@@ -40,6 +40,7 @@ export function GlobalSearch({ initialQuery = '' }: { initialQuery?: string }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
+  const [searchFocused, setSearchFocused] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -92,17 +93,23 @@ export function GlobalSearch({ initialQuery = '' }: { initialQuery?: string }) {
 
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) setOpen(false)
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
+        setOpen(false)
+        setSearchFocused(false)
+      }
     }
     document.addEventListener('pointerdown', closeOutside)
     return () => document.removeEventListener('pointerdown', closeOutside)
   }, [])
 
+  const questionMatches = matches.practices.filter(item => item.kind === 'question')
+  const practiceMatches = matches.practices.filter(item => item.kind !== 'question')
   const resultCount = matches.practices.length + matches.replies.length + matches.listings.length
-  const displayedPractices = matches.practices.slice(0, 3)
+  const displayedPractices = practiceMatches.slice(0, 3)
+  const displayedQuestions = questionMatches.slice(0, 3)
   const displayedReplies = matches.replies.slice(0, 3)
   const displayedListings = matches.listings.slice(0, 3)
-  const optionCount = displayedPractices.length + displayedReplies.length + displayedListings.length
+  const optionCount = displayedPractices.length + displayedQuestions.length + displayedReplies.length + displayedListings.length
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -151,39 +158,52 @@ export function GlobalSearch({ initialQuery = '' }: { initialQuery?: string }) {
     }
   }
 
-  return <div className="global-search" ref={containerRef}>
+  const inputId = variant === 'home' ? 'home-global-search-input' : 'global-search-input'
+  const resultsId = variant === 'home' ? 'home-global-search-results' : 'global-search-results'
+  const label = variant === 'home' ? 'What would you like to do better?' : 'Search Practices, Questions, Skills and Bundles'
+  const placeholder = variant === 'home' ? 'Search by task or goal' : 'Search'
+  return <div className={`global-search${variant === 'home' ? ' global-search-home' : ''}`} ref={containerRef}>
     <form role="search" onSubmit={submit}>
-      <label className="visually-hidden" htmlFor="global-search-input">Search Practices, Skills and Bundles</label>
+      <label className="visually-hidden" htmlFor={inputId}>{label}</label>
       <input
-        id="global-search-input"
+        id={inputId}
         ref={inputRef}
         type="search"
         value={query}
         onChange={event => { setQuery(event.target.value); setOpen(true); setActiveIndex(-1) }}
-        onFocus={() => { if (canSearch) setOpen(true) }}
+        onFocus={() => { setSearchFocused(true); if (canSearch) setOpen(true) }}
+        onBlur={event => { if (!containerRef.current?.contains(event.relatedTarget as Node | null)) setSearchFocused(false) }}
         onKeyDown={handleInputKeyDown}
         autoComplete="off"
-        placeholder="Search"
+        placeholder={placeholder}
         aria-autocomplete="list"
-        aria-controls="global-search-results"
+        aria-controls={resultsId}
         aria-expanded={open && canSearch}
       />
       <button type="submit" aria-label="Search" onClick={() => { if (!canSearch) inputRef.current?.focus() }}><span aria-hidden="true">⌕</span></button>
     </form>
-    {open && canSearch && <div id="global-search-results" className="global-search-results" role="region" aria-label="Search results">
+    {searchFocused && !canSearch && <p className="global-search-disclosure global-search-disclosure-hint">Search text is sent to LunaRoute to find related community posts.</p>}
+    {open && canSearch && <div id={resultsId} className="global-search-results" role="region" aria-label="Search results">
+      {!/^https?:\/\//i.test(trimmedQuery) && <p className="global-search-disclosure">Search text is sent to LunaRoute to find related community posts.</p>}
       {loading && <p className="global-search-status" role="status">Searching…</p>}
       {error && <p className="global-search-status" role="alert">{error}</p>}
       {!loading && !error && resultCount === 0 && <p className="global-search-status">No matches found.</p>}
       {!loading && !error && resultCount > 0 && <>
-        {matches.practices.length > 0 && <SearchSection title="Practices">
+        {displayedPractices.length > 0 && <SearchSection title="Practices">
           {displayedPractices.map((item, index) => <a className="global-search-result" href={resultHref(item.permalink, `/#/practices/${encodeURIComponent(item.id)}`, preview)} key={item.id} {...optionProps(index)}>
               <strong>{item.author.display_name || 'Contributor'}</strong>
               <span>{documentSummary(item.body) || 'Practice'}</span>
             </a>)}
         </SearchSection>}
+        {displayedQuestions.length > 0 && <SearchSection title="Questions">
+          {displayedQuestions.map((item, index) => <a className="global-search-result" href={resultHref(item.permalink, `/#/practices/${encodeURIComponent(item.id)}`, preview)} key={item.id} {...optionProps(displayedPractices.length + index)}>
+              <strong>{item.author.display_name || 'Contributor'}</strong>
+              <span>{documentSummary(item.body) || 'Question'}</span>
+            </a>)}
+        </SearchSection>}
         {matches.replies.length > 0 && <SearchSection title="Comments">
           {displayedReplies.map((item, index) => {
-            const optionIndex = displayedPractices.length + index
+            const optionIndex = displayedPractices.length + displayedQuestions.length + index
             const fallback = `/#/${item.artifact_id ? 'artifacts' : 'practices'}/${encodeURIComponent(item.artifact_id || item.practice_id || '')}?reply=${encodeURIComponent(item.id)}`
             return <a className="global-search-result" href={resultHref(item.permalink, fallback, preview)} key={item.id} {...optionProps(optionIndex)}>
               <strong>{item.author.display_name || 'Contributor'} commented</strong>
@@ -193,7 +213,7 @@ export function GlobalSearch({ initialQuery = '' }: { initialQuery?: string }) {
         </SearchSection>}
         {matches.listings.length > 0 && <SearchSection title="Skills and Bundles">
           {displayedListings.map((item, index) => {
-            const optionIndex = displayedPractices.length + displayedReplies.length + index
+            const optionIndex = displayedPractices.length + displayedQuestions.length + displayedReplies.length + index
             return <a className="global-search-result" href={resultHref(item.permalink, `/#/artifacts/${encodeURIComponent(item.id)}`, preview)} key={item.id} {...optionProps(optionIndex)}>
               <span className={`global-search-kind global-search-kind-${item.category}`}>{item.category}</span>
               <strong>{item.title || item.name}</strong>

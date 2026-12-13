@@ -162,14 +162,16 @@ def _sanitize_node(node: object, depth: int = 0) -> tuple[dict, str, bool]:
     return out, text, has_image
 
 
-def create_practice(conn: sqlite3.Connection, profile, body: dict, parent_practice_id: str | None = None, actor=None, subject_artifact_id: str | None = None, agents="[]") -> dict:
+def create_practice(conn: sqlite3.Connection, profile, body: dict, parent_practice_id: str | None = None, actor=None, subject_artifact_id: str | None = None, agents="[]", kind="practice") -> dict:
+    if kind not in ("practice", "question"):
+        raise ValueError("Choose Practice or Question.")
     serialized = validate_body(body, "Practice")
     practice_id = str(uuid.uuid4())
     published_at = now_iso()
     conn.execute(
-        "INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, parent_practice_id, author_actor_type, author_bot_id, subject_artifact_id, agents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO practices(id, author_profile_id, body, published_at, updated_at, parent_practice_id, author_actor_type, author_bot_id, subject_artifact_id, agents, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (practice_id, profile["id"], serialized, published_at, published_at, parent_practice_id,
-         "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None, subject_artifact_id, agents),
+         "bot" if actor and actor.get("actor_type") == "bot" else "human", actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None, subject_artifact_id, agents, kind),
     )
     return get_practice(conn, practice_id)
 
@@ -232,6 +234,7 @@ def _practice_dto(row) -> dict:
                if subject_id else None)
     return {
         "id": row["id"],
+        "kind": row["kind"] if "kind" in row.keys() else "practice",
         "body": json.loads(row["body"]) if row["deleted_at"] is None and row["body"] else None,
         "agents": json.loads(row["agents"]) if row["deleted_at"] is None else [],
         "edit_until": None,
@@ -323,11 +326,14 @@ def list_children(conn: sqlite3.Connection, practice_id: str) -> list[dict]:
     return practices_with_bundle_links(conn, rows)
 
 
-def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None = None, before_id: str | None = None) -> tuple[list[dict], bool]:
+def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None = None, before_id: str | None = None, kind: str | None = None) -> tuple[list[dict], bool]:
     limit = max(1, min(int(limit), 100))
     where, params = ("WHERE p.published_at < ? AND p.deleted_at IS NULL", [before]) if before else ("WHERE p.deleted_at IS NULL", [])
     if before and before_id:
         where, params = "WHERE p.deleted_at IS NULL AND (p.published_at, p.id) < (?, ?)", [before, before_id]
+    if kind in ("practice", "question"):
+        where += (" AND" if "WHERE" in where else "WHERE") + " p.kind=?"
+        params.append(kind)
     rows = conn.execute(
         f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, subj.category AS subject_category,
             (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count, {_attribution_select('p', 'a')}

@@ -24,7 +24,7 @@ test('readers can page through 1,000 practices and open the oldest', async ({ pa
     return route.fulfill({ json: { items: items.slice(start, start + 20), has_more: start + 20 < items.length } })
   })
   await page.route('**/api/practices/' + oldest.id, route => route.fulfill({ json: { item: oldest, replies: [], child_practices: [] } }))
-  await page.goto('/')
+  await page.goto('/#/feed')
   const feed = page.getByRole('region', { name: 'Feed' })
   const links = feed.locator('a[aria-label="Open Practice"]')
   const more = feed.getByRole('button', { name: 'Load more' })

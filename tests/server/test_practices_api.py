@@ -48,6 +48,18 @@ class PracticesApiTests(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read())
 
+    def test_questions_are_persisted_and_listed_separately(self):
+        from server import google_login
+        cookie = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "question-author", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "How do you organize research notes?"}]}]}}
+        status, result = self.request("POST", "/api/practices", {"body": body, "kind": "question"}, cookie)
+        self.assertEqual(status, 201)
+        question = result["item"]
+        self.assertEqual(question["kind"], "question")
+        self.assertEqual(self.request("GET", "/api/practices?kind=question")[1]["items"][0]["id"], question["id"])
+        self.assertEqual(self.request("GET", "/api/practices?kind=practice")[1]["items"], [])
+        self.assertEqual(self.request("GET", "/api/practices/" + question["id"])[1]["item"]["kind"], "question")
+
     def test_local_profile_picture_upload_and_removal(self):
         import base64
         from server import google_login

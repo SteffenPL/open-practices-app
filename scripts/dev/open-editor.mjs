@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 const hasDesktop = process.platform !== 'linux' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY)
 
 const server = await createServer({
-  server: { host: '127.0.0.1', open: hasDesktop },
+  server: { host: '127.0.0.1', open: hasDesktop ? '/#/feed' : false },
   plugins: [{
     name: 'editor-preview',
     configureServer(vite) {

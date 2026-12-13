@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
     const url = new URL(route.request().url())
     return route.fulfill({ json: url.searchParams.has('url') ? { item: artifact } : { items: [artifact] } })
   })
-  await page.goto('/')
+  await page.goto('/#/feed')
   await page.getByRole('button', { name: 'New post' }).click()
 })
 

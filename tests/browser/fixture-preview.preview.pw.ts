@@ -6,7 +6,7 @@ test('preview supports rich comments and fixture Practice routes without backend
     const path = new URL(request.url()).pathname
     if (/^\/(?:api|auth)\//.test(path)) backendRequests.push(request.url())
   })
-  await page.goto('/')
+  await page.goto('/#/feed')
 
   const card = page.locator('.practice-card').filter({ hasText: 'Keep review feedback close to the change.' })
   await expect(card.getByRole('button', { name: /Like/ })).toBeDisabled()

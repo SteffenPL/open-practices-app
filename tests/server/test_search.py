@@ -151,6 +151,146 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(search_text(self.conn, "c"), {"practices": [], "replies": [], "listings": []})
         self.assertEqual(search_text(self.conn, "deleted checklist")["practices"], [])
 
+    def test_semantic_search_finds_public_content_without_a_keyword_match(self):
+        practice = create_practice(self.conn, self.profile, body(text("A two language email technique")))
+
+        def vectors(texts):
+            return [[1.0, 0.0] if index == 0 or "two language" in value else [0.0, 1.0]
+                    for index, value in enumerate(texts)]
+
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search._embed", side_effect=vectors):
+            results = search_text(self.conn, "bilingual correspondence")
+        self.assertEqual([item["id"] for item in results["practices"]], [practice["id"]])
+
+    def test_url_search_never_calls_embedding_provider(self):
+        with patch("server.search._embed", side_effect=AssertionError("URL search is exact")):
+            self.assertEqual(search_destination(self.conn, "https://example.test/tool"),
+                             {"practices": [], "replies": [], "listings": []})
+
+    def test_semantic_search_can_return_related_artifacts(self):
+        artifact_id = "66666666-6666-4666-8666-666666666666"
+        self.conn.execute(
+            """INSERT INTO artifacts(id,profile_id,category,title,slug,description)
+               VALUES(?,?,?,?,?,?)""",
+            (artifact_id, "profile-1", "skill", "Bilingual email", "bilingual-email", "Write replies in two languages"),
+        )
+        self.conn.commit()
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search._embed", return_value=[[1.0, 0.0], [1.0, 0.0]]):
+            results = search_text(self.conn, "write in two languages")
+        self.assertEqual([item["id"] for item in results["listings"]], [artifact_id])
+
+    def test_embedding_provider_caches_vectors_and_uses_timeout(self):
+        from server.search import _embedding_cache, _provider_calls, _embed
+
+        _embedding_cache.clear()
+        _provider_calls.clear()
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps({"data": [{"index": 0, "embedding": [0.25, 0.75]}]}).encode()
+
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search.urllib.request.urlopen", return_value=Response()) as request:
+            self.assertEqual(_embed(["a cacheable sentence"]), [[0.25, 0.75]])
+            self.assertEqual(_embed(["a cacheable sentence"]), [[0.25, 0.75]])
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(request.call_args.kwargs["timeout"], 3)
+
+    def test_cold_embedding_request_chunks_large_input_with_query_first(self):
+        from server.search import _embedding_cache, _provider_calls, _embed
+        _embedding_cache.clear()
+        _provider_calls.clear()
+
+        class Response:
+            def __init__(self, payload): self.payload = payload
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(self.payload).encode()
+
+        def respond(request, timeout):
+            payload = json.loads(request.data)
+            self.assertLessEqual(len(payload["input"]), 64)
+            return Response({"data": [
+                {"index": index, "embedding": [1.0, 0.25]}
+                for index, _ in enumerate(payload["input"])
+            ]})
+
+        inputs = ["priority query"] + [f"corpus document {index}" for index in range(130)]
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search.urllib.request.urlopen", side_effect=respond) as request:
+            vectors = _embed(inputs)
+        self.assertEqual(len(vectors), len(inputs))
+        self.assertEqual(request.call_count, 3)
+        self.assertEqual([len(json.loads(call.args[0].data)["input"]) for call in request.call_args_list], [64, 64, 3])
+        self.assertEqual(json.loads(request.call_args_list[0].args[0].data)["input"][0], "priority query")
+
+    def test_embedding_response_with_missing_vectors_is_rejected(self):
+        from server.search import _embedding_cache, _provider_calls, _embed
+        _embedding_cache.clear()
+        _provider_calls.clear()
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b'{"data": []}'
+
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search.urllib.request.urlopen", return_value=Response()):
+            with self.assertRaises(ValueError):
+                _embed(["query needing a vector"])
+
+    def test_concurrent_identical_embedding_waits_and_reuses_cache(self):
+        import time
+        from threading import Event
+        from concurrent.futures import ThreadPoolExecutor
+        from server.search import _embedding_cache, _provider_calls, _embed
+        _embedding_cache.clear()
+        _provider_calls.clear()
+        started = Event()
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b'{"data":[{"index":0,"embedding":[0.5,0.5]}]}'
+
+        def delayed_provider(*args, **kwargs):
+            started.set()
+            time.sleep(0.15)
+            return Response()
+
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search.urllib.request.urlopen", side_effect=delayed_provider) as request:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first = pool.submit(_embed, ["same concurrent query"])
+                self.assertTrue(started.wait(timeout=1))
+                second = pool.submit(_embed, ["same concurrent query"])
+                first_result = first.result(timeout=2)
+                second_result = second.result(timeout=2)
+
+        self.assertEqual(first_result, [[0.5, 0.5]])
+        self.assertEqual(second_result, first_result)
+        self.assertEqual(request.call_count, 1)
+
+    def test_missing_embedding_key_skips_semantic_database_scan(self):
+        with patch.dict("os.environ", {}, clear=True), \
+             patch("server.search._semantic_search", side_effect=AssertionError("should skip scan")):
+            result = search_text(self.conn, "keyword")
+        self.assertEqual(result["practices"], [])
+
+    def test_embedding_timeout_preserves_keyword_results(self):
+        practice = create_practice(self.conn, self.profile, body(text("A searchable workflow")))
+        from server.search import _embedding_cache, _provider_calls
+        _embedding_cache.clear()
+        _provider_calls.clear()
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search.urllib.request.urlopen", side_effect=TimeoutError("provider timed out")) as request:
+            results = search_text(self.conn, "searchable")
+        self.assertEqual([item["id"] for item in results["practices"]], [practice["id"]])
+        self.assertEqual(request.call_count, 1)
+
     def test_text_search_scans_practices_and_artifacts_beyond_recent_hundred(self):
         for index in range(105):
             create_practice(self.conn, self.profile, body(text(f"Routine contribution {index}")))

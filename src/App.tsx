@@ -1,4 +1,4 @@
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { useState } from 'react'
 import { Header } from './components/Header'
 import { TimelineFeed } from './pages/TimelineFeed'
@@ -14,13 +14,25 @@ import { SearchPage } from './pages/SearchPage'
 import { ArtifactPageRoute } from './pages/ArtifactPage'
 import { ArtifactDirectoryPage } from './pages/ArtifactDirectoryPage'
 import { previewWriter } from './pages/feed-preview-fixtures'
+import { HomePage } from './pages/HomePage'
+
+function HomeRoute() {
+  const location = useLocation()
+  const [params] = useSearchParams()
+  if (['source', 'about', 'parent', 'compose'].some(key => params.has(key))) {
+    return <Navigate to={`/feed${location.search}`} replace />
+  }
+  return <HomePage />
+}
 
 function Shell() {
   return (
     <div className="app-shell">
       <Header />
       <Routes>
-        <Route path="/" element={<TimelineFeed key="feed" />} />
+        <Route path="/" element={<HomeRoute />} />
+        <Route path="/feed" element={<TimelineFeed key="feed" />} />
+        <Route path="/questions" element={<TimelineFeed key="questions" questionsOnly />} />
         <Route path="/practices" element={<TimelineFeed key="practices" practicesOnly />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/api" element={<ApiPage />} />

@@ -107,5 +107,7 @@ ul, ol { padding-left: 1.5rem; }
 #public-controls { display: flex; gap: .35rem; }
 @media (max-width: 760px) {
   .artifact-nav-inner { flex-wrap: wrap; row-gap: .15rem; }
-  .artifact-nav-inner > nav { order: 1; width: 100%; justify-content: space-between; }
+  .artifact-nav-inner > nav { order: 1; width: 100%; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .artifact-nav-inner > nav::-webkit-scrollbar { display: none; }
+  .artifact-nav-inner > nav a { flex: 0 0 auto; }
 }

@@ -28,6 +28,7 @@ interface ListingResult {
 }
 interface SearchResults {
   practices: PracticeItem[]
+  questions?: PracticeItem[]
   replies: ReplyItem[]
   listings: ListingResult[]
 }
@@ -40,6 +41,8 @@ export function SearchPage() {
   const [results, setResults] = useState<SearchResults | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const matchedQuestions = results?.questions ?? results?.practices.filter(item => item.kind === 'question') ?? []
+  const matchedPractices = results?.practices.filter(item => item.kind !== 'question') ?? []
 
   useEffect(() => {
     if (!url && !query) { setResults(null); setError(''); return }
@@ -60,13 +63,17 @@ export function SearchPage() {
 
   return <main className="timeline-page"><div className="timeline-shell search-page">
     <header className="feed-heading"><h1>{query || url ? `Search results for “${query || url}”` : 'Search'}</h1></header>
-    {query && <p className="search-result-limit">Showing up to 20 of the most recent matches in each section.</p>}
+    {query && <p className="search-result-limit">Matching Practices, Questions, Skills, and Bundles are ranked by relevance. Search text is sent to LunaRoute to find related community posts.</p>}
     {loading && <p role="status" className="timeline-empty">Searching…</p>}
     {error && <p role="alert" className="timeline-error">{error}</p>}
     {results && !loading && <>
       <section className="search-results" aria-labelledby="practice-results-title">
         <h2 id="practice-results-title">Practices</h2>
-        {results.practices.length ? results.practices.map(item => <PracticeCard key={item.id} item={item} />) : <p className="search-empty">No matching Practices.</p>}
+        {matchedPractices.length ? matchedPractices.map(item => <PracticeCard key={item.id} item={item} />) : <p className="search-empty">No matching Practices.</p>}
+      </section>
+      <section className="search-results" aria-labelledby="question-results-title">
+        <h2 id="question-results-title">Questions</h2>
+        {matchedQuestions.length ? matchedQuestions.map(item => <PracticeCard key={item.id} item={item} />) : <p className="search-empty">No matching Questions.</p>}
       </section>
       <section className="search-results" aria-labelledby="reply-results-title">
         <h2 id="reply-results-title">Comments</h2>

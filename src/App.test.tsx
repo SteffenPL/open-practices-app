@@ -14,6 +14,7 @@ describe('public session navigation', () => {
 
     const signIn = (await screen.findAllByRole('link', { name: 'Sign in' }))[0]
     expect(signIn.getAttribute('href')).toBe('/auth/google/start')
+    fireEvent.click(screen.getByRole('link', { name: 'Feed' }))
     expect(fetchMock.mock.calls.map(call => call[0])).toContain('/api/feed')
   })
 

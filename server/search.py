@@ -2,14 +2,193 @@
 from __future__ import annotations
 
 import json
+import math
+import os
 import sqlite3
+import hashlib
+import threading
+import urllib.request
+import time
+from collections import deque
+from collections import OrderedDict
 
 from server.content import destination, read_content
 from server.listings import _listing
 from server.practices import _practice_dto, _reply_dto, _attribution_select, _attribution_joins
 
+_embedding_cache: OrderedDict[str, list[float]] = OrderedDict()
+_embedding_lock = threading.Lock()
+_provider_lock = threading.Lock()
+_EMBEDDING_CACHE_LIMIT = 512
+_provider_calls: deque[float] = deque()
+_PROVIDER_CALLS_PER_MINUTE = 30
+_EMBEDDING_BATCH_LIMIT = 64
+_EMBEDDING_TOTAL_TIMEOUT = 6.0
+
+
+def _embed(texts: list[str]) -> list[list[float]]:
+    """Embed text through Lunaroute. Keys come only from the server environment."""
+    key = os.environ.get("LUNAROUTE_API_KEY")
+    if not key:
+        return []
+    normalized = [" ".join(text.split())[:4000] for text in texts]
+    result: list[list[float] | None] = [None] * len(normalized)
+    missing: dict[str, list[int]] = {}
+    with _embedding_lock:
+        for i, text in enumerate(normalized):
+            digest = hashlib.sha256(text.encode()).hexdigest()
+            vector = _embedding_cache.get(digest)
+            if vector is not None:
+                _embedding_cache.move_to_end(digest)
+                result[i] = vector
+            else:
+                missing.setdefault(digest, []).append(i)
+    if missing:
+        # The lock wait and all provider requests share one wall-clock budget.
+        deadline = time.monotonic() + _EMBEDDING_TOTAL_TIMEOUT
+        if not _provider_lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            return [vector for vector in result if vector is not None]
+        try:
+            with _embedding_lock:
+                missing = {digest: indices for digest, indices in missing.items() if digest not in _embedding_cache}
+                for i, text in enumerate(normalized):
+                    digest = hashlib.sha256(text.encode()).hexdigest()
+                    if result[i] is None and digest in _embedding_cache:
+                        result[i] = _embedding_cache[digest]
+            if missing:
+                unique = list(missing.items())
+                dimension = next((len(vector) for vector in result if vector is not None), None)
+                for offset in range(0, len(unique), _EMBEDDING_BATCH_LIMIT):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("Embedding request exceeded its total time budget")
+                    chunk = unique[offset:offset + _EMBEDDING_BATCH_LIMIT]
+                    now = time.monotonic()
+                    while _provider_calls and _provider_calls[0] <= now - 60:
+                        _provider_calls.popleft()
+                    if len(_provider_calls) >= _PROVIDER_CALLS_PER_MINUTE:
+                        raise RuntimeError("Semantic search is temporarily rate limited")
+                    _provider_calls.append(now)
+                    inputs = [normalized[indices[0]] for _, indices in chunk]
+                    request = urllib.request.Request(
+                        "https://gw.lunaroute.com/v1/embeddings",
+                        data=json.dumps({"model": "emb-gemma", "input": inputs}).encode(),
+                        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(request, timeout=min(3.0, remaining)) as response:
+                        payload = json.loads(response.read())
+                    entries = payload.get("data") if isinstance(payload, dict) else None
+                    if not isinstance(entries, list) or len(entries) != len(chunk):
+                        raise ValueError("Embedding response has an unexpected number of vectors")
+                    ordered = [None] * len(chunk)
+                    for entry in entries:
+                        if not isinstance(entry, dict):
+                            raise ValueError("Embedding response contains an invalid vector")
+                        index, vector = entry.get("index"), entry.get("embedding")
+                        if not isinstance(index, int) or index < 0 or index >= len(chunk) or ordered[index] is not None:
+                            raise ValueError("Embedding response contains an invalid index")
+                        if (not isinstance(vector, list) or not vector or
+                                any(not isinstance(value, (int, float)) or not math.isfinite(value) for value in vector)):
+                            raise ValueError("Embedding response contains an invalid vector")
+                        if dimension is None:
+                            dimension = len(vector)
+                        if len(vector) != dimension:
+                            raise ValueError("Embedding response vector dimensions do not match")
+                        ordered[index] = vector
+                    if any(vector is None for vector in ordered):
+                        raise ValueError("Embedding response is missing a vector")
+                    with _embedding_lock:
+                        for (digest, indices), vector in zip(chunk, ordered):
+                            _embedding_cache[digest] = vector
+                            _embedding_cache.move_to_end(digest)
+                            for i in indices:
+                                result[i] = vector
+                        while len(_embedding_cache) > _EMBEDDING_CACHE_LIMIT:
+                            _embedding_cache.popitem(last=False)
+        finally:
+            _provider_lock.release()
+    return [vector for vector in result if vector is not None]
+
+
+def _semantic_search(conn, query, viewer_id, viewer_grouped):
+    """Return up to five relevant public records per section, preserving DTO shapes."""
+    docs = []
+    for row in conn.execute(f"""SELECT p.*, (SELECT COUNT(*) FROM practice_replies c WHERE c.practice_id=p.id AND c.deleted_at IS NULL) AS reply_count,
+          a.id AS author_id,a.display_name,a.picture_url,subj.title AS subject_title,subj.deleted_at AS subject_deleted_at,subj.category AS subject_category,{_attribution_select('p','a')}
+          FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')}
+          WHERE p.deleted_at IS NULL ORDER BY p.published_at DESC LIMIT 60"""):
+        body = read_content(json.loads(row["body"]) if row["body"] else {})
+        docs.append(("practices", row, body["text"] + " " + " ".join(body["source_urls"])))
+    for row in conn.execute(f"""SELECT r.*,a.id AS author_id,a.display_name,a.picture_url,{_attribution_select('r','a')}
+          FROM practice_replies r JOIN profiles a ON a.id=r.author_profile_id {_attribution_joins('r')}
+          LEFT JOIN practices p ON p.id=r.practice_id LEFT JOIN artifacts subj ON subj.id=r.artifact_id
+          WHERE r.deleted_at IS NULL AND (r.practice_id IS NULL OR p.deleted_at IS NULL) AND (r.artifact_id IS NULL OR subj.deleted_at IS NULL)
+          ORDER BY r.published_at DESC LIMIT 60"""):
+        body = read_content(json.loads(row["body"]) if row["body"] else {})
+        docs.append(("replies", row, body["text"] + " " + " ".join(body["source_urls"])))
+    for row in conn.execute("""SELECT id,title,description,reader_description,instructions,source_url
+            FROM artifacts WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 60"""):
+        instruction = read_content(json.loads(row["instructions"]) if row["instructions"] else {})
+        docs.append(("listings", row, " ".join((row["title"] or "", row["description"] or "",
+            row["reader_description"] or "", instruction["text"], row["source_url"] or ""))))
+    if not docs:
+        return {"practices": [], "replies": [], "listings": []}
+    vectors = _embed([query] + [doc[2][:500] for doc in docs])
+    if len(vectors) != len(docs) + 1:
+        return {"practices": [], "replies": [], "listings": []}
+    q = vectors[0]
+    ranked = []
+    for doc, vector in zip(docs, vectors[1:]):
+        denom = (sum(x*x for x in q) * sum(x*x for x in vector)) ** 0.5
+        score = sum(a*b for a, b in zip(q, vector)) / denom if denom else 0
+        ranked.append((score, doc))
+    output = {"practices": [], "replies": [], "listings": []}
+    best_score = max(score for score, _ in ranked)
+    cutoff = max(0.65, best_score - 0.015)
+    for score, (kind, row, _) in sorted(ranked, key=lambda pair: pair[0], reverse=True):
+        if score < cutoff or sum(len(rows) for rows in output.values()) >= 3:
+            continue
+        output[kind].append(row)
+    practices = [_practice_dto(row) for row in output["practices"]]
+    replies = [_reply_dto(row) for row in output["replies"]]
+    from server.artifacts import read_artifacts
+    artifact_ids = [row["id"] for row in output["listings"]]
+    listings = read_artifacts(conn, "a.deleted_at IS NULL AND a.id IN (" + ",".join("?" for _ in artifact_ids) + ")",
+                              artifact_ids, viewer_id, viewer_grouped=viewer_grouped) if artifact_ids else []
+    listings_by_id = {item["id"]: item for item in listings}
+    listings = [listings_by_id[row["id"]] for row in output["listings"] if row["id"] in listings_by_id]
+    for item in listings:
+        item["profileName"] = item["author"].get("owner", item["author"])["display_name"]
+    from server.reactions import decorate_practices, decorate_replies
+    decorate_practices(conn, practices, viewer_id, viewer_grouped=viewer_grouped)
+    decorate_replies(conn, replies, viewer_id, viewer_grouped=viewer_grouped)
+    output["practices"], output["replies"], output["listings"] = practices, replies, listings
+    return output
+
 
 def search_text(conn: sqlite3.Connection, value: object, viewer_id=None, *, viewer_grouped=True) -> dict:
+    """Search public content lexically, adding semantic matches when available."""
+    results = _keyword_search(conn, value, viewer_id, viewer_grouped=viewer_grouped)
+    if not isinstance(value, str) or len(" ".join(value.split())) < 2:
+        return results
+    if not os.environ.get("LUNAROUTE_API_KEY"):
+        return results
+    try:
+        semantic = _semantic_search(conn, " ".join(value.split()), viewer_id, viewer_grouped)
+    except Exception:
+        # Search must remain useful when the optional embedding service is down.
+        return results
+    for kind in results:
+        seen = {item["id"] for item in results[kind]}
+        for item in semantic[kind]:
+            if item["id"] not in seen and len(results[kind]) < 20:
+                results[kind].append(item)
+                seen.add(item["id"])
+    return results
+
+
+def _keyword_search(conn: sqlite3.Connection, value: object, viewer_id=None, *, viewer_grouped=True) -> dict:
     """Find public Practices, comments, Skills, and Bundles by readable text."""
     if not isinstance(value, str):
         raise ValueError("Enter a search term.")
