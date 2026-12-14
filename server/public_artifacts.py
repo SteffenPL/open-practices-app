@@ -173,7 +173,7 @@ def _page(title: str, body: str) -> str:
               '<a class="artifact-brand" href="/" aria-label="Open Practices home"><img class="artifact-brand-mark" src="/favicon.svg" alt="" aria-hidden="true"><span class="artifact-brand-name">Open Practices</span></a>'
               '<nav aria-label="Open Practices"><a href="/">Home</a><a href="/#/feed">Feed</a><a href="/#/questions">Questions</a><a href="/#/practices">Practices</a>'
               '<a href="/#/skills">Skills</a><a href="/#/bundles">Bundles</a>'
-              '<a href="/#/about">Welcome</a><a href="/#/api">API</a></nav>'
+              '<a href="/#/api">API</a></nav>'
               '<div id="public-search"><a href="/#/search" aria-label="Search">Search</a></div><div id="public-controls"></div></div></header>')
     return ("<!doctype html><html lang=\"en\"><head><script src=\"/theme.js\"></script><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\"><link rel=\"stylesheet\" href=\"/artifact-theme.css\"><link rel=\"stylesheet\" href=\"/artifact.css\"><script src=\"/artifact-copy-link.js\" defer></script><script src=\"/artifact-avatars.js\" defer></script>"

@@ -46,6 +46,6 @@ Linking or unlinking logins and choosing a primary account require the human own
 
 “Use in coding session” lets a CLI or MCP client retrieve a public Practice without a token. It returns the Practice as displayed at retrieval time, with its text, author or bot attribution, publication and edit times, permalink, image references, resource links and parent permalink when present. Clients can fetch the parent or discussion separately. Installing a resource is a separate action.
 
-## Welcome
+## Home
 
-The Welcome page introduces the community through short examples of Practices, Skills, and setup Bundles. A session example shows how a bot can read a published Skill using its author’s verified GitHub login and Skill slug.
+Home introduces the community through search and examples. Below search, visitors can open Questions, Practices, Skills or Bundles to browse and contribute. Posting a Practice gets the most emphasis. Home also explains how to join a discussion and use a Skill with an agent. Old Welcome links redirect to Home.

@@ -4,9 +4,9 @@ Open Practices is a place to share a small thing you tried with an AI tool and w
 
 ## Type, color, and spacing
 
-Use Source Sans 3, dark ink on white, and a comfortable reading column. The feed uses a 680px maximum width. Welcome has room for three examples side by side, while its introductory paragraph stays narrower. Use type size and weight to distinguish a page title, an item title, and its metadata. Keep attribution compact and timestamps visually secondary.
+Use Source Sans 3, dark ink on white, and a comfortable reading column. The feed uses a 680px maximum width. Use type size and weight to distinguish a page title, an item title, and its metadata. Keep attribution compact and timestamps visually secondary.
 
-Separate feed entries with whitespace and a quiet horizontal rule. A light border is useful when it groups something readers compare or read as a unit, such as the three examples on Welcome or its sample conversation.
+Separate feed entries with whitespace and a quiet horizontal rule. A light border is useful when it groups something readers compare or read as a unit, such as the contribution choices on Home.
 
 The app shell owns the shared paper, surface, ink, muted text, rule, accent, error, and focus styles. Use those variables in page styles. Add a token when multiple patterns need the same decision. Skill and Bundle colors are shared with the public pages. Keep the type name visible so the badge also works without color. [App theme](../src/index.css) · [Artifact badges](../public/artifact-theme.css)
 
@@ -20,7 +20,7 @@ Use the [Avatar](../src/components/ui/avatar.tsx) for contributor pictures. It s
 
 ## Navigation and search
 
-Keep the brand, Practices, Skills, Bundles, and Welcome on one line. Search sits on the right after the tabs, followed by the account control where present. Use bold text for the active tab. Global Skills and Bundles browse the whole community. The corresponding profile tabs show that contributor’s collections, and their Feed brings activity together.
+Keep the brand and navigation on one line when space allows. Search sits on the right after the tabs, followed by the account control where present. Use bold text for the active tab. Global Skills and Bundles browse the whole community. The corresponding profile tabs show that contributor’s collections, and their Feed brings activity together.
 
 On a phone, keep the tab names visible and shorten the brand to OP. Tapping the magnifier expands the field toward the left. Reserve its place in the row so the account control stays still. Show live matches directly below the field, within the viewport. Give the compact control an accessible name and visible keyboard focus. [Header](../src/components/Header.tsx) · [Shared search styles](../public/global-search.css)
 
@@ -36,9 +36,9 @@ Apply the same alignment and action order in both the React app and the server-r
 
 ## Writing and examples
 
-Prefer a concrete observation a reader can use in a sentence or two. On Welcome, introduce the mission first. Give each content type an example and one useful tip. A Practice says what someone tried, a Skill gives an agent repeatable instructions, and a Bundle shows how to recreate a setup. Stack the examples in the same order on a phone.
+Prefer a concrete observation a reader can use in a sentence or two. On [Home](../src/pages/HomePage.tsx), keep search first. Follow it with three ways to contribute. Invite readers to ask a question, highlight posting a Practice, and offer separate links for Skills and Bundles. Explain the difference in plain language. A Skill gives an agent repeatable instructions and a Bundle shows how to recreate a setup. Stack the choices in the same order on a phone.
 
-For a bot feature, show what someone would actually type and what the bot would do next. The Welcome example pairs the prompt “Use the open-practice Skill tim/writing-humor for this reply” with the address a bot can read after Tim verifies his GitHub account and publishes the Skill. This lets readers connect a short name in conversation to a real retrieval mechanism. [Welcome page](../src/pages/AboutPage.tsx) · [Glossary](../GLOSSARY.md)
+For a bot feature, show what someone would actually type and what the bot would do next. For example, a reader can give their agent a published Skill link and ask it to revise a draft. See the [glossary](../GLOSSARY.md).
 
 ## Checking a change
 

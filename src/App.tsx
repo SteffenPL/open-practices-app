@@ -6,7 +6,6 @@ import { PracticePage } from './pages/PracticePage'
 import { PublicSessionProvider } from './auth/PublicSessionProvider'
 import { PublicSessionContext } from './auth/public-session-context'
 import { AppDataSourceProvider, apiDataSource, createPreviewDataSource } from './data/app-data-source'
-import { AboutPage } from './pages/AboutPage'
 import { ApiPage } from './pages/ApiPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
@@ -34,7 +33,7 @@ function Shell() {
         <Route path="/feed" element={<TimelineFeed key="feed" />} />
         <Route path="/questions" element={<TimelineFeed key="questions" questionsOnly />} />
         <Route path="/practices" element={<TimelineFeed key="practices" practicesOnly />} />
-        <Route path="/about" element={<AboutPage />} />
+        <Route path="/about" element={<Navigate to="/" replace />} />
         <Route path="/api" element={<ApiPage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/skills" element={<ArtifactDirectoryPage key="skills" category="skill" />} />

@@ -1,38 +1,9 @@
-import { ArrowRight, BookOpen, BriefcaseBusiness, Code2, MessageCircleQuestion, PenLine, Sparkles } from 'lucide-react'
+import { ArrowRight, BookOpen, BriefcaseBusiness, Code2, MessageCircleQuestion, PenLine, Sparkles, Layers3 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { GlobalSearch } from '../components/GlobalSearch'
 import { usePublicSession } from '../auth/usePublicSession'
+import { Button } from '../components/ui/button'
 import './home-page.css'
-
-const ideas = [
-  {
-    title: 'Write an email in two languages',
-    description: 'A reusable way to draft a reply that both readers can understand.',
-    kind: 'Skill',
-    time: '2 minutes to try',
-    href: '/artifacts/af5ce2e1-73c1-43db-a3f4-72cb373b314e',
-    icon: PenLine,
-    tone: 'coral',
-  },
-  {
-    title: 'Get a fresh review of a change',
-    description: 'Ask a different model to check assumptions before work is handed off.',
-    kind: 'Practice',
-    time: 'Two AI models',
-    href: '/practices/aad1f609-d5bb-4830-b9a5-6745626268bc',
-    icon: Code2,
-    tone: 'blue',
-  },
-  {
-    title: 'Turn notes into a small web page',
-    description: 'Use a Skill that fills a template and renders a self-contained HTML memo.',
-    kind: 'Skill',
-    time: 'Command line',
-    href: '/artifacts/a09dcb93-0323-4db8-b09a-48128df327f3',
-    icon: BookOpen,
-    tone: 'green',
-  },
-]
 
 const activities = [
   { label: 'Writing & emails', query: 'write an email in two languages', icon: PenLine },
@@ -63,19 +34,32 @@ export function HomePage() {
       </div>
     </section>
 
-    <section className="home-section home-featured" aria-labelledby="home-featured-title">
+    <section className="home-section home-contribute" aria-labelledby="home-featured-title">
       <div className="home-section-heading">
-        <div><span className="home-overline">A place to start</span><h2 id="home-featured-title">Worth trying</h2></div>
-        <Link to="/feed">See everything <ArrowRight size={15} aria-hidden="true" /></Link>
+        <div><h2 id="home-featured-title">How to contribute</h2></div>
       </div>
-      <div className="home-idea-grid">
-        {ideas.map(({ title, description, kind, time, href, icon: Icon, tone }) => <Link className={`home-idea-card home-idea-${tone}`} key={title} to={href}>
-          <span className="home-idea-icon"><Icon size={20} strokeWidth={1.8} aria-hidden="true" /></span>
-          <span className="home-idea-meta">{kind}<span aria-hidden="true">·</span>{time}</span>
-          <strong>{title}</strong>
-          <span className="home-idea-description">{description}</span>
-          <span className="home-idea-action">Explore idea <ArrowRight size={15} aria-hidden="true" /></span>
-        </Link>)}
+      <div className="home-idea-grid home-contribution-grid">
+        <article className="home-idea-card home-contribution-card">
+          <span className="home-idea-icon home-idea-coral"><MessageCircleQuestion size={20} aria-hidden="true" /></span>
+          <h3>Ask a question</h3>
+          <span className="home-idea-description">Tell people where you’re stuck and ask what worked for them.</span>
+          <Button asChild variant="outline" className="home-idea-action"><Link to="/questions">Browse questions <ArrowRight size={15} aria-hidden="true" /></Link></Button>
+        </article>
+        <article className="home-idea-card home-contribution-card home-practice-card">
+          <span className="home-idea-icon"><PenLine size={20} aria-hidden="true" /></span>
+          <h3>Post a practice</h3>
+          <span className="home-idea-description">Describe what you tried and what happened. A sentence or two is enough.</span>
+          <Button asChild className="home-idea-action home-primary-action"><Link to="/practices">Explore practices <ArrowRight size={15} aria-hidden="true" /></Link></Button>
+        </article>
+        <article className="home-idea-card home-contribution-card">
+          <span className="home-idea-icon home-idea-green"><Layers3 size={20} aria-hidden="true" /></span>
+          <h3>Share your solutions</h3>
+          <span className="home-idea-description">Share reusable agent instructions as a Skill, or a complete setup as a Bundle.</span>
+          <div className="home-solution-actions">
+            <Button asChild variant="outline"><Link to="/skills">Explore Skills <ArrowRight size={15} aria-hidden="true" /></Link></Button>
+            <Button asChild variant="outline"><Link to="/bundles">Explore Bundles <ArrowRight size={15} aria-hidden="true" /></Link></Button>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -90,9 +74,9 @@ export function HomePage() {
       </div>
     </section>
 
-    <section className="home-bottom-note">
-      <div><span className="home-overline">A community library</span><h2>Small discoveries count.</h2><p>A sentence about what worked can help someone else find their next step.</p></div>
-      <Link to="/about">See how sharing works <ArrowRight size={15} aria-hidden="true" /></Link>
+    <section className="home-bottom-note home-welcome" aria-labelledby="welcome-title">
+      <div><span className="home-overline">How it works</span><h2 id="welcome-title">A place to learn from each other</h2><p>Join a discussion with a comment, or share your own variation as a Practice. Save useful ideas with “Use it”.</p></div>
+      <details className="home-agent-help"><summary>Using an agent?</summary><p>Open a public Skill and share its link with your agent. You can also <Link to="/api">connect an agent</Link> to publish on your behalf.</p></details>
     </section>
   </main>
 }

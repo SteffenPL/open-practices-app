@@ -13,15 +13,16 @@ test('global search shows live results below the field and leaves global navigat
       replies: [], listings: [],
     } })
   })
+  await page.goto('/#/api')
   const input = page.getByRole('searchbox', { name: 'Search Practices, Questions, Skills and Bundles' })
   const navigation = page.getByRole('navigation', { name: 'Open Practices', exact: true })
-  const welcome = navigation.getByRole('link', { name: 'Welcome' })
+  const home = navigation.getByRole('link', { name: 'Home' })
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 800 })
-    await page.goto('/#/about')
-    await welcome.waitFor()
-    const tab = (await welcome.boundingBox())!
-    const field = (await page.locator('.global-search').boundingBox())!
+    await page.goto('/#/api')
+    await home.waitFor()
+    const tab = (await navigation.getByRole('link', { name: 'API', exact: true }).boundingBox())!
+    const field = (await page.locator('header .global-search').boundingBox())!
     if (width <= 760) {
       expect(field.y + field.height).toBeLessThanOrEqual(tab.y + 1)
     } else {
@@ -30,7 +31,7 @@ test('global search shows live results below the field and leaves global navigat
       expect(field.y + field.height).toBeGreaterThan(tab.y)
     }
     // On phones the visible magnifier opens the input underneath it.
-    const icon = (await page.getByRole('button', { name: 'Search', exact: true }).boundingBox())!
+    const icon = (await page.locator('header').getByRole('button', { name: 'Search', exact: true }).boundingBox())!
     await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2)
     await expect(input).toBeFocused()
     await expect(page.getByText('Search text is sent to LunaRoute to find related community posts.')).toBeVisible()
@@ -39,8 +40,8 @@ test('global search shows live results below the field and leaves global navigat
     await expect(result).toHaveAttribute('href', '/#/practices/practice-1')
     await expect(page.getByRole('heading', { name: 'Questions' })).toBeVisible()
     await expect(page.getByRole('link', { name: /Curious reader.*Which printer setting should I use/ })).toBeVisible()
-    const form = (await page.locator('.global-search form').boundingBox())!
-    const results = (await page.locator('.global-search-results').boundingBox())!
+    const form = (await page.locator('header .global-search form').boundingBox())!
+    const results = (await page.locator('header .global-search-results').boundingBox())!
     expect(results.y).toBeGreaterThanOrEqual(form.y + form.height - 1)
     expect(results.x).toBeGreaterThanOrEqual(0)
     expect(results.x + results.width).toBeLessThanOrEqual(width)
@@ -52,7 +53,7 @@ test('global search shows live results below the field and leaves global navigat
     await expect(input).toBeFocused()
     await expect(page.locator('.global-search-results')).toHaveCount(0)
     await input.fill('')
-    await page.getByRole('heading', { name: 'Welcome to Open Practices' }).click()
+    await page.getByRole('heading', { name: /API/ }).first().click()
     await navigation.getByRole('link', { name: 'Skills' }).click()
     await expect(page).toHaveURL(/\/skills$/)
   }
