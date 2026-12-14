@@ -636,6 +636,8 @@ class PublicArtifactRouteTests(unittest.TestCase):
             def end_headers(self): pass
         detail=Response(); handle_route(detail,conn,f"/artifacts/{artifact}")
         html=detail.wfile.getvalue().decode()
+        self.assertIn('class="post-paper artifact-post-paper" data-paper="0"',html)
+        self.assertIn("<h1>Bot skill</h1>",html)
         self.assertLess(html.index('>Feed</a>'), html.index('id="public-search"'))
         self.assertIn('href="/">Home</a>', html)
         self.assertNotIn('href="/#/about">', html)
@@ -646,6 +648,7 @@ class PublicArtifactRouteTests(unittest.TestCase):
         self.assertIn(b"Bot \xc2\xb7 owned by",detail.wfile.getvalue())
         self.assertIn(b"https://example.test/editor.png",detail.wfile.getvalue())
         collection=Response(); handle_route(collection,conn,f"/u/{profile}/skills")
+        self.assertIn(b'data-paper="0"',collection.wfile.getvalue())
         self.assertIn(b">Creator Bot</a>",collection.wfile.getvalue())
         self.assertIn(b"https://example.test/creator.png",collection.wfile.getvalue())
         self.assertIn(b"Bot \xc2\xb7 owned by",collection.wfile.getvalue())

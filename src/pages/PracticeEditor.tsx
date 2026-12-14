@@ -265,9 +265,15 @@ export function Attribution({ author, editor, publishedAt, permalink, actions, t
   </header>
 }
 
-export function PracticeBody({ body }: { body: Record<string, unknown> | null }) {
+export function PracticeBody({ body, paper }: { body: Record<string, unknown> | null; paper?: number }) {
   if (!body) return <p className="practice-deleted">This contribution was deleted.</p>
-  return <RichDocument body={body} />
+  return <RichDocument body={body} paper={paper} />
+}
+
+function paperVariant(seed: string): number {
+  let hash = 0
+  for (const character of seed) hash = (31 * hash + character.codePointAt(0)!) >>> 0
+  return hash % 12
 }
 
 export function PracticeCard({ item: original, onDeleted, showReplies = true, onOpenReplies, repliesOpen = false, initialEditing = false, onEditingChange, commentCountOverride }: { item: PracticeItem; onDeleted?: (id: string) => void; showReplies?: boolean; onOpenReplies?: (id: string) => void; repliesOpen?: boolean; initialEditing?: boolean; onEditingChange?: (editing: boolean) => void; commentCountOverride?: number }) {
@@ -307,7 +313,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
       <span key={bundle.id}>{index > 0 && ', '}<Link to={bundle.permalink}>{bundle.title}</Link></span>)}</p>}
     <div className="practice-card-content">
     {item.kind === 'question' && <p className="question-kind-badge">Question</p>}
-    {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && editableOwner && item.body ? <PracticeEditor initialAgents={item.agents} initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false); onEditingChange?.(false) }} /> : <PracticeBody body={item.body} />}
+    {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && editableOwner && item.body ? <PracticeEditor initialAgents={item.agents} initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false); onEditingChange?.(false) }} /> : <PracticeBody body={item.body} paper={paperVariant(`${item.id}:${item.updated_at || item.published_at}`)} />}
     {(item.parent_preview || item.parent_permalink) && <aside className="practice-parent-preview"><span className="practice-parent-label">Reply to</span><Link className="practice-parent-title" to={(item.parent_preview?.permalink || item.parent_permalink || '').replace('/#', '')}>{item.parent_preview?.title || 'Original Practice'}</Link>{item.parent_preview?.body && <div className="practice-parent-excerpt">{documentSummary(item.parent_preview.body)}</div>}</aside>}
     {item.subject && <aside className="practice-parent-preview practice-subject-preview"><span className="practice-parent-label">Reply to</span>{dataSource.mode === 'preview'
       ? <Link className="practice-parent-title" to={`/artifacts/${encodeURIComponent(item.subject.id)}`}>{item.subject.category && <span className={`artifact-kind-badge artifact-kind-${item.subject.category}`}>{item.subject.category === 'skill' ? 'Skill' : 'Bundle'}</span>} {item.subject.title}{item.subject.removed ? ' (removed)' : ''}</Link>
@@ -393,9 +399,11 @@ export function ArtifactCard({ artifact, onEdit, onDelete, isDetail = false }: {
   return <article className="practice-card artifact-card">
     <Attribution author={artifact.author} editor={artifact.editor} publishedAt={artifact.published_at || artifact.createdAt} actions={ownerActions} />
     <div className="practice-card-content">
-      <h2 className="artifact-card-title"><Badge variant="secondary" className={`artifact-kind-badge artifact-kind-${artifact.category}`}>{artifact.category === 'bundle' ? 'Bundle' : 'Skill'}</Badge> {dataSource.mode === 'preview' ? <Link to={appPath}>{artifact.title}</Link> : <a href={permalink}>{artifact.title}</a>}</h2>
+      <div className="post-paper artifact-post-paper" data-paper={paperVariant(`${artifact.id}:${artifact.title}:${artifact.readerDescription || ''}`)}>
+        <h2 className="artifact-card-title"><Badge variant="secondary" className={`artifact-kind-badge artifact-kind-${artifact.category}`}>{artifact.category === 'bundle' ? 'Bundle' : 'Skill'}</Badge> {dataSource.mode === 'preview' ? <Link to={appPath}>{artifact.title}</Link> : <a href={permalink}>{artifact.title}</a>}</h2>
+        {artifact.readerDescription && <p className="artifact-reader-description">{artifact.readerDescription}</p>}
+      </div>
       <AgentIcons agents={artifact.agents} />
-      {artifact.readerDescription && <p className="artifact-reader-description">{artifact.readerDescription}</p>}
       <ArtifactMetadata key={`${artifact.id}:${artifact.sourceUrl || ''}:${artifact.description || ''}:${Boolean(artifact.readerDescription)}:${artifact.instructions || ''}`} category={artifact.category} permalink={permalink} shortPath={artifact.shortPath} sourceUrl={artifact.sourceUrl} owner={Boolean(owner)} isDetail={isDetail} hasReaderDescription={Boolean(artifact.readerDescription)} localInstructions={body && <PracticeBody body={body} />} agentDescription={artifact.description} />
       {artifact.category === 'bundle' && (artifact.practices?.length || 0) > 0 && <section className="artifact-practices-in-bundle"><h3>Practices in this setup</h3><ul>{artifact.practices?.map(practice => <li key={practice.practice_id}><Link to={practice.permalink.replace('/#', '')}>{practice.excerpt}</Link></li>)}</ul></section>}
       <footer className="practice-actions">

@@ -20,6 +20,49 @@
 .artifact-kind-skill { color: var(--artifact-skill-ink); background: var(--artifact-skill-surface); }
 .artifact-kind-bundle { color: var(--artifact-bundle-ink); background: var(--artifact-bundle-surface); }
 
+.post-paper {
+  --post-paper: #f3dfd2;
+  --post-paper-tilt: -1deg;
+  position: relative;
+  isolation: isolate;
+  margin: .5rem -.45rem;
+  padding: .32rem .45rem;
+}
+.post-paper::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 2px 7px 3px 5px;
+  background: var(--post-paper);
+  content: '';
+  pointer-events: none;
+  transform: skewY(var(--post-paper-tilt));
+}
+.post-paper[data-paper='0'], .post-paper[data-paper='6'] { --post-paper: #f3dfd2; }
+.post-paper[data-paper='1'], .post-paper[data-paper='7'] { --post-paper: #dce9dc; }
+.post-paper[data-paper='2'], .post-paper[data-paper='8'] { --post-paper: #dce8f2; }
+.post-paper[data-paper='3'], .post-paper[data-paper='9'] { --post-paper: #f3edcf; }
+.post-paper[data-paper='4'], .post-paper[data-paper='10'] { --post-paper: #efdde5; }
+.post-paper[data-paper='5'], .post-paper[data-paper='11'] { --post-paper: #d9ece7; }
+.post-paper[data-paper='0'] { --post-paper-tilt: -1deg; }
+.post-paper[data-paper='1'] { --post-paper-tilt: .9deg; }
+.post-paper[data-paper='2'] { --post-paper-tilt: -1.3deg; }
+.post-paper[data-paper='3'] { --post-paper-tilt: .7deg; }
+.post-paper[data-paper='4'] { --post-paper-tilt: 1.2deg; }
+.post-paper[data-paper='5'] { --post-paper-tilt: -.8deg; }
+.post-paper[data-paper='6'] { --post-paper-tilt: 1deg; }
+.post-paper[data-paper='7'] { --post-paper-tilt: -.9deg; }
+.post-paper[data-paper='8'] { --post-paper-tilt: 1.3deg; }
+.post-paper[data-paper='9'] { --post-paper-tilt: -.7deg; }
+.post-paper[data-paper='10'] { --post-paper-tilt: -1.2deg; }
+.post-paper[data-paper='11'] { --post-paper-tilt: .8deg; }
+:root.dark .post-paper[data-paper='0'], :root.dark .post-paper[data-paper='6'] { --post-paper: #463a35; }
+:root.dark .post-paper[data-paper='1'], :root.dark .post-paper[data-paper='7'] { --post-paper: #35433a; }
+:root.dark .post-paper[data-paper='2'], :root.dark .post-paper[data-paper='8'] { --post-paper: #35404b; }
+:root.dark .post-paper[data-paper='3'], :root.dark .post-paper[data-paper='9'] { --post-paper: #464333; }
+:root.dark .post-paper[data-paper='4'], :root.dark .post-paper[data-paper='10'] { --post-paper: #44363e; }
+:root.dark .post-paper[data-paper='5'], :root.dark .post-paper[data-paper='11'] { --post-paper: #334440; }
+
 /* Shared shadcn/ui controls use the same tokens as the surrounding page. */
 :is(.app-shell, .artifact-actions) .ui-button {
   cursor: pointer;

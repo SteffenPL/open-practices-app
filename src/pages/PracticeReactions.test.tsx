@@ -23,6 +23,17 @@ describe('Practice reactions', () => {
     expect(screen.getAllByRole('link', { name: 'Comment · 2' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('link', { name: 'Reply' }).length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'Sign in to react' })).toBeTruthy()
+    const paper = document.querySelector('.post-paper')
+    expect(paper?.getAttribute('data-paper')).toBe('6')
+    expect(paper?.textContent).toContain('A useful practice.')
+  })
+
+  it('keeps a practice paper color stable when its card renders again', () => {
+    const { rerender } = render(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter><PracticeCard item={item} /></MemoryRouter></PublicSessionContext.Provider>)
+    const paper = document.querySelector('.post-paper')
+    expect(paper?.getAttribute('data-paper')).toBe('6')
+    rerender(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter><PracticeCard item={{ ...item }} /></MemoryRouter></PublicSessionContext.Provider>)
+    expect(document.querySelector('.post-paper')?.getAttribute('data-paper')).toBe('6')
   })
 
   it('persists toggles and replaces count and reader state from the API', async () => {

@@ -162,7 +162,7 @@ function renderNode(value: unknown, key: string, artifactLabels: Map<string, str
   }
 }
 
-export function RichDocument({ body }: { body: Record<string, unknown> }) {
+export function RichDocument({ body, paper }: { body: Record<string, unknown>; paper?: number }) {
   const dataSource = useAppDataSource()
   const root = body?.root
   const [artifactLabels, setArtifactLabels] = useState<Map<string, string>>(new Map())
@@ -185,7 +185,10 @@ export function RichDocument({ body }: { body: Record<string, unknown> }) {
   }, [root, dataSource])
   if (!root || typeof root !== 'object' || ((root as Record<string, unknown>).type !== 'root' && !Array.isArray((root as Record<string, unknown>).children))) return <p className="practice-body-fallback">This content is unavailable.</p>
   const gallery = collectLinkGalleryItems(body)
-  return <div className="practice-body"><ReadMore>{renderNode(root, 'root', artifactLabels)}</ReadMore>{gallery.length > 0 && <LinkGallery items={gallery} />}</div>
+  return <div className="practice-body">{paper === undefined
+    ? <ReadMore>{renderNode(root, 'root', artifactLabels)}</ReadMore>
+    : <div className="post-paper" data-paper={paper}><ReadMore>{renderNode(root, 'root', artifactLabels)}</ReadMore></div>}
+    {gallery.length > 0 && <LinkGallery items={gallery} />}</div>
 }
 
 function isSafeImageSource(value: unknown): value is string { return typeof value === 'string' && safeImage(value) }
