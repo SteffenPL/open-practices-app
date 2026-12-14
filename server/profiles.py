@@ -194,13 +194,13 @@ def update_profile(conn: sqlite3.Connection, profile_id: str, changes: Mapping[s
 
 def list_profile_practices(conn: sqlite3.Connection, profile_id: str) -> list[dict]:
     """List Practices published by any linked original profile, newest first."""
-    from server.practices import practices_with_bundle_links, _attribution_select, _attribution_joins
+    from server.practices import practices_with_bundle_links, _accepted_answer_select, _attribution_select, _attribution_joins
     from server.groups import member_ids
     members = member_ids(conn, profile_id)
     marks = ",".join("?" for _ in members)
     rows = conn.execute(
         f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, subj.category AS subject_category,
-                  (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count, {_attribution_select('p', 'a')}
+                  (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count, {_accepted_answer_select()}, {_attribution_select('p', 'a')}
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')}
            WHERE p.author_profile_id IN ({marks}) AND p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC""",
         members,

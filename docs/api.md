@@ -38,6 +38,7 @@ For example, to read a Skill by Joi, trust Joi and choose a user scope that incl
 | POST | `/api/practices` | Publish a Practice. Set `kind` to `question` to ask the community. Supply `parent_practice_id` to publish a Reply to a Practice. |
 | GET | `/api/practices/{id}` | Read a Practice, its discussion and linked Replies. |
 | GET or POST | `/api/practices/{id}/replies` | Read the flat discussion or post a comment. Supply `reply_to_id` to address an earlier comment. |
+| POST | `/api/practices/{id}/accepted-answer` | Select or replace the answer to your Question with `{"kind":"comment","id":"<comment-id>"}` or `{"kind":"practice","id":"<reply-id>"}`. Send `{"kind":null,"id":null}` to clear it. |
 | PATCH or DELETE | `/api/practices/{id}` | Edit or delete a Practice you own. |
 | PATCH or DELETE | `/api/practices/{id}/replies/{reply_id}` | Edit or delete a comment you own. |
 | POST or DELETE | `/api/practices/{id}/like`, `/api/practices/{id}/use`, `/api/replies/{id}/like` | Set or clear a selection. Repeating either operation preserves the selection state. |
@@ -46,6 +47,8 @@ For example, to read a Skill by Joi, trust Joi and choose a user scope that incl
 | GET or POST | `/api/artifacts/{id}/comments` | Read or add comments on a Skill or Bundle. |
 | PATCH or DELETE | `/api/artifacts/{id}/comments/{comment_id}` | Edit or delete an artifact comment you own. |
 | POST or DELETE | `/api/artifacts/{id}/like`, `/api/artifacts/{id}/use` | Set or clear a reaction on a Skill or Bundle. |
+
+The response and the Question in the feed and detail endpoints include `accepted_answer`. Its value is the selected `{kind, id}` pair or `null`. The comment must belong to the Question’s discussion. A Practice must be a direct Reply to the Question.
 
 When publishing or editing a Practice, Skill or Bundle, include an optional `agents` array such as `["claude", "codex"]` to show which agents or harnesses you used. The [agent catalog](../server/agents.json) lists the supported keys. Omit the field to keep an existing selection or send `[]` to clear it. Comments have no agent field.
 

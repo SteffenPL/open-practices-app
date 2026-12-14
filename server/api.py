@@ -9,7 +9,7 @@ from server import google_login
 from server.agents import encode_agents
 from server.db import get_db
 from server.practices import (MAX_DOCUMENT_BYTES, create_practice, create_reply, delete_contribution, get_practice, get_reply,
-                              list_children, list_practices, list_replies, update_contribution)
+                              list_children, list_practices, list_replies, set_accepted_answer, update_contribution)
 
 MAX_REQUEST_BYTES = 1_050_000
 MAX_CONTRIBUTION_REQUEST_BYTES = MAX_DOCUMENT_BYTES + 50_000
@@ -431,6 +431,51 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
                         "parent_discussion": _absolute_public_url(handler, f"/api/practices/{parent_id}/replies") if parent_id else None,
                     },
                 })
+                return True
+            accepted_match = re.fullmatch(r"([0-9a-fA-F-]{36})/accepted-answer", suffix)
+            if accepted_match:
+                if handler.command != "POST":
+                    _method_not_allowed(handler, "POST")
+                    return True
+                try:
+                    data = _body(handler, MAX_REQUEST_BYTES)
+                    if set(data) != {"kind", "id"}:
+                        raise ValueError("Provide the accepted answer kind and id.")
+                except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                    handler.send_json(400, {"error": str(exc)})
+                    return True
+                actor = _bearer_actor(handler, conn, write=True)
+                if actor is False:
+                    handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
+                    return True
+                if actor and actor["tier"] == "read-only":
+                    handler.send_json(403, {"error": "This access token is read-only."})
+                    return True
+                if not actor and not _same_origin(handler):
+                    handler.send_json(403, {"error": "Requests must come from this site."})
+                    return True
+                profile = _profile_for_actor(actor, conn) if actor else _profile_for(handler, conn, write=True)
+                if profile is None:
+                    handler.send_json(401, {"error": "Sign in to accept an answer."})
+                    return True
+                answer_kind, answer_id = data.get("kind"), data.get("id")
+                if answer_id is not None and (not isinstance(answer_id, str) or not PRACTICE_ID.fullmatch(answer_id)):
+                    handler.send_json(400, {"error": "Invalid answer id."})
+                    return True
+                if actor and answer_id is not None:
+                    from server.token_scope import restrict_read_connection
+                    restrict_read_connection(conn, actor)
+                try:
+                    status, accepted = set_accepted_answer(conn, accepted_match.group(1), profile["id"], answer_kind, answer_id, actor)
+                except ValueError as exc:
+                    conn.rollback()
+                    handler.send_json(400, {"error": str(exc)})
+                    return True
+                if status != 200:
+                    handler.send_json(status, {"error": "Question or answer not found, or Question not owned by this profile."})
+                    return True
+                conn.commit()
+                handler.send_json(200, {"accepted_answer": accepted})
                 return True
             contribution_match = re.fullmatch(r"([0-9a-fA-F-]{36})(?:/replies/([0-9a-fA-F-]{36}))?", suffix)
             if contribution_match and (handler.command in ("PATCH", "DELETE")):

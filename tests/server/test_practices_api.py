@@ -60,6 +60,43 @@ class PracticesApiTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/practices?kind=practice")[1]["items"], [])
         self.assertEqual(self.request("GET", "/api/practices/" + question["id"])[1]["item"]["kind"], "question")
 
+    def test_question_owner_can_accept_replace_and_clear_a_live_answer(self):
+        from server import google_login
+        owner = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "accepted-owner", 3600)
+        other = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "accepted-other", 3600)
+        body = {"root": {"children": [{"type": "paragraph", "children": [{"type": "text", "text": "An answer"}]}]}}
+        _, question_result = self.request("POST", "/api/practices", {"body": body, "kind": "question"}, owner)
+        question = question_result["item"]
+        _, comment_result = self.request("POST", f"/api/practices/{question['id']}/replies", {"body": body}, other)
+        comment_id = comment_result["item"]["id"]
+        _, child_result = self.request("POST", "/api/practices", {"body": body, "parent_practice_id": question["id"]}, other)
+        child_id = child_result["item"]["id"]
+        _, standalone_result = self.request("POST", "/api/practices", {"body": body}, other)
+        endpoint = f"/api/practices/{question['id']}/accepted-answer"
+
+        self.assertEqual(self.request("POST", endpoint, {"kind": "comment", "id": comment_id}, other)[0], 404)
+        self.assertEqual(self.request("POST", endpoint, {"kind": "comment", "id": "00000000-0000-0000-0000-000000000000"}, owner)[0], 404)
+        self.assertEqual(self.request("POST", endpoint, {"kind": "practice", "id": standalone_result["item"]["id"]}, owner)[0], 404)
+        accepted = {"kind": "comment", "id": comment_id}
+        self.assertEqual(self.request("POST", endpoint, accepted, owner), (200, {"accepted_answer": accepted}))
+        self.assertEqual(self.request("GET", "/api/practices?kind=question")[1]["items"][0]["accepted_answer"], accepted)
+        practice_answer = {"kind": "practice", "id": child_id}
+        self.assertEqual(self.request("POST", endpoint, practice_answer, owner), (200, {"accepted_answer": practice_answer}))
+        self.assertEqual(self.request("DELETE", f"/api/practices/{question['id']}/replies/{comment_id}", cookie=other)[0], 204)
+        self.assertEqual(self.request("GET", f"/api/practices/{question['id']}")[1]["item"]["accepted_answer"], practice_answer)
+        self.assertEqual(self.request("DELETE", f"/api/practices/{child_id}", cookie=other)[0], 204)
+        self.assertIsNone(self.request("GET", f"/api/practices/{question['id']}")[1]["item"]["accepted_answer"])
+        self.assertEqual(self.request("POST", endpoint, {"kind": None, "id": None}, owner), (200, {"accepted_answer": None}))
+
+        _, second_question = self.request("POST", "/api/practices", {"body": body, "kind": "question"}, owner)
+        _, second_comment = self.request("POST", f"/api/practices/{second_question['item']['id']}/replies", {"body": body}, other)
+        second_endpoint = f"/api/practices/{second_question['item']['id']}/accepted-answer"
+        self.assertEqual(self.request("POST", second_endpoint, {"kind": "comment", "id": second_comment["item"]["id"]}, owner)[0], 200)
+        self.assertEqual(self.request("DELETE", f"/api/practices/{second_question['item']['id']}", cookie=owner)[0], 204)
+        from server.db import get_db
+        with get_db() as conn:
+            self.assertIsNone(conn.execute("SELECT 1 FROM practice_accepted_answers WHERE practice_id=?", (second_question["item"]["id"],)).fetchone())
+
     def test_local_profile_picture_upload_and_removal(self):
         import base64
         from server import google_login

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { PublicSessionContext } from '../auth/public-session-context'
-import { PracticeCard, type PracticeItem } from './PracticeEditor'
+import { PracticeCard, type PracticeItem, type ReplyItem } from './PracticeEditor'
+import { CommentCard } from './PracticePage'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -42,5 +43,21 @@ describe('Practice reactions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Like · 2' }))
     expect(await screen.findByRole('button', { name: 'Like · 3' })).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledWith(`/api/practices/${item.id}/like`, expect.objectContaining({ method: 'POST', credentials: 'same-origin' }))
+  })
+
+  it('lets the question owner accept a comment and links back to an accepted answer', async () => {
+    const question = { ...item, kind: 'question' as const }
+    const comment: ReplyItem = { id: 'comment-1', practice_id: question.id, body: item.body, published_at: item.published_at, permalink: '', reply_to_id: null, author: { id: 'profile-2', display_name: 'Grace' } }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ accepted_answer: { kind: 'comment', id: comment.id } }), { status: 200 }))
+    const onAcceptedChange = vi.fn()
+    const session = { signedIn: true, loginAvailable: true, profileId: 'profile-1', ownedProfileIds: ['profile-1'] }
+    const { rerender } = render(<PublicSessionContext.Provider value={{ session, loading: false, refresh: async () => {} }}><MemoryRouter><CommentCard comment={comment} articleId={question.id} question={question} onAcceptedChange={onAcceptedChange} /></MemoryRouter></PublicSessionContext.Provider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Accept answer' }))
+    await vi.waitFor(() => expect(onAcceptedChange).toHaveBeenCalledWith({ kind: 'comment', id: comment.id }))
+    expect(fetchMock).toHaveBeenCalledWith(`/api/practices/${question.id}/accepted-answer`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ kind: 'comment', id: comment.id }) }))
+    rerender(<PublicSessionContext.Provider value={{ session, loading: false, refresh: async () => {} }}><MemoryRouter><CommentCard comment={comment} articleId={question.id} question={{ ...question, accepted_answer: { kind: 'comment', id: comment.id } }} accepted onAcceptedChange={onAcceptedChange} /></MemoryRouter></PublicSessionContext.Provider>)
+    expect(screen.getByRole('button', { name: 'Clear accepted answer' })).toBeTruthy()
+    rerender(<PublicSessionContext.Provider value={{ session, loading: false, refresh: async () => {} }}><MemoryRouter><PracticeCard item={{ ...question, accepted_answer: { kind: 'comment', id: comment.id } }} /></MemoryRouter></PublicSessionContext.Provider>)
+    expect(screen.getByRole('link', { name: 'Jump to accepted answer' }).getAttribute('href')).toBe(`/practices/${question.id}?comment=${comment.id}`)
   })
 })

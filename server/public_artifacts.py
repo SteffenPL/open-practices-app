@@ -189,7 +189,7 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
                 item_kind = "question" if row["kind"] == "question" else "practice"
                 item_label = "Question" if item_kind == "question" else "Practice"
                 entries += (f'<li class="artifact-practice-entry" data-action-type="practices" data-action-id="{practice_id}">'
-                            f'{attribution}<div class="artifact-card-content">{paper}<footer class="artifact-interaction-footer">{actions}{comment}{_share_action(f"/#/practices/{practice_id}", f"Share {item_label.lower()}")}</footer></div></li>')
+                            f'{attribution}<div class="artifact-card-content">{paper}<footer class="artifact-interaction-footer">{actions}{comment}{_share_action(f"/practices/{practice_id}", f"Share {item_label.lower()}")}</footer></div></li>')
             groups.append(f'<section class="artifact-practice-group"><h3>{heading}</h3><ul>{entries}</ul></section>')
     return '<section class="artifact-practices"><h2>Replies</h2>' + "".join(groups) + "</section>"
 
@@ -209,7 +209,20 @@ def _bundle_practices_markdown(conn, artifact, actor=None):
     return "\n\n## Practices in this setup\n\n" + "\n".join(entries) if entries else ""
 
 
-def _page(title: str, body: str) -> str:
+def _page(title: str, body: str, *, handler=None, description: str = "A community for sharing practices, questions, skills, and bundles.",
+          canonical: str = "", redirect: str = "") -> str:
+    from server.api import _absolute_public_url
+    canonical_url = _absolute_public_url(handler, canonical) if canonical and handler else canonical
+    image_url = _absolute_public_url(handler, "/social-preview.png") if handler else "/social-preview.png"
+    social = (f'<meta name="description" content="{_escape(description)}">'
+              f'<meta property="og:type" content="article"><meta property="og:site_name" content="Open Practices">'
+              f'<meta property="og:title" content="{_escape(title)} · Open Practices"><meta property="og:description" content="{_escape(description)}">'
+              + (f'<meta property="og:url" content="{_escape(canonical_url)}">' if canonical_url else "")
+              +
+              f'<meta property="og:image" content="{_escape(image_url)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
+              f'<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{_escape(title)} · Open Practices">'
+              f'<meta name="twitter:description" content="{_escape(description)}"><meta name="twitter:image" content="{_escape(image_url)}">'
+              + (f'<link rel="canonical" href="{_escape(canonical_url)}">' if canonical_url else ""))
     header = ('<header class="artifact-site-header"><div class="artifact-nav-inner">'
               '<a class="artifact-brand" href="/" aria-label="Open Practices home"><img class="artifact-brand-mark" src="/favicon.svg" alt="" aria-hidden="true"><span class="artifact-brand-name">Open Practices</span></a>'
               '<nav aria-label="Open Practices"><a href="/">Home</a><a href="/#/feed">Feed</a>'
@@ -218,8 +231,9 @@ def _page(title: str, body: str) -> str:
     return ("<!doctype html><html lang=\"en\"><head><script src=\"/theme.js\"></script><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\"><link rel=\"stylesheet\" href=\"/artifact-theme.css\"><link rel=\"stylesheet\" href=\"/artifact.css\"><script src=\"/artifact-copy-link.js\" defer></script><script src=\"/artifact-avatars.js\" defer></script>"
             '<link rel="stylesheet" href="/src/theme.css"><link rel="stylesheet" href="/global-search.css"><script type="module" src="/src/public-search.js"></script>'
-            f"<title>{_escape(title)} · Open Practices</title></head><body>{header}"
-            f"<main class=\"artifact-main\">{body}</main></body></html>")
+            f"<title>{_escape(title)} · Open Practices</title>{social}</head><body>{header}"
+            + (f'<main id="share-landing" data-app-redirect="{_escape(redirect)}"><p>{_escape(description)}</p><p><a href="{_escape(redirect)}">Open this post in Open Practices</a></p></main><script src="/share-redirect.js" defer></script>' if redirect else "")
+            + (f"<main class=\"artifact-main\">{body}</main>" if body else "") + "</body></html>")
 
 
 def _send_html(handler, status: int, body: str) -> None:
@@ -248,6 +262,24 @@ def _send_fragment(handler, status: int, body: str) -> None:
     handler.end_headers()
     if handler.command != "HEAD":
         handler.wfile.write(encoded)
+
+
+def _comment_preview(conn, actor, comment_id: str, parent_kind: str, parent_id: str):
+    if not _UUID.fullmatch(comment_id or ""):
+        return None
+    row = conn.execute("SELECT body,practice_id,artifact_id,author_profile_id,deleted_at FROM practice_replies WHERE id=?", (comment_id,)).fetchone()
+    parent_column = "practice_id" if parent_kind == "practice" else "artifact_id"
+    if not row or row[parent_column] != parent_id or row["deleted_at"] or not row["body"]:
+        return None
+    if actor:
+        from server.bots import can_read_author
+        if not can_read_author(conn, actor, row["author_profile_id"], kind="reply", item_id=comment_id):
+            return None
+    try:
+        from server.content import read_content
+        return " ".join(read_content(json.loads(row["body"]))["text"].split())[:197].rstrip()
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return ""
 
 
 def _rich_html(serialized: str) -> str:
@@ -457,7 +489,7 @@ def _reader_intro(row):
     return f'<p class="artifact-reader-description">{_escape(description)}</p>' if description else ""
 
 
-def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None) -> None:
+def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None, comment_id: str = "") -> None:
     title = row["title"]
     metadata = _artifact_metadata(handler, row, row.get("short_path"))
     author_is_bot = row["actor_type"] == "bot" and row["bot_name"]
@@ -482,7 +514,17 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None) -> 
             f'<div class="artifact-card-content">{metadata}{_bundle_practices_html(conn, row, actor)}</div>'
             f'<footer class="artifact-card-content artifact-interaction-footer"><nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions"><a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>{comments}{_share_action(f"/artifacts/{artifact_id}", "Share artifact")}</footer>'
             f'<div class="artifact-card-content">{_referring_practices_html(conn, row, actor)}</div></article>')
-    _send_html(handler, 200, _page(title, body))
+    description = row["reader_description"] or row["description"] or f"A {row['category']} shared on Open Practices."
+    canonical = f"/artifacts/{artifact_id}"
+    redirect = ""
+    if comment_id and _UUID.fullmatch(comment_id):
+        comment_description = _comment_preview(conn, actor, comment_id, "artifact", row["id"])
+        if comment_description is not None:
+            description = comment_description or description
+            title = "Comment on " + title
+            canonical += f"?comment={quote(comment_id, safe='')}"
+            redirect = f"/#/artifacts/{artifact_id}?comment={quote(comment_id, safe='')}"
+    _send_html(handler, 200, _page(title, "" if redirect else body, handler=handler, description=description, canonical=canonical, redirect=redirect))
 
 
 def resolve_public_artifact(conn: sqlite3.Connection, path: str) -> dict | None:
@@ -615,6 +657,48 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
     if actor is False:
         handler.send_json(401, {"error": "Access token is invalid, expired, or revoked."})
         return True
+    if re.fullmatch(r"/practices/[^/]+", path):
+        practice_match = re.fullmatch(r"/practices/([0-9a-fA-F-]{36})", path)
+        if not practice_match:
+            return False
+        from server.practices import get_practice
+        from server.content import read_content
+        practice_id = practice_match.group(1)
+        item = get_practice(conn, practice_id)
+        if not item:
+            _send_html(handler, 404, _page("Practice unavailable", "<p>This post is unavailable.</p>", handler=handler,
+                                            description="This post is unavailable.", canonical=f"/practices/{practice_id}"))
+            return True
+        if actor:
+            from server.bots import can_read_author
+            if not can_read_author(conn, actor, item["author"]["id"], kind="practice", item_id=practice_id):
+                _send_html(handler, 404, _page("Practice unavailable", "<p>This post is unavailable.</p>", handler=handler,
+                                                description="This post is unavailable.", canonical=f"/practices/{practice_id}"))
+                return True
+        try:
+            text = read_content(item["body"])["text"] if item["body"] else "This post has been removed by its author."
+        except (TypeError, ValueError):
+            text = ""
+        excerpt = " ".join(text.split())[:197].rstrip()
+        if len(text) > 197:
+            excerpt += "…"
+        comment_id = parse_qs(query).get("comment", [""])[0]
+        target_url = f"/#/practices/{quote(practice_id, safe='')}"
+        shared_comment_id = ""
+        author_name = (item.get("author") or {}).get("display_name") or "Open Practices contributor"
+        title = ("Question" if item.get("kind") == "question" else "Practice") + f" by {author_name}"
+        comment_excerpt = _comment_preview(conn, actor, comment_id, "practice", practice_id)
+        if comment_excerpt is not None:
+            excerpt = comment_excerpt
+            title = "Comment on " + title
+            target_url += f"?comment={quote(comment_id, safe='')}"
+            shared_comment_id = comment_id
+        query_suffix = f"?comment={quote(shared_comment_id, safe='')}" if shared_comment_id else ""
+        canonical = f"/practices/{quote(practice_id, safe='')}{query_suffix}"
+        _send_html(handler, 200, _page(title, "", handler=handler,
+                                       description=excerpt or "A post shared on Open Practices.", canonical=canonical,
+                                       redirect=target_url))
+        return True
     resolved = resolve_public_artifact(conn, path)
     if resolved is None:
         return False
@@ -680,10 +764,11 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
     if resolved["type"] == "missing":
         _send_html(handler, 404, _page(resolved["title"], "<p>This artifact or collection is unavailable.</p>"))
     elif resolved["type"] == "detail":
-        _detail(handler, conn, resolved["artifact"], actor)
+        comment_id = parse_qs(query).get("comment", [""])[0]
+        _detail(handler, conn, resolved["artifact"], actor, comment_id)
     elif resolved["type"] == "removed":
-        row = resolved["artifact"]
-        _send_html(handler, 200, _page(row["title"], "<p>This artifact has been removed by its owner.</p>"))
+        _send_html(handler, 200, _page("Artifact removed", "<p>This artifact has been removed by its owner.</p>",
+                                       handler=handler, description="This artifact has been removed by its owner."))
     else:
         profile, collection_name, rows = resolved["profile"], resolved["collection"], resolved["rows"]
         entries = []

@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { CircleCheck, X } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -6,6 +6,8 @@ import { Attribution, PracticeCard, PracticeBody, PracticeEditor, ReactionAction
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
 import { ShareLink } from '../components/ShareLink'
+
+const acceptedAnswerMutations = new Set<string>()
 
 export function DiscussionHeading({ onClose }: { onClose: () => void }) {
   return <header className="discussion-panel-heading">
@@ -16,7 +18,7 @@ export function DiscussionHeading({ onClose }: { onClose: () => void }) {
   </header>
 }
 
-export function CommentCard({ comment, articleId, artifact = false, onChange, onComment }: { comment: ReplyItem; articleId: string; artifact?: boolean; onChange?: (comment: ReplyItem) => void; onComment?: (id: string) => void }) {
+export function CommentCard({ comment, articleId, artifact = false, question, accepted = false, onAcceptedChange, onChange, onComment }: { comment: ReplyItem; articleId: string; artifact?: boolean; question?: PracticeItem; accepted?: boolean; onAcceptedChange?: (value: PracticeItem['accepted_answer']) => void; onChange?: (comment: ReplyItem) => void; onComment?: (id: string) => void }) {
   const { session } = usePublicSession()
   const dataSource = useAppDataSource()
   const [searchParams] = useSearchParams()
@@ -54,14 +56,37 @@ export function CommentCard({ comment, articleId, artifact = false, onChange, on
       }
       setEditingReply(null)
     }} /> : current.deleted ? <p className="practice-deleted">Comment deleted</p> : <PracticeBody body={current.body} />}
-    {!current.deleted && <footer><ReactionActions target="replies" id={current.id} likeCount={current.like_count ?? 0} liked={current.liked_by_me ?? false} />{onComment
+    {!current.deleted && <footer><ReactionActions target="replies" id={current.id} likeCount={current.like_count ?? 0} liked={current.liked_by_me ?? false} />{question && onAcceptedChange && <AcceptedAnswerButton question={question} kind="comment" answerId={current.id} accepted={accepted} onAcceptedChange={onAcceptedChange} />}{onComment
       ? <button type="button" onClick={() => onComment(current.id)}>Comment on this</button>
-      : <Link to={`${articlePath}?reply=${encodeURIComponent(current.id)}`}>Comment on this</Link>}<ShareLink href={`/#${commentHref}`} label="Share" ariaLabel="Share comment" /></footer>}
+      : <Link to={`${articlePath}?reply=${encodeURIComponent(current.id)}`}>Comment on this</Link>}<ShareLink href={`${artifact ? `/artifacts/${encodeURIComponent(articleId)}` : `/practices/${encodeURIComponent(articleId)}`}?comment=${encodeURIComponent(current.id)}`} label="Share" ariaLabel="Share comment" /></footer>}
     {actionError && <p className="composer-error" role="alert">{actionError}</p>}
   </article>
 }
 
-export function PracticeDiscussion({ id, replies, item, deleted = false, artifact = false, showOriginal = true, focusOnMount = false, onClose, onRepliesChange }: { id: string; replies: ReplyItem[]; item?: PracticeItem; deleted?: boolean; artifact?: boolean; showOriginal?: boolean; focusOnMount?: boolean; onClose?: () => void; onRepliesChange: (update: (current: ReplyItem[]) => ReplyItem[]) => void }) {
+function AcceptedAnswerButton({ question, kind, answerId, accepted, onAcceptedChange }: { question: PracticeItem; kind: 'comment' | 'practice'; answerId: string; accepted: boolean; onAcceptedChange: (value: PracticeItem['accepted_answer']) => void }) {
+  const { session } = usePublicSession()
+  const dataSource = useAppDataSource()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const owner = dataSource.mode !== 'preview' && session?.signedIn && (session.profileId === question.author.id || session.ownedProfileIds?.includes(question.author.id))
+  if (question.kind !== 'question' || question.deleted) return null
+  if (!owner) return accepted ? <span className="accepted-answer-icon" role="img" aria-label="Accepted answer" title="Accepted answer"><CircleCheck size={16} aria-hidden="true" /></span> : null
+  async function update(next: PracticeItem['accepted_answer']) {
+    if (acceptedAnswerMutations.has(question.id)) return
+    acceptedAnswerMutations.add(question.id)
+    setBusy(true); setError('')
+    try {
+      const response = await dataSource.request(`/api/practices/${encodeURIComponent(question.id)}/accepted-answer`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next ? next : { kind: null, id: null }) })
+      if (!response.ok) throw new Error('Could not update the accepted answer.')
+      const payload = await response.json()
+      onAcceptedChange(payload.accepted_answer ?? null)
+    } catch { setError('Could not update the accepted answer.') }
+    finally { acceptedAnswerMutations.delete(question.id); setBusy(false) }
+  }
+  return <span className="accepted-answer-control"><Button variant="ghost" size="icon" type="button" disabled={busy} aria-label={accepted ? 'Clear accepted answer' : 'Accept answer'} aria-pressed={accepted} title={accepted ? 'Clear accepted answer' : 'Accept answer'} onClick={() => void update(accepted ? null : { kind, id: answerId })}><CircleCheck size={17} aria-hidden="true" /></Button>{error && <span role="alert">{error}</span>}</span>
+}
+
+export function PracticeDiscussion({ id, replies, item, deleted = false, artifact = false, showOriginal = true, focusOnMount = false, onClose, onRepliesChange, onAcceptedChange }: { id: string; replies: ReplyItem[]; item?: PracticeItem; deleted?: boolean; artifact?: boolean; showOriginal?: boolean; focusOnMount?: boolean; onClose?: () => void; onRepliesChange: (update: (current: ReplyItem[]) => ReplyItem[]) => void; onAcceptedChange?: (value: PracticeItem['accepted_answer']) => void }) {
   const panelRef = useRef<HTMLElement>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const [closed, setClosed] = useState(false)
@@ -104,7 +129,10 @@ export function PracticeDiscussion({ id, replies, item, deleted = false, artifac
     }} />
     <section className="discussion">
       {!artifact && showOriginal && item && <div className="discussion-original"><Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} contentType={item.kind || 'practice'} /><div className="practice-card-content"><PracticeBody body={item.body} /></div></div>}
-      {replies.map(reply => <CommentCard key={reply.id} comment={reply} articleId={id} artifact={artifact} onChange={update => onRepliesChange(current => current.map(entry => entry.id === update.id ? update : entry))} onComment={commentId => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('comment'); next.set('reply', commentId); return next })} />)}
+      {replies.map(reply => <CommentCard key={reply.id} comment={reply} articleId={id} artifact={artifact} question={!deleted && item?.kind === 'question' ? item : undefined} accepted={item?.accepted_answer?.kind === 'comment' && item.accepted_answer.id === reply.id} onAcceptedChange={onAcceptedChange} onChange={update => {
+        onRepliesChange(current => current.map(entry => entry.id === update.id ? update : entry))
+        if (update.deleted && item?.accepted_answer?.kind === 'comment' && item.accepted_answer.id === update.id) onAcceptedChange?.(null)
+      }} onComment={commentId => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('comment'); next.set('reply', commentId); return next })} />)}
       {!deleted && <PracticeEditor key={replyTo ?? 'discussion'} discussionId={artifact ? undefined : id} commentArtifactId={artifact ? id : undefined} replyToId={replyTo} onPublished={published => {
         if ('practice_id' in published || 'artifact_id' in published) onRepliesChange(current => [...current, published as ReplyItem])
         setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('comments', '1'); next.delete('reply'); next.delete('comment'); return next })
@@ -146,9 +174,13 @@ function DiscussionPage({ id }: { id: string }) {
       <div className="practice-detail-content">
         <PracticeCard key={item.id} item={item} commentCountOverride={replies.length} initialEditing={searchParams.get('edit') === '1'} onEditingChange={editing => setSearchParams(previous => { const next = new URLSearchParams(previous); if (editing) next.set('edit', '1'); else next.delete('edit'); return next })} onDeleted={() => setItem({ ...item, body: null, deleted: true })} />
         {!item.deleted && <p className="practice-parent">{dataSource.mode === 'preview' ? <span className="muted" aria-disabled="true">Use in coding session (unavailable in preview)</span> : <a href={`/api/practices/${encodeURIComponent(id)}/context`}>Use in coding session</a>}</p>}
-        {children.length > 0 && <section aria-label="Replies" className="linked-practices"><h2>Replies</h2>{children.map(child => <PracticeCard key={child.id} item={child} />)}</section>}
+        {children.length > 0 && <section aria-label="Replies" className="linked-practices"><h2>Replies</h2>{children.map(child => <PracticeCard key={child.id} item={child} onDeleted={() => {
+          if (item.accepted_answer?.kind === 'practice' && item.accepted_answer.id === child.id) {
+            setItem(current => current ? { ...current, accepted_answer: null } : current)
+          }
+        }} footerActions={item.kind === 'question' && !item.deleted ? <AcceptedAnswerButton question={item} kind="practice" answerId={child.id} accepted={item.accepted_answer?.kind === 'practice' && item.accepted_answer.id === child.id} onAcceptedChange={accepted_answer => setItem(current => current ? { ...current, accepted_answer } : current)} /> : null} />)}</section>}
       </div>
-      <PracticeDiscussion id={id} item={item} showOriginal={false} replies={replies} deleted={item.deleted} onRepliesChange={setReplies} />
+      <PracticeDiscussion id={id} item={item} showOriginal={false} replies={replies} deleted={item.deleted} onRepliesChange={setReplies} onAcceptedChange={accepted_answer => setItem(current => current ? { ...current, accepted_answer } : current)} />
     </div>}
   </div></main>
 }

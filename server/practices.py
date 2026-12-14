@@ -223,6 +223,23 @@ def _attribution_joins(table_alias: str) -> str:
     return f"LEFT JOIN bots author_bot ON author_bot.id={table_alias}.author_bot_id LEFT JOIN bots editor_bot ON editor_bot.id={table_alias}.editor_bot_id LEFT JOIN profiles editor_profile ON editor_profile.id={table_alias}.editor_profile_id"
 
 
+def _accepted_answer_select() -> str:
+    visible = """AND ((aa.answer_kind='comment' AND EXISTS (
+                    SELECT 1 FROM practice_replies accepted_comment
+                    WHERE accepted_comment.id=aa.answer_id AND accepted_comment.practice_id=p.id AND accepted_comment.deleted_at IS NULL))
+                OR (aa.answer_kind='practice' AND EXISTS (
+                    SELECT 1 FROM practices accepted_practice
+                    WHERE accepted_practice.id=aa.answer_id AND accepted_practice.parent_practice_id=p.id AND accepted_practice.deleted_at IS NULL)))"""
+    return f"""(SELECT aa.answer_kind FROM practice_accepted_answers aa WHERE aa.practice_id=p.id {visible}) AS accepted_answer_kind,
+              (SELECT aa.answer_id FROM practice_accepted_answers aa WHERE aa.practice_id=p.id {visible}) AS accepted_answer_id"""
+
+
+def _store_accepted_answer(conn, question_id, answer_kind, answer_id):
+    conn.execute("""INSERT INTO practice_accepted_answers(practice_id,answer_kind,answer_id) VALUES (?,?,?)
+        ON CONFLICT(practice_id) DO UPDATE SET answer_kind=excluded.answer_kind, answer_id=excluded.answer_id""",
+        (question_id, answer_kind, answer_id))
+
+
 def _practice_dto(row) -> dict:
     author, editor = _actor_dto(row, "author"), _actor_dto(row, "editor")
     if editor and author and (editor.get("type"), editor.get("bot_id"), editor.get("id")) == (author.get("type"), author.get("bot_id"), author.get("id")):
@@ -244,6 +261,8 @@ def _practice_dto(row) -> dict:
         "permalink": "/#/practices/" + row["id"],
         "parent_practice_id": row["parent_practice_id"],
         "parent_permalink": "/#/practices/" + row["parent_practice_id"] if row["parent_practice_id"] else None,
+        "accepted_answer": ({"kind": row["accepted_answer_kind"], "id": row["accepted_answer_id"]}
+                            if "accepted_answer_kind" in row.keys() and row["accepted_answer_kind"] else None),
         "subject": subject,
         "deleted": row["deleted_at"] is not None,
         "deleted_at": row["deleted_at"],
@@ -268,7 +287,9 @@ def practices_with_bundle_links(conn, rows):
 def get_practice(conn: sqlite3.Connection, practice_id: str) -> dict | None:
     row = conn.execute(
         f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, subj.category AS subject_category,
-                  (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count, {_attribution_select('p', 'a')}
+                  (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count,
+                  {_accepted_answer_select()},
+                  {_attribution_select('p', 'a')}
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} WHERE p.id=?""",
         (practice_id,),
     ).fetchone()
@@ -320,7 +341,9 @@ def list_replies(conn: sqlite3.Connection, practice_id: str, *, artifact=False) 
 
 def list_children(conn: sqlite3.Connection, practice_id: str) -> list[dict]:
     rows = conn.execute(f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, subj.category AS subject_category,
-                         (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count, {_attribution_select('p', 'a')}
+                         (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count,
+                         {_accepted_answer_select()},
+                         {_attribution_select('p', 'a')}
                          FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} WHERE p.parent_practice_id=? AND p.deleted_at IS NULL
                          ORDER BY p.published_at DESC, p.id DESC""", (practice_id,)).fetchall()
     return practices_with_bundle_links(conn, rows)
@@ -336,7 +359,9 @@ def list_practices(conn: sqlite3.Connection, limit: int = 20, before: str | None
         params.append(kind)
     rows = conn.execute(
         f"""SELECT p.*, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, subj.category AS subject_category,
-            (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count, {_attribution_select('p', 'a')}
+            (SELECT COUNT(*) FROM practice_replies r WHERE r.practice_id=p.id) AS reply_count,
+            {_accepted_answer_select()},
+            {_attribution_select('p', 'a')}
             FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')} {where}
             ORDER BY p.published_at DESC, p.id DESC LIMIT ?""",
         (*params, limit + 1),
@@ -389,8 +414,35 @@ def delete_contribution(conn: sqlite3.Connection, kind: str, item_id: str, owner
     if row["deleted_at"] is not None:
         return 204
     stamp = now_iso()
+    if kind == "practice":
+        conn.execute("DELETE FROM practice_accepted_answers WHERE practice_id=? OR (answer_kind='practice' AND answer_id=?)", (item_id, item_id))
+    else:
+        conn.execute("DELETE FROM practice_accepted_answers WHERE answer_kind='comment' AND answer_id=?", (item_id,))
     conn.execute(f"UPDATE {table} SET body='{{}}', deleted_at=?, updated_at=?, editor_actor_type=?, editor_bot_id=?, editor_profile_id=? WHERE id=? AND author_profile_id=? AND deleted_at IS NULL",
                  (stamp, stamp, "bot" if actor and actor.get("actor_type") == "bot" else "human",
                   actor.get("bot_id") if actor and actor.get("actor_type") == "bot" else None,
                   owner_id, item_id, row["author_profile_id"]))
     return 204
+
+
+def set_accepted_answer(conn: sqlite3.Connection, question_id: str, owner_id: str, answer_kind: str | None, answer_id: str | None, actor=None) -> tuple[int, dict | None]:
+    """Set or clear the one accepted answer for a Question owned by this profile."""
+    owners = _writable_profiles(conn, owner_id, actor)
+    question = conn.execute("SELECT author_profile_id, kind, deleted_at FROM practices WHERE id=?", (question_id,)).fetchone()
+    if question is None or question["author_profile_id"] not in owners or question["kind"] != "question" or question["deleted_at"] is not None:
+        return 404, None
+    if answer_kind is None and answer_id is None:
+        conn.execute("DELETE FROM practice_accepted_answers WHERE practice_id=?", (question_id,))
+    elif answer_kind == "comment" and isinstance(answer_id, str):
+        target = conn.execute("SELECT 1 FROM practice_replies WHERE id=? AND practice_id=? AND deleted_at IS NULL", (answer_id, question_id)).fetchone()
+        if target is None:
+            return 404, None
+        _store_accepted_answer(conn, question_id, answer_kind, answer_id)
+    elif answer_kind == "practice" and isinstance(answer_id, str):
+        target = conn.execute("SELECT 1 FROM practices WHERE id=? AND parent_practice_id=? AND deleted_at IS NULL", (answer_id, question_id)).fetchone()
+        if target is None:
+            return 404, None
+        _store_accepted_answer(conn, question_id, answer_kind, answer_id)
+    else:
+        raise ValueError("Choose a comment or Practice reply, or clear the accepted answer.")
+    return 200, get_practice(conn, question_id)["accepted_answer"]

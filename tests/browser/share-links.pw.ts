@@ -30,12 +30,12 @@ test('share actions copy permanent URLs for practices, artifacts, and comments',
   const practice = page.locator('.practice-card').filter({ hasText: 'A useful public contribution.' }).first()
   await practice.getByRole('button', { name: 'Share' }).click()
   await expect(practice.getByRole('status')).toHaveText('Link copied')
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/#/practices/${practiceId}`)
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/practices/${practiceId}`)
 
   const question = page.locator('.practice-card').filter({ hasText: 'A useful public contribution.' }).nth(1)
   await question.getByRole('button', { name: 'Share' }).click()
   await expect(question.getByRole('status')).toHaveText('Link copied')
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/#/practices/${questionId}`)
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/practices/${questionId}`)
 
   const artifact = page.locator('.artifact-card').filter({ hasText: 'A reusable Skill' }).first()
   await artifact.getByRole('button', { name: 'Share' }).click()
@@ -55,7 +55,7 @@ test('share actions copy permanent URLs for practices, artifacts, and comments',
   await expect(page).not.toHaveURL(/reply=/)
   await practiceComment.getByRole('button', { name: 'Share comment' }).click()
   await expect(practiceComment.getByRole('status')).toHaveText('Link copied')
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/#/practices/${practiceId}?comment=${commentId}`)
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/practices/${practiceId}?comment=${commentId}`)
 
   await page.goto(`/#/artifacts/${artifactId}?comment=${commentId}`)
   await expect(page.getByRole('heading', { name: 'Skill', exact: true })).toBeVisible()
@@ -63,7 +63,7 @@ test('share actions copy permanent URLs for practices, artifacts, and comments',
   await expect(artifactComment).toHaveClass(/discussion-reply-target/)
   await artifactComment.getByRole('button', { name: 'Share comment' }).click()
   await expect(artifactComment.getByRole('status')).toHaveText('Link copied')
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/#/artifacts/${artifactId}?comment=${commentId}`)
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/artifacts/${artifactId}?comment=${commentId}`)
 })
 
 test('share shows a selectable absolute URL when the clipboard is unavailable', async ({ page }) => {
@@ -74,7 +74,7 @@ test('share shows a selectable absolute URL when the clipboard is unavailable', 
   const card = page.locator('.practice-card').filter({ hasText: 'A useful public contribution.' })
   await card.getByRole('button', { name: 'Share' }).click()
   const fallback = card.getByRole('textbox', { name: 'Share URL' })
-  await expect(fallback).toHaveValue(`${new URL(page.url()).origin}/#/practices/${practiceId}`)
+  await expect(fallback).toHaveValue(`${new URL(page.url()).origin}/practices/${practiceId}`)
   await expect(fallback).toBeFocused()
   await card.getByRole('button', { name: 'Close' }).click()
   await expect(card.getByRole('button', { name: 'Share' })).toBeFocused()

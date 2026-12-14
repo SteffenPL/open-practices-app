@@ -214,6 +214,24 @@ class BotsApiTests(unittest.TestCase):
         self.assertEqual({item["id"] for item in result["items"]},
                          {own_item["id"], trusted_item["id"], outside_item["id"]})
 
+    def test_accepted_answer_ids_obey_token_content_scope(self):
+        from server import google_login
+        body = {"root": {"type": "root", "children": [{"type": "paragraph", "children": [{"type": "text", "text": "Answer"}]}]}}
+        outsider = google_login.SESSION + "=" + google_login.sign(google_login.SESSION, "accepted-outsider", 3600)
+        _, question = self.request("POST", "/api/practices", {"body": body, "kind": "question"}, cookie=self.cookie)
+        question_id = question["item"]["id"]
+        _, comment = self.request("POST", f"/api/practices/{question_id}/replies", {"body": body}, cookie=outsider)
+        comment_id = comment["item"]["id"]
+        route = f"/api/practices/{question_id}/accepted-answer"
+        self.assertEqual(self.request("POST", route, {"kind": "comment", "id": comment_id}, cookie=self.cookie)[0], 200)
+        _, own_token = self.request("POST", "/api/tokens", {
+            "tier": "read-write", "userScope": "own", "contentScope": "all",
+        }, cookie=self.cookie)
+        self.assertIsNone(self.request("GET", f"/api/practices/{question_id}", bearer=own_token["token"])[1]["item"]["accepted_answer"])
+        self.assertIsNone(next(item for item in self.request("GET", "/api/feed", bearer=own_token["token"])[1]["items"] if item["id"] == question_id)["accepted_answer"])
+        self.assertEqual(self.request("POST", route, {"kind": "comment", "id": comment_id}, bearer=own_token["token"])[0], 404)
+        self.assertEqual(self.request("GET", f"/api/practices/{question_id}")[1]["item"]["accepted_answer"], {"kind": "comment", "id": comment_id})
+
     def test_trusted_and_used_filters_before_pagination_and_only_human_uses_grant_access(self):
         from uuid import uuid4
         from server.db import get_db

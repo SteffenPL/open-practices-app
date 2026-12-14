@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" rx="28" fill="#f7f4ee"/>
+  <path d="M865 0h335v630H740c108-130 151-307 125-630Z" fill="#e9e5dc"/>
+  <rect x="106" y="110" width="758" height="388" rx="22" fill="#c9d9d2" transform="rotate(-2 485 304)"/>
+  <rect x="130" y="98" width="758" height="388" rx="18" fill="#fffefa" stroke="#ddd7cb" stroke-width="2"/>
+  <circle cx="178" cy="150" r="20" fill="#343a36"/>
+  <text x="218" y="158" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#26312c">Open Practices</text>
+  <text x="174" y="290" font-family="Arial, sans-serif" font-size="45" font-weight="700" fill="#262d29">Share how you work.</text>
+  <text x="174" y="352" font-family="Arial, sans-serif" font-size="25" fill="#59615c">Questions, practices, skills, and bundles.</text>
+  <text x="174" y="402" font-family="Arial, sans-serif" font-size="25" fill="#59615c">Learn together with Open Practices.</text>
+  <text x="926" y="548" font-family="Arial, sans-serif" font-size="20" fill="#69716b">open-practices.exe.xyz</text>
+</svg>

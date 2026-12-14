@@ -103,7 +103,11 @@ export function TimelineFeed() {
     }
   }, [dataSource])
   const removePractice = useCallback((id: string) => {
-    itemsRef.current = itemsRef.current.filter(entry => entry.id !== id)
+    itemsRef.current = itemsRef.current.flatMap(entry => {
+      if (entry.id === id) return []
+      if (!('category' in entry) && entry.accepted_answer?.kind === 'practice' && entry.accepted_answer.id === id) return [{ ...entry, accepted_answer: null }]
+      return [entry]
+    })
     setItems(itemsRef.current)
   }, [])
   const load = useCallback(async (last?: FeedItem) => {
@@ -177,7 +181,15 @@ export function TimelineFeed() {
       {discussion && <div className="feed-discussion-slot">
         {discussion.loading && <aside className="discussion-panel" aria-label="Comments"><DiscussionHeading onClose={() => closeDiscussion(discussion.id)} /><p role="status">Loading comments…</p></aside>}
         {discussion.error && <aside className="discussion-panel" aria-label="Comments"><DiscussionHeading onClose={() => closeDiscussion(discussion.id)} /><p role="alert">{discussion.error}</p></aside>}
-        {discussion.item && <PracticeDiscussion focusOnMount id={discussion.id} item={discussion.item} replies={discussion.replies} deleted={discussion.item.deleted} onClose={() => closeDiscussion(discussion.id)} onRepliesChange={update => {
+        {discussion.item && <PracticeDiscussion focusOnMount id={discussion.id} item={discussion.item} replies={discussion.replies} deleted={discussion.item.deleted} onClose={() => closeDiscussion(discussion.id)} onAcceptedChange={accepted_answer => {
+          const nextItems = itemsRef.current.map(entry => entry.id === discussion.id ? { ...entry, accepted_answer } : entry)
+          itemsRef.current = nextItems
+          setItems(nextItems)
+          const currentDiscussion = discussionRef.current
+          if (!currentDiscussion || currentDiscussion.id !== discussion.id || !currentDiscussion.item) return
+          const updatedItem = { ...currentDiscussion.item, accepted_answer }
+          updateDiscussion({ ...currentDiscussion, item: updatedItem })
+        }} onRepliesChange={update => {
           const currentDiscussion = discussionRef.current
           if (!currentDiscussion || currentDiscussion.id !== discussion.id) return
           const replies = update(currentDiscussion.replies)

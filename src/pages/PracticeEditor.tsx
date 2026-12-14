@@ -3,6 +3,7 @@ import { ShareLink } from '../components/ShareLink'
 import { AgentIcons, AgentPicker } from '../components/Agents'
 import { ArtifactMetadata } from '../components/ArtifactMetadata'
 import { Button } from '../components/ui/button'
+import { CircleCheck } from 'lucide-react'
 import { BotAvatar } from '../components/ui/bot-avatar'
 import { Avatar } from '../components/ui/avatar'
 import { notifyProfileActivity } from './useProfileRevision'
@@ -199,6 +200,7 @@ export interface PracticeItem {
   used_at?: string | null
   reply_count?: number
   kind?: 'practice' | 'question'
+  accepted_answer?: { kind: 'comment' | 'practice'; id: string } | null
 }
 
 export interface ArtifactSubject {
@@ -259,14 +261,14 @@ function compactDate(value: string): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${hour}:${minute} ${suffix}`
 }
 
-export function Attribution({ author, editor, publishedAt, permalink, permalinkLabel, actions, trailing, contentType }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt?: string; permalink?: string; permalinkLabel?: string; actions?: ReactNode; trailing?: ReactNode; contentType?: 'practice' | 'question' | 'skill' | 'bundle' }) {
+export function Attribution({ author, editor, publishedAt, permalink, permalinkLabel, actions, trailing, contentType, status }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt?: string; permalink?: string; permalinkLabel?: string; actions?: ReactNode; trailing?: ReactNode; contentType?: 'practice' | 'question' | 'skill' | 'bundle'; status?: ReactNode }) {
   const timestamp = publishedAt ? <time className="byline-time" dateTime={publishedAt} title={new Date(publishedAt).toLocaleString()}>{compactDate(publishedAt)}</time> : null
   const typeLabel = contentType ? contentType[0].toUpperCase() + contentType.slice(1) : null
   return <header className="practice-byline">
     <ActorAvatar person={author} />
     <div className="byline-details">
       <span className="byline-primary">
-        {typeLabel && <span className={`content-kind-badge content-kind-${contentType} artifact-kind-badge artifact-kind-${contentType}`}>{typeLabel}</span>}
+        {typeLabel && <span className="content-kind-group"><span className={`content-kind-badge content-kind-${contentType} artifact-kind-badge artifact-kind-${contentType}`}>{typeLabel}</span>{status}</span>}
         <span className="byline-author">
           <ActorIdentity person={author} />
           {author.is_bot && <span className="byline-owner">(by <Link title={author.owner?.display_name || 'profile owner'} to={author.owner?.profile_url?.replace('/#', '') || `/profile/${author.owner?.id || author.id}`}>{author.owner?.display_name || 'profile owner'}</Link>)</span>}
@@ -291,7 +293,7 @@ function paperVariant(seed: string): number {
   return hash % 12
 }
 
-export function PracticeCard({ item: original, onDeleted, showReplies = true, onOpenReplies, repliesOpen = false, initialEditing = false, onEditingChange, commentCountOverride }: { item: PracticeItem; onDeleted?: (id: string) => void; showReplies?: boolean; onOpenReplies?: (id: string) => void; repliesOpen?: boolean; initialEditing?: boolean; onEditingChange?: (editing: boolean) => void; commentCountOverride?: number }) {
+export function PracticeCard({ item: original, onDeleted, showReplies = true, onOpenReplies, repliesOpen = false, initialEditing = false, onEditingChange, commentCountOverride, footerActions }: { item: PracticeItem; onDeleted?: (id: string) => void; showReplies?: boolean; onOpenReplies?: (id: string) => void; repliesOpen?: boolean; initialEditing?: boolean; onEditingChange?: (editing: boolean) => void; commentCountOverride?: number; footerActions?: ReactNode }) {
   const { session } = usePublicSession()
   const dataSource = useAppDataSource()
   const [item, setItem] = useState(original)
@@ -323,7 +325,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
       : <button type="button" onClick={() => void remove()}>Delete</button>}
   </> : null
   return <article className={`practice-card${item.kind === 'question' ? ' question-card' : ''}`}>
-    <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} permalink={`/practices/${item.id}`} actions={ownerActions} trailing={!editing && !item.deleted ? <AgentIcons agents={item.agents} /> : null} contentType={item.kind || 'practice'} />
+    <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} permalink={`/practices/${item.id}`} actions={ownerActions} trailing={!editing && !item.deleted ? <AgentIcons agents={item.agents} /> : null} status={item.kind === 'question' && !item.deleted && item.accepted_answer ? <Link className="accepted-answer-indicator" aria-label="Jump to accepted answer" title="Jump to accepted answer" to={item.accepted_answer.kind === 'comment' ? `/practices/${encodeURIComponent(item.id)}?comment=${encodeURIComponent(item.accepted_answer.id)}` : `/practices/${encodeURIComponent(item.accepted_answer.id)}`}><CircleCheck size={15} aria-hidden="true" /></Link> : null} contentType={item.kind || 'practice'} />
     {!!item.bundle_links?.length && <p className="practice-parent-preview">Used in {item.bundle_links.map((bundle, index) =>
       <span key={bundle.id}>{index > 0 && ', '}<Link to={bundle.permalink}>{bundle.title}</Link></span>)}</p>}
     <div className="practice-card-content">
@@ -337,10 +339,11 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
         {!item.deleted && <ReactionActions target="practices" id={item.id} likeCount={item.like_count ?? 0} liked={item.liked_by_me ?? false} useCount={item.use_count} used={item.used_by_me} hideSignInPrompt replyHref={`/?parent=${encodeURIComponent(item.id)}`} />}
         {!item.deleted && !session?.signedIn && <a className="reaction-signin-link" href="/auth/google/start">Sign in to react</a>}
       </div>
+      {!item.deleted && footerActions}
       {showReplies && (onOpenReplies
         ? <button type="button" className="practice-replies-link" aria-expanded={repliesOpen} onClick={() => onOpenReplies(item.id)}>{commentCount ? `Comment · ${commentCount}` : 'Comment'}</button>
         : <Link className="practice-replies-link" to={`/practices/${encodeURIComponent(item.id)}?comments=1`}>{commentCount ? `Comment · ${commentCount}` : 'Comment'}</Link>)}
-      {!item.deleted && <ShareLink href={`/#/practices/${encodeURIComponent(item.id)}`} label="Share" />}
+      {!item.deleted && <ShareLink href={`/practices/${encodeURIComponent(item.id)}`} label="Share" />}
     </footer>
     {error && <p role="alert" className="composer-error">{error}</p>}
     </div>

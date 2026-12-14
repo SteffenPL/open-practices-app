@@ -14,7 +14,7 @@ from collections import OrderedDict
 
 from server.content import destination, read_content
 from server.listings import _listing
-from server.practices import _practice_dto, _reply_dto, _attribution_select, _attribution_joins
+from server.practices import _practice_dto, _reply_dto, _accepted_answer_select, _attribution_select, _attribution_joins
 
 _embedding_cache: OrderedDict[str, list[float]] = OrderedDict()
 _embedding_lock = threading.Lock()
@@ -114,7 +114,7 @@ def _embed(texts: list[str]) -> list[list[float]]:
 def _semantic_search(conn, query, viewer_id, viewer_grouped):
     """Return up to five relevant public records per section, preserving DTO shapes."""
     docs = []
-    for row in conn.execute(f"""SELECT p.*, (SELECT COUNT(*) FROM practice_replies c WHERE c.practice_id=p.id AND c.deleted_at IS NULL) AS reply_count,
+    for row in conn.execute(f"""SELECT p.*, (SELECT COUNT(*) FROM practice_replies c WHERE c.practice_id=p.id AND c.deleted_at IS NULL) AS reply_count, {_accepted_answer_select()},
           a.id AS author_id,a.display_name,a.picture_url,subj.title AS subject_title,subj.deleted_at AS subject_deleted_at,subj.category AS subject_category,{_attribution_select('p','a')}
           FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')}
           WHERE p.deleted_at IS NULL ORDER BY p.published_at DESC LIMIT 60"""):
@@ -212,6 +212,7 @@ def _keyword_search(conn: sqlite3.Connection, value: object, viewer_id=None, *, 
     practice_rows = conn.execute(
         f"""SELECT p.*, (SELECT COUNT(*) FROM practice_replies c
                   WHERE c.practice_id=p.id AND c.deleted_at IS NULL) AS reply_count,
+                  {_accepted_answer_select()},
                   a.id AS author_id, a.display_name, a.picture_url,
                   subj.title AS subject_title, subj.deleted_at AS subject_deleted_at,
                   subj.category AS subject_category, {_attribution_select('p', 'a')}
@@ -309,7 +310,7 @@ def search_destination(conn: sqlite3.Connection, value: object, viewer_id=None, 
 
     practices = []
     rows = conn.execute(
-        f"""SELECT p.*, (SELECT COUNT(*) FROM practice_replies c WHERE c.practice_id=p.id) AS reply_count, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, subj.category AS subject_category, {_attribution_select('p', 'a')}
+        f"""SELECT p.*, (SELECT COUNT(*) FROM practice_replies c WHERE c.practice_id=p.id) AS reply_count, {_accepted_answer_select()}, a.id AS author_id, a.display_name, a.picture_url, subj.title AS subject_title, subj.deleted_at AS subject_deleted_at, subj.category AS subject_category, {_attribution_select('p', 'a')}
            FROM practices p JOIN profiles a ON a.id=p.author_profile_id LEFT JOIN artifacts subj ON subj.id=p.subject_artifact_id {_attribution_joins('p')}
            WHERE p.deleted_at IS NULL ORDER BY p.published_at DESC, p.id DESC"""
     ).fetchall()

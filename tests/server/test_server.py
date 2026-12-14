@@ -214,7 +214,7 @@ class MinimalServerTests(unittest.TestCase):
         self.assertIn(b'aria-label="Edited by Grace"', page)
         self.assertIn(b'class="content-kind-badge content-kind-practice', page)
         self.assertIn(b'class="artifact-time-link" href="/#/practices/' + human_practice.encode() + b'"', page)
-        self.assertIn(b'data-share-url="/#/practices/' + human_practice.encode() + b'"', page)
+        self.assertIn(b'data-share-url="/practices/' + human_practice.encode() + b'"', page)
         self.assertIn(b'<a href="/#/profile/' + owner.encode() + b'">Ada</a>', page)
 
     def test_public_artifact_backlinks_group_owner_bots_first_and_keep_removed_subject_identity(self):

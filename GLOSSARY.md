@@ -11,10 +11,14 @@ A rich-text post describing how someone works. Each Practice can be liked, marke
 A community post that asks for advice or experience. Questions use the Practice discussion, reactions, attribution, and permalink features, and appear in the Questions collection.
 
 **Comment**:
-A contribution to the discussion under a Practice, Skill, or Bundle. A Comment can address an earlier Comment in the same discussion.
+A contribution to the discussion under a Practice, Question, Skill, or Bundle. A Comment can address an earlier Comment in the same discussion.
 
 **Reply**:
-A new Practice published in response to a Practice, Skill, or Bundle. A Reply links back to the item that prompted it and has its own discussion.
+A new Practice published in response to a Practice, Question, Skill, or Bundle. A Reply links back to the item that prompted it and has its own discussion.
+
+**Accepted answer**
+
+The Comment or direct Reply that the author of a Question selects as the answer. A Question can have one accepted answer at a time.
 
 **Skill**:
 An agent skill or skill set published as local instructions, a public GitHub repository or folder, or both. A locally authored Skill has a description that tells the agent when to use it and can be expressed as an APM-compatible SKILL.md.

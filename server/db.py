@@ -94,6 +94,11 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             ON practice_replies(practice_id, published_at, id);
         CREATE INDEX IF NOT EXISTS practices_feed_order
             ON practices(published_at DESC, id DESC);
+        CREATE TABLE IF NOT EXISTS practice_accepted_answers (
+            practice_id TEXT PRIMARY KEY REFERENCES practices(id) ON DELETE CASCADE,
+            answer_kind TEXT NOT NULL CHECK (answer_kind IN ('comment', 'practice')),
+            answer_id TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS github_listings (
             id TEXT PRIMARY KEY,
             profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
