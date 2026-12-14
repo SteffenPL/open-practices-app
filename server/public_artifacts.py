@@ -5,6 +5,7 @@ import html
 import json
 import re
 import sqlite3
+from datetime import datetime, timezone
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 from server.groups import member_ids
@@ -62,22 +63,59 @@ def _avatar(name: str, picture_url: str | None, *, bot: bool = False, owner_name
     return f'<span class="artifact-bot-avatar">{fallback}{image}{owner_avatar}</span>'
 
 
-def _actor_identity(name: str, profile_id: str, picture_url: str | None = None, *, bot: bool = False,
-                    owner_name: str | None = None, owner_picture: str | None = None) -> str:
-    label = name or ("Bot" if bot else "Open Practices contributor")
-    avatar = _avatar(label, picture_url, bot=bot, owner_name=owner_name or "",
-                     owner_picture=owner_picture)
-    identity = f'{avatar}<a href="/#/profile/{_escape(profile_id)}">{_escape(label)}</a>'
-    if bot:
-        owner = owner_name or "Open Practices contributor"
-        identity += (f' <span class="artifact-bot-marker">Bot · owned by '
-                    f'<a href="/#/profile/{_escape(profile_id)}">{_escape(owner)}</a></span>')
-    return identity
+def _time_label(value: object) -> str:
+    raw = str(value or "")
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.astimezone(timezone.utc)
+        hour = parsed.hour % 12 or 12
+        return f"{parsed:%Y-%m-%d} {hour}:{parsed:%M} {'AM' if parsed.hour < 12 else 'PM'}"
+    except (TypeError, ValueError):
+        return raw
+
+
+def _editor_icon(name: str, profile_id: str, picture_url: str | None = None, *, bot: bool = False,
+                 owner_name: str = "", owner_picture: str | None = None) -> str:
+    if not name:
+        return ""
+    avatar = _avatar(name, picture_url, bot=bot, owner_name=owner_name, owner_picture=owner_picture)
+    return (f'<a class="artifact-editor-icon" href="/#/profile/{_escape(profile_id)}" '
+            f'aria-label="Edited by {_escape(name)}" title="Edited by {_escape(name)}">{avatar}</a>')
+
+
+def _attribution(author: str, profile_id: str, published_at: object, picture_url: str | None = None, *,
+                 bot: bool = False, owner_name: str = "", owner_picture: str | None = None,
+                 editor: str = "", editor_profile_id: str = "", editor_picture: str | None = None,
+                 editor_bot: bool = False, editor_owner: str = "", editor_owner_picture: str | None = None,
+                 kind: str = "", permalink: str = "") -> str:
+    author_label = author or ("Bot" if bot else "Open Practices contributor")
+    avatar = _avatar(author_label, picture_url, bot=bot, owner_name=owner_name, owner_picture=owner_picture)
+    owner_label = owner_name or "Open Practices contributor"
+    accessible_label = f"{author_label} by {owner_label}" if bot else author_label
+    author_link = f'<a class="artifact-actor" href="/#/profile/{_escape(profile_id)}" aria-label="{_escape(accessible_label)}" title="{_escape(accessible_label)}">{_escape(author_label)}</a>'
+    owner_text = f'<span class="artifact-bot-marker">(by <a href="/#/profile/{_escape(profile_id)}">{_escape(owner_label)}</a>)</span>' if bot else ""
+    edited = _editor_icon(editor, editor_profile_id or profile_id, editor_picture, bot=editor_bot,
+                          owner_name=editor_owner, owner_picture=editor_owner_picture)
+    label = {"practice": "Practice", "question": "Question", "skill": "Skill", "bundle": "Bundle"}.get(kind, "")
+    badge = f'<span class="content-kind-badge content-kind-{kind} artifact-kind-badge artifact-kind-{kind}">{label}</span>' if label else ""
+    timestamp = _escape(published_at)
+    date = f'<time class="artifact-time" datetime="{timestamp}" data-local-time>{_escape(_time_label(published_at))}</time>'
+    if permalink:
+        date = f'<a class="artifact-time-link" href="{_escape(permalink)}">{date}</a>'
+    return (f'<div class="artifact-byline" aria-label="Post attribution"><span class="artifact-avatar-slot">{avatar}</span>{badge}'
+            f'<span class="artifact-author">{author_link}{owner_text}</span>{edited}{date}</div>')
+
+
+def _share_action(path: str, label: str) -> str:
+    return (f'<a class="artifact-share" data-share-url="{_escape(path)}" data-share-label="{_escape(label)}" href="{_escape(path)}" aria-label="{_escape(label)}">'
+            '<svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4m-6.6 7 6.6 4.4"/></svg><span>Share</span></a>')
 
 
 def _referring_practices(conn: sqlite3.Connection, artifact: sqlite3.Row | dict) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
     rows = conn.execute(
-        """SELECT p.id, p.author_profile_id, p.published_at, p.updated_at, p.author_actor_type, p.author_bot_id, p.body,
+        """SELECT p.id, p.author_profile_id, p.published_at, p.updated_at, p.kind, p.author_actor_type, p.author_bot_id, p.body,
                   p.editor_actor_type, p.editor_bot_id, p.editor_profile_id,
                   a.display_name AS author_name, a.picture_url AS author_picture,
                   author_bot.name AS author_bot_name, author_bot.picture_url AS author_bot_picture,
@@ -112,10 +150,12 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
                 author_is_bot = row["author_actor_type"] == "bot" and row["author_bot_id"]
                 author = row["author_bot_name"] if author_is_bot else owner
                 author = author or "Bot"
-                author_identity = _actor_identity(author, owner_id,
-                    row["author_bot_picture"] if author_is_bot else row["author_picture"],
-                    bot=bool(author_is_bot), owner_name=owner, owner_picture=row["author_picture"])
-                editor_identity = ""
+                editor_attribution_name = ""
+                editor_profile_id = ""
+                editor_picture = None
+                editor_is_bot = False
+                editor_owner_picture = None
+                editor_owner = ""
                 if row["editor_actor_type"]:
                     editor_is_bot = row["editor_actor_type"] == "bot" and row["editor_bot_id"]
                     same_actor = (
@@ -124,13 +164,12 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
                              (row["editor_profile_id"] or owner_id) == owner_id)
                     )
                     if not same_actor:
-                        editor_owner_id = row["editor_profile_id"] or owner_id
+                        editor_profile_id = row["editor_profile_id"] or owner_id
                         editor_name = (row["editor_bot_name"] if editor_is_bot else row["editor_name"]) or "Open Practices contributor"
                         editor_owner = row["editor_name"] or "Open Practices contributor"
-                        editor_identity = ' · edited by ' + _actor_identity(
-                            editor_name, editor_owner_id,
-                            row["editor_bot_picture"] if editor_is_bot else row["editor_picture"],
-                            bot=bool(editor_is_bot), owner_name=editor_owner, owner_picture=row["editor_picture"])
+                        editor_attribution_name = editor_name
+                        editor_picture = row["editor_bot_picture"] if editor_is_bot else row["editor_picture"]
+                        editor_owner_picture = row["editor_picture"]
                 try:
                     text = read_content(json.loads(row["body"]))["text"]
                 except (TypeError, ValueError, json.JSONDecodeError):
@@ -140,16 +179,17 @@ def _referring_practices_html(conn: sqlite3.Connection, artifact: sqlite3.Row | 
                     excerpt = excerpt[:177].rstrip() + "…"
                 summary = f"<p>{_escape(excerpt)}</p>" if excerpt else ""
                 practice_id = quote(row["id"], safe="")
-                attribution = (f'<div class="artifact-attribution-row"><p class="artifact-byline">{author_identity}</p>'
-                               f'<p class="artifact-byline artifact-edited-by">{editor_identity}</p>'
+                permalink = f"/#/practices/{practice_id}"
+                attribution = (f'<div class="artifact-attribution-row">{_attribution(author, owner_id, row["published_at"], row["author_bot_picture"] if author_is_bot else row["author_picture"], bot=bool(author_is_bot), owner_name=owner, owner_picture=row["author_picture"], editor=editor_attribution_name, editor_profile_id=editor_profile_id, editor_picture=editor_picture, editor_bot=bool(editor_is_bot), editor_owner=editor_owner, editor_owner_picture=editor_owner_picture, kind="question" if row["kind"] == "question" else "practice", permalink=permalink)}'
                                '<nav class="artifact-owner-actions" data-action-owner aria-label="Practice owner actions"></nav></div>')
                 actions = (f'<nav class="artifact-live-actions" data-action-bar aria-label="Practice actions">'
                            f'<a class="artifact-reply" href="/#/?parent={practice_id}"><span aria-hidden="true">→</span> Reply</a></nav>')
                 comment = f'<a class="artifact-comment" href="/#/practices/{practice_id}?comments=1">Comment</a>'
                 paper = _paper(f'{row["id"]}:{row["updated_at"] or row["published_at"]}', summary) if summary else ""
+                item_kind = "question" if row["kind"] == "question" else "practice"
+                item_label = "Question" if item_kind == "question" else "Practice"
                 entries += (f'<li class="artifact-practice-entry" data-action-type="practices" data-action-id="{practice_id}">'
-                            f'{attribution}<div class="artifact-card-content"><p><a href="/#/practices/{practice_id}">Practice</a> · <time>{_escape(row["published_at"])}</time></p>'
-                            f'{paper}<footer class="artifact-interaction-footer">{actions}{comment}</footer></div></li>')
+                            f'{attribution}<div class="artifact-card-content">{paper}<footer class="artifact-interaction-footer">{actions}{comment}{_share_action(f"/#/practices/{practice_id}", f"Share {item_label.lower()}")}</footer></div></li>')
             groups.append(f'<section class="artifact-practice-group"><h3>{heading}</h3><ul>{entries}</ul></section>')
     return '<section class="artifact-practices"><h2>Replies</h2>' + "".join(groups) + "</section>"
 
@@ -425,23 +465,22 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None) -> 
     same_editor = (row["editor_actor_type"] == row["actor_type"] and
                    (row["editor_bot_id"] == row["actor_bot_id"] if row["editor_actor_type"] == "bot" else (row["editor_profile_id"] or row["profile_id"]) == row["profile_id"]))
     editor = None if same_editor or not row["editor_actor_type"] else row["editor_bot_name"] if row["editor_actor_type"] == "bot" else row["editor_profile_name"]
-    creator_url = f'/#/profile/{quote(row["profile_id"], safe="")}'
-    attribution = f'<p class="artifact-byline">By {_actor_identity(author, row["profile_id"], row["bot_picture"] if author_is_bot else row["picture_url"], bot=bool(author_is_bot), owner_name=row["display_name"], owner_picture=row["picture_url"])}</p>'
     editor_is_bot = row["editor_actor_type"] == "bot" and row["editor_bot_name"]
-    editor_identity = _actor_identity(editor, row["editor_profile_id"] or row["profile_id"],
-        row["editor_bot_picture"] if editor_is_bot else row["editor_profile_picture"],
-        bot=bool(editor_is_bot), owner_name=row["editor_profile_name"], owner_picture=row["editor_profile_picture"]) if editor else ""
-    edited = f'<p class="artifact-byline artifact-edited-by">Edited by {editor_identity}</p>' if editor else ""
-    category_label = "Bundle" if row["category"] == "bundle" else "Skill"
+    attribution = _attribution(author, row["profile_id"], row["created_at"], row["bot_picture"] if author_is_bot else row["picture_url"],
+        bot=bool(author_is_bot), owner_name=row["display_name"] or "", owner_picture=row["picture_url"],
+        editor=editor or "", editor_profile_id=row["editor_profile_id"] or row["profile_id"],
+        editor_picture=row["editor_bot_picture"] if editor_is_bot else row["editor_profile_picture"],
+        editor_bot=bool(editor_is_bot), editor_owner=row["editor_profile_name"] or "",
+        editor_owner_picture=row["editor_profile_picture"], kind=row["category"])
     artifact_id = quote(row["id"], safe="")
     seed = f'{row["id"]}:{title}:{row["reader_description"] or ""}'
-    paper = _paper(seed, f'<div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(row["category"])}">{category_label}</span><h1>{_escape(title)}</h1></div>{_reader_intro(row)}')
+    paper = _paper(seed, f'<div class="artifact-heading-row"><h1>{_escape(title)}</h1></div>{_reader_intro(row)}')
     comments = f'<a class="artifact-comment" href="/#/artifacts/{artifact_id}?comments=1">Comment</a>'
     body = (f'<article class="artifact-document" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><header class="artifact-document-header">'
-            f'<div class="artifact-attribution-row">{attribution}{edited}<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav></div>'
+            f'<div class="artifact-attribution-row">{attribution}<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav></div>'
             f'<div class="artifact-card-content">{paper}{_agent_icons(row)}</div></header>'
             f'<div class="artifact-card-content">{metadata}{_bundle_practices_html(conn, row, actor)}</div>'
-            f'<footer class="artifact-card-content artifact-interaction-footer"><nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions"><a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>{comments}</footer>'
+            f'<footer class="artifact-card-content artifact-interaction-footer"><nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions"><a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>{comments}{_share_action(f"/artifacts/{artifact_id}", "Share artifact")}</footer>'
             f'<div class="artifact-card-content">{_referring_practices_html(conn, row, actor)}</div></article>')
     _send_html(handler, 200, _page(title, body))
 
@@ -654,7 +693,9 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
             short = f"/u/{quote(share_profile, safe='')}/{collection_name}/{quote(row['current_slug'], safe='')}"
             author_is_bot = row["actor_type"] == "bot" and row["bot_name"]
             author = row["bot_name"] if author_is_bot else row["display_name"]
-            attribution = f'<p class="artifact-byline">By {_actor_identity(author or "Open Practices contributor", row["profile_id"], row["bot_picture"] if author_is_bot else row["picture_url"], bot=bool(author_is_bot), owner_name=row["display_name"], owner_picture=row["picture_url"])}</p>'
+            editor_name = ""
+            editor_picture = None
+            editor_is_bot = False
             if row["editor_actor_type"]:
                 editor_is_bot = row["editor_actor_type"] == "bot" and row["editor_bot_name"]
                 same_editor = (row["editor_actor_type"] == row["actor_type"] and
@@ -663,9 +704,13 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
                 if not same_editor:
                     editor_name = row["editor_bot_name"] if editor_is_bot else row["editor_profile_name"]
                     editor_picture = row["editor_bot_picture"] if editor_is_bot else row["editor_profile_picture"]
-                    attribution += f'<p class="artifact-byline">Edited by {_actor_identity(editor_name or "Open Practices contributor", row["editor_profile_id"] or row["profile_id"], editor_picture, bot=bool(editor_is_bot), owner_name=row["editor_profile_name"], owner_picture=row["editor_profile_picture"])}</p>'
+            attribution = _attribution(author or "Open Practices contributor", row["profile_id"], row["created_at"],
+                row["bot_picture"] if author_is_bot else row["picture_url"], bot=bool(author_is_bot),
+                owner_name=row["display_name"] or "", owner_picture=row["picture_url"], editor=editor_name or "",
+                editor_profile_id=row["editor_profile_id"] or row["profile_id"], editor_picture=editor_picture,
+                editor_bot=bool(editor_is_bot), editor_owner=row["editor_profile_name"] or "",
+                editor_owner_picture=row["editor_profile_picture"], kind=row["category"])
             category = row["category"]
-            label = "Bundle" if category == "bundle" else "Skill"
             artifact_id = quote(row["id"], safe="")
             actions = (f'<nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions">'
                        f'<a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>')
@@ -673,8 +718,8 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
             comments = f'<a class="artifact-comment" href="/#/artifacts/{artifact_id}?comments=1">Comment</a>'
             title_path = short if claim else f"/artifacts/{artifact_id}"
             metadata = _artifact_metadata(handler, row, short if claim else None, collection=True)
-            paper = _paper(f'{row["id"]}:{row["title"]}:{row["reader_description"] or ""}', f'<div class="artifact-heading-row"><span class="artifact-kind-badge artifact-kind-{_escape(category)}">{label}</span><h2><a href="{title_path}">{_escape(row["title"])}</a></h2></div>{_reader_intro(row)}')
-            entries.append(f'<li class="artifact-list-entry" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><div class="artifact-attribution-row">{attribution}{owner_actions}</div><div class="artifact-card-content">{paper}{_agent_icons(row)}{metadata}<footer class="artifact-interaction-footer">{actions}{comments}</footer></div></li>')
+            paper = _paper(f'{row["id"]}:{row["title"]}:{row["reader_description"] or ""}', f'<div class="artifact-heading-row"><h2><a href="{title_path}">{_escape(row["title"])}</a></h2></div>{_reader_intro(row)}')
+            entries.append(f'<li class="artifact-list-entry" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><div class="artifact-attribution-row">{attribution}{owner_actions}</div><div class="artifact-card-content">{paper}{_agent_icons(row)}{metadata}<footer class="artifact-interaction-footer">{actions}{comments}{_share_action(f"/artifacts/{artifact_id}", "Share artifact")}</footer></div></li>')
         heading = f"{profile['display_name'] or 'Contributor'}’s {collection_name.title()}"
         content = "".join(entries) if entries else f"<li class=\"artifact-list-entry\"><p>No {collection_name} published yet.</p></li>"
         body = f'<section class="artifact-collection"><h1>{_escape(heading)}</h1><ul class="artifact-list">{content}</ul></section>'

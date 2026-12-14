@@ -32,14 +32,16 @@ class ArtifactApiTests(unittest.TestCase):
     def tearDown(self): self.conn.close()
 
     def test_public_bot_avatar_uses_name_gray_and_decorative_owner_badge(self):
-        from server.public_artifacts import _actor_identity, _avatar_color
+        from server.public_artifacts import _attribution, _avatar_color
 
         shade = 64 + ord("🤖") % 51
         self.assertEqual(_avatar_color("🤖"), f"#{shade:02x}{shade:02x}{shade:02x}")
-        markup = _actor_identity("🤖 Helper", "profile-1", bot=True, owner_name="Owner",
-                                 owner_picture="https://example.test/owner.png")
+        markup = _attribution("🤖 Helper", "profile-1", "2026-12-10T16:31:01Z", bot=True,
+                              owner_name="Owner", owner_picture="https://example.test/owner.png")
         self.assertIn('class="artifact-bot-avatar"', markup)
         self.assertIn(f'background-color:#{_avatar_color("🤖 Helper")[1:]}', markup)
+        self.assertIn('aria-label="🤖 Helper by Owner"', markup)
+        self.assertIn('(by <a href="/#/profile/profile-1">Owner</a>)', markup)
         self.assertIn('class="artifact-bot-owner-avatar" aria-hidden="true"', markup)
         self.assertIn('class="artifact-owner-avatar-image" src="https://example.test/owner.png"', markup)
         self.assertNotIn('artifact-bot-owner-avatar" href=', markup)
@@ -48,6 +50,17 @@ class ArtifactApiTests(unittest.TestCase):
         from server.public_artifacts import _page
 
         self.assertIn('<script src="/artifact-avatars.js" defer></script>', _page("Test", ""))
+
+    def test_public_attribution_uses_compact_utc_fallback_and_share_links_keep_a_noscript_destination(self):
+        from server.public_artifacts import _attribution, _share_action, _time_label
+
+        markup = _attribution("Writer", "profile-1", "2026-12-10T16:31:01Z", kind="question")
+        self.assertIn('content-kind-badge content-kind-question', markup)
+        self.assertIn('<time class="artifact-time" datetime="2026-12-10T16:31:01Z" data-local-time>2026-12-10 4:31 PM</time>', markup)
+        share = _share_action("/#/practices/practice-1?comment=reply-1", "Share comment")
+        self.assertIn('href="/#/practices/practice-1?comment=reply-1"', share)
+        self.assertIn('data-share-url="/#/practices/practice-1?comment=reply-1"', share)
+        self.assertIn('aria-label="Share comment"', share)
 
     def test_bundle_links_are_visible_from_both_practice_and_artifact(self):
         from server.artifacts import read_artifacts
@@ -643,15 +656,17 @@ class PublicArtifactRouteTests(unittest.TestCase):
         self.assertNotIn('href="/#/about">', html)
         self.assertIn('href="/#/api">API</a>', html)
         self.assertIn(b">Creator Bot</a>",detail.wfile.getvalue())
-        self.assertIn(b">Editor Bot</a>",detail.wfile.getvalue())
+        self.assertIn(b'aria-label="Edited by Editor Bot"',detail.wfile.getvalue())
         self.assertIn(b"https://example.test/creator.png",detail.wfile.getvalue())
-        self.assertIn(b"Bot \xc2\xb7 owned by",detail.wfile.getvalue())
+        self.assertIn(b"(by <a href=\"/#/profile/11111111-1111-4111-8111-111111111111\">Owner</a>)",detail.wfile.getvalue())
+        self.assertIn(b'class="content-kind-badge content-kind-skill',detail.wfile.getvalue())
+        self.assertIn(b'data-share-url="/artifacts/33333333-3333-4333-8333-333333333333"',detail.wfile.getvalue())
         self.assertIn(b"https://example.test/editor.png",detail.wfile.getvalue())
         collection=Response(); handle_route(collection,conn,f"/u/{profile}/skills")
         self.assertIn(b'data-paper="0"',collection.wfile.getvalue())
         self.assertIn(b">Creator Bot</a>",collection.wfile.getvalue())
         self.assertIn(b"https://example.test/creator.png",collection.wfile.getvalue())
-        self.assertIn(b"Bot \xc2\xb7 owned by",collection.wfile.getvalue())
+        self.assertIn(b'data-share-url="/artifacts/33333333-3333-4333-8333-333333333333"',collection.wfile.getvalue())
         self.assertNotIn(b"By Owner",collection.wfile.getvalue())
         conn.close()
 

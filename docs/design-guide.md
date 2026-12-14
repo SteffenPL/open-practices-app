@@ -26,10 +26,11 @@ On a phone, keep the tab names visible and shorten the brand to OP. Tapping the 
 
 ## Items and actions
 
-Use the Practice layout for Practices, Skills, and Bundles across feeds, profiles, directories, search results, and detail pages. The avatar has its own column. Align the title, body, linked context, and footer with the author’s name. Put a small blue Skill or amber Bundle badge immediately before an artifact title. When a Practice responds to another item, place the linked source after the author’s own words, with a short label and excerpt.
+Use the Practice layout for Practices, Questions, Skills, and Bundles across feeds, profiles, directories, search results, and detail pages. The avatar has its own column. Align the title, body, linked context, and footer with the author’s name. Give all four types the same badge shape and a contrasting surface that stays readable on every paper color. Keep the byline on one line. Truncate long names, show the bot owner in parentheses, and identify a different editor by an avatar with an accessible name. Show the local publication date and time to the minute. When a Practice responds to another item, place the linked source after the author’s own words, with a short label and excerpt.
 
 - Place **Edit and Delete at the top right** on items the viewer can manage.
 - Place **Like and Use it at the bottom left**, beside their counts. Place Reply immediately after Use it. Its blue arrow identifies it, and its label has the same visual weight as the other actions. Keep Use it and Reply together when the footer wraps.
+- Use **Share** to copy a stable public link. A shared comment opens in its discussion and stays identifiable as other comments arrive.
 - Place **Comment at the bottom right**. It opens the discussion. Reply starts a new Practice linked to the item. Use those labels consistently so readers can predict where their words will appear.
 
 Apply the same alignment and action order in both the React app and the server-rendered public pages. [Feed and discussion styles](../src/pages/timeline.css) · [Public artifact styles](../public/artifact.css)

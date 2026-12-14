@@ -25,7 +25,7 @@ describe('Practice discussion', () => {
     expect(screen.getByRole('link', { name: 'Use in coding session' }).getAttribute('href')).toBe(`/api/practices/${parentId}/context`)
     expect(screen.getAllByText('Parent Practice').length).toBeGreaterThan(0)
     expect(screen.getAllByText('A response Practice').length).toBeGreaterThan(0)
-    expect(screen.getByRole('link', { name: 'Link to comment' }).getAttribute('href')).toBe(`/practices/${parentId}?reply=${replyId}`)
+    expect(screen.getByRole('link', { name: 'Link to comment' }).getAttribute('href')).toBe(`/practices/${parentId}?comment=${replyId}`)
     expect(screen.getAllByRole('link', { name: 'Reply' }).length).toBeGreaterThan(0)
   })
 

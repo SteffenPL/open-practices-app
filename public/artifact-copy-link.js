@@ -8,6 +8,56 @@ function actionButton(label, className, count, active, disabled = false) {
   return button
 }
 
+function formatLocalTimes() {
+  for (const time of document.querySelectorAll('time[data-local-time][datetime]')) {
+    const date = new Date(time.dateTime)
+    if (!Number.isFinite(date.getTime())) continue
+    const parts = new Intl.DateTimeFormat('en-US', {
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit', hour12: true,
+    }).formatToParts(date)
+    const part = name => parts.find(value => value.type === name)?.value || ''
+    time.textContent = `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')} ${part('dayPeriod')}`
+  }
+}
+
+function prepareShareLinks() {
+  for (const link of document.querySelectorAll('a.artifact-share[data-share-url]')) {
+    link.addEventListener('click', async event => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      const absoluteUrl = new URL(link.dataset.shareUrl || link.href, location.origin).href
+      link.parentElement?.querySelectorAll(':scope > .artifact-share-feedback').forEach(node => node.remove())
+      const feedback = document.createElement('span')
+      feedback.className = 'artifact-share-feedback'
+      feedback.setAttribute('role', 'status')
+      feedback.setAttribute('aria-live', 'polite')
+      link.after(feedback)
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+        await navigator.clipboard.writeText(absoluteUrl)
+        feedback.textContent = 'Copied'
+        window.setTimeout(() => feedback.remove(), 2500)
+      } catch {
+        const fallback = document.createElement('input')
+        fallback.className = 'artifact-share-fallback'
+        fallback.type = 'text'
+        fallback.readOnly = true
+        fallback.value = absoluteUrl
+        fallback.setAttribute('aria-label', link.dataset.shareLabel || 'Share URL')
+        const close = document.createElement('button')
+        close.type = 'button'
+        close.className = 'artifact-share-close'
+        close.textContent = 'Close'
+        close.setAttribute('aria-label', 'Close share link')
+        close.addEventListener('click', () => { feedback.remove(); link.focus() })
+        feedback.replaceChildren(document.createTextNode('Copy this link: '), fallback, close)
+        fallback.focus()
+        fallback.select()
+      }
+    })
+  }
+}
+
 async function loadActions(actionRoot, actionBar) {
   const actionId = actionRoot.dataset.actionId
   const targetType = actionRoot.dataset.actionType
@@ -105,3 +155,6 @@ for (const actionBar of document.querySelectorAll('[data-action-bar]')) {
   const actionRoot = actionBar.closest('[data-action-id]')
   if (actionRoot) void loadActions(actionRoot, actionBar)
 }
+
+formatLocalTimes()
+prepareShareLinks()

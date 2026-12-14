@@ -5,6 +5,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Attribution, PracticeCard, PracticeBody, PracticeEditor, ReactionActions, type PracticeItem, type ReplyItem } from './PracticeEditor'
 import { usePublicSession } from '../auth/usePublicSession'
 import { useAppDataSource } from '../data/app-data-source'
+import { ShareLink } from '../components/ShareLink'
 
 export function DiscussionHeading({ onClose }: { onClose: () => void }) {
   return <header className="discussion-panel-heading">
@@ -42,9 +43,10 @@ export function CommentCard({ comment, articleId, artifact = false, onChange, on
         else setActionError('Could not delete this comment.')
       }}>Delete</button>}</> : null
   const commentId = `${artifact ? 'artifact-comment' : 'reply'}-${current.id}`
-  return <article className={`discussion-reply${searchParams.get('reply') === current.id ? ' discussion-reply-target' : ''}`} id={commentId}>
+  const commentHref = `${articlePath}?comment=${encodeURIComponent(current.id)}`
+  return <article className={`discussion-reply${searchParams.get('reply') === current.id || searchParams.get('comment') === current.id ? ' discussion-reply-target' : ''}`} id={commentId}>
     {current.reply_to_id && <p className="reply-target">Comment on <Link to={`${articlePath}?reply=${encodeURIComponent(current.reply_to_id)}`}>an earlier comment</Link></p>}
-    <Attribution author={current.author} editor={current.editor} publishedAt={current.published_at} actions={ownerActions} />
+    <Attribution author={current.author} editor={current.editor} publishedAt={current.published_at} permalink={commentHref} permalinkLabel="Link to comment" actions={ownerActions} />
     {editingReply === current.id && editableOwner && current.body ? <PracticeEditor initialBody={current.body} editUrl={editUrl} onPublished={updated => {
       if ('practice_id' in updated || 'artifact_id' in updated) {
         setCurrent(updated as ReplyItem)
@@ -52,9 +54,9 @@ export function CommentCard({ comment, articleId, artifact = false, onChange, on
       }
       setEditingReply(null)
     }} /> : current.deleted ? <p className="practice-deleted">Comment deleted</p> : <PracticeBody body={current.body} />}
-    {!current.deleted && <footer><Link to={`${articlePath}?reply=${encodeURIComponent(current.id)}`}>Link to comment</Link>{onComment
+    {!current.deleted && <footer><ReactionActions target="replies" id={current.id} likeCount={current.like_count ?? 0} liked={current.liked_by_me ?? false} />{onComment
       ? <button type="button" onClick={() => onComment(current.id)}>Comment on this</button>
-      : <Link to={`${articlePath}?reply=${encodeURIComponent(current.id)}`}>Comment on this</Link>}<ReactionActions target="replies" id={current.id} likeCount={current.like_count ?? 0} liked={current.liked_by_me ?? false} /></footer>}
+      : <Link to={`${articlePath}?reply=${encodeURIComponent(current.id)}`}>Comment on this</Link>}<ShareLink href={`/#${commentHref}`} label="Share" ariaLabel="Share comment" /></footer>}
     {actionError && <p className="composer-error" role="alert">{actionError}</p>}
   </article>
 }
@@ -63,21 +65,23 @@ export function PracticeDiscussion({ id, replies, item, deleted = false, artifac
   const panelRef = useRef<HTMLElement>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const [closed, setClosed] = useState(false)
-  const openFromUrl = searchParams.get('comments') === '1' || searchParams.has('reply')
+  const openFromUrl = searchParams.get('comments') === '1' || searchParams.has('reply') || searchParams.has('comment')
   useEffect(() => {
     if (openFromUrl) setClosed(false)
   }, [openFromUrl])
   const requestedReplyTo = searchParams.get('reply') || undefined
+  const requestedComment = searchParams.get('comment') || undefined
   // The reply query is shared with feed-level state. Only honor it when the
   // target belongs to this Practice's reply list, so switching feed panels
   // cannot carry a reply target from a different Practice into the composer.
   const replyTo = requestedReplyTo && replies.some(reply => reply.id === requestedReplyTo) ? requestedReplyTo : undefined
   useEffect(() => {
-    if (!replyTo || !replies.some(reply => reply.id === replyTo)) return
-    window.setTimeout(() => document.getElementById(`${artifact ? 'artifact-comment' : 'reply'}-${replyTo}`)?.scrollIntoView?.({ block: 'center' }), 0)
-  }, [replyTo, replies, artifact])
+    const target = requestedComment || replyTo
+    if (!target || !replies.some(reply => reply.id === target)) return
+    window.setTimeout(() => document.getElementById(`${artifact ? 'artifact-comment' : 'reply'}-${target}`)?.scrollIntoView?.({ block: 'center' }), 0)
+  }, [requestedComment, replyTo, replies, artifact])
   useEffect(() => {
-    if (searchParams.get('comments') !== '1' && !searchParams.has('reply')) return
+    if (searchParams.get('comments') !== '1' && !searchParams.has('reply') && !searchParams.has('comment')) return
     const panel = panelRef.current
     if (!panel) return
     window.setTimeout(() => panel.focus({ preventScroll: true }), 0)
@@ -94,16 +98,16 @@ export function PracticeDiscussion({ id, replies, item, deleted = false, artifac
       if (onClose) onClose()
       else {
         setClosed(true)
-        setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('comments'); next.delete('reply'); return next })
+        setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('comments'); next.delete('reply'); next.delete('comment'); return next })
         window.setTimeout(() => document.querySelector<HTMLElement>(artifact ? '.artifact-card .practice-replies-link' : '.practice-detail-content .practice-replies-link')?.focus(), 0)
       }
     }} />
     <section className="discussion">
-      {!artifact && showOriginal && item && <div className="discussion-original"><Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} /><div className="practice-card-content"><PracticeBody body={item.body} /></div></div>}
-      {replies.map(reply => <CommentCard key={reply.id} comment={reply} articleId={id} artifact={artifact} onChange={update => onRepliesChange(current => current.map(entry => entry.id === update.id ? update : entry))} onComment={commentId => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('reply', commentId); return next })} />)}
+      {!artifact && showOriginal && item && <div className="discussion-original"><Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} contentType={item.kind || 'practice'} /><div className="practice-card-content"><PracticeBody body={item.body} /></div></div>}
+      {replies.map(reply => <CommentCard key={reply.id} comment={reply} articleId={id} artifact={artifact} onChange={update => onRepliesChange(current => current.map(entry => entry.id === update.id ? update : entry))} onComment={commentId => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('comment'); next.set('reply', commentId); return next })} />)}
       {!deleted && <PracticeEditor key={replyTo ?? 'discussion'} discussionId={artifact ? undefined : id} commentArtifactId={artifact ? id : undefined} replyToId={replyTo} onPublished={published => {
         if ('practice_id' in published || 'artifact_id' in published) onRepliesChange(current => [...current, published as ReplyItem])
-        setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('comments', '1'); next.delete('reply'); return next })
+        setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('comments', '1'); next.delete('reply'); next.delete('comment'); return next })
       }} />}
     </section>
   </aside>

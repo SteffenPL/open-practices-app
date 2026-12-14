@@ -1,5 +1,5 @@
 import { documentSummary } from '../rich/documentSummary'
-import { Badge } from '../components/ui/badge'
+import { ShareLink } from '../components/ShareLink'
 import { AgentIcons, AgentPicker } from '../components/Agents'
 import { ArtifactMetadata } from '../components/ArtifactMetadata'
 import { Button } from '../components/ui/button'
@@ -245,20 +245,35 @@ function ActorAvatar({ person }: { person: ContributorIdentity }) {
 }
 
 function ActorIdentity({ person }: { person: ContributorIdentity }) {
-  return <>
-    <Link to={person.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.display_name}</Link>
-    {person.is_bot && <span className="bot-owner">Bot · owned by <Link to={person.owner?.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.owner?.display_name || 'profile owner'}</Link></span>}
-  </>
+  const ownerName = person.owner?.display_name || 'profile owner'
+  const fullName = person.is_bot ? `${person.display_name} (by ${ownerName})` : person.display_name
+  return <Link className="byline-name" title={fullName} aria-label={fullName} to={person.profile_url?.replace('/#', '') || `/profile/${person.id}`}>{person.display_name}</Link>
 }
 
-export function Attribution({ author, editor, publishedAt, permalink, actions, trailing }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt?: string; permalink?: string; actions?: ReactNode; trailing?: ReactNode }) {
-  const timestamp = publishedAt ? <time dateTime={publishedAt}>{new Date(publishedAt).toLocaleString()}</time> : null
+function compactDate(value: string): string {
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return value
+  const hour = date.getHours() % 12 || 12
+  const minute = String(date.getMinutes()).padStart(2, '0')
+  const suffix = date.getHours() < 12 ? 'AM' : 'PM'
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${hour}:${minute} ${suffix}`
+}
+
+export function Attribution({ author, editor, publishedAt, permalink, permalinkLabel, actions, trailing, contentType }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt?: string; permalink?: string; permalinkLabel?: string; actions?: ReactNode; trailing?: ReactNode; contentType?: 'practice' | 'question' | 'skill' | 'bundle' }) {
+  const timestamp = publishedAt ? <time className="byline-time" dateTime={publishedAt} title={new Date(publishedAt).toLocaleString()}>{compactDate(publishedAt)}</time> : null
+  const typeLabel = contentType ? contentType[0].toUpperCase() + contentType.slice(1) : null
   return <header className="practice-byline">
     <ActorAvatar person={author} />
     <div className="byline-details">
-      <ActorIdentity person={author} />
-      {editor && <span className="edited-by">edited by <ActorAvatar person={editor} /><ActorIdentity person={editor} /></span>}
-      {timestamp && (permalink ? <Link className="practice-permalink" to={permalink} aria-label="Open Practice">{timestamp}</Link> : timestamp)}
+      <span className="byline-primary">
+        {typeLabel && <span className={`content-kind-badge content-kind-${contentType} artifact-kind-badge artifact-kind-${contentType}`}>{typeLabel}</span>}
+        <span className="byline-author">
+          <ActorIdentity person={author} />
+          {author.is_bot && <span className="byline-owner">(by <Link title={author.owner?.display_name || 'profile owner'} to={author.owner?.profile_url?.replace('/#', '') || `/profile/${author.owner?.id || author.id}`}>{author.owner?.display_name || 'profile owner'}</Link>)</span>}
+        </span>
+        {editor && <Link className="edited-by" title={`Edited by ${editor.display_name}`} aria-label={`Edited by ${editor.display_name}`} to={editor.profile_url?.replace('/#', '') || `/profile/${editor.id}`}><span className="edited-by-label">edited by</span><ActorAvatar person={editor} /></Link>}
+        {timestamp && <span className="byline-published">{permalink ? <Link className="practice-permalink" to={permalink} aria-label={permalinkLabel || `Open ${typeLabel || 'Practice'}`}>{timestamp}</Link> : timestamp}</span>}
+      </span>
       {trailing}
       {actions && <span className="practice-header-actions">{actions}</span>}
     </div>
@@ -308,11 +323,10 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
       : <button type="button" onClick={() => void remove()}>Delete</button>}
   </> : null
   return <article className={`practice-card${item.kind === 'question' ? ' question-card' : ''}`}>
-    <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} permalink={`/practices/${item.id}`} actions={ownerActions} trailing={!editing && !item.deleted ? <AgentIcons agents={item.agents} /> : null} />
+    <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} permalink={`/practices/${item.id}`} actions={ownerActions} trailing={!editing && !item.deleted ? <AgentIcons agents={item.agents} /> : null} contentType={item.kind || 'practice'} />
     {!!item.bundle_links?.length && <p className="practice-parent-preview">Used in {item.bundle_links.map((bundle, index) =>
       <span key={bundle.id}>{index > 0 && ', '}<Link to={bundle.permalink}>{bundle.title}</Link></span>)}</p>}
     <div className="practice-card-content">
-    {item.kind === 'question' && <p className="question-kind-badge">Question</p>}
     {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && editableOwner && item.body ? <PracticeEditor initialAgents={item.agents} initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false); onEditingChange?.(false) }} /> : <PracticeBody body={item.body} paper={paperVariant(`${item.id}:${item.updated_at || item.published_at}`)} />}
     {(item.parent_preview || item.parent_permalink) && <aside className="practice-parent-preview"><span className="practice-parent-label">Reply to</span><Link className="practice-parent-title" to={(item.parent_preview?.permalink || item.parent_permalink || '').replace('/#', '')}>{item.parent_preview?.title || 'Original Practice'}</Link>{item.parent_preview?.body && <div className="practice-parent-excerpt">{documentSummary(item.parent_preview.body)}</div>}</aside>}
     {item.subject && <aside className="practice-parent-preview practice-subject-preview"><span className="practice-parent-label">Reply to</span>{dataSource.mode === 'preview'
@@ -326,6 +340,7 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
       {showReplies && (onOpenReplies
         ? <button type="button" className="practice-replies-link" aria-expanded={repliesOpen} onClick={() => onOpenReplies(item.id)}>{commentCount ? `Comment · ${commentCount}` : 'Comment'}</button>
         : <Link className="practice-replies-link" to={`/practices/${encodeURIComponent(item.id)}?comments=1`}>{commentCount ? `Comment · ${commentCount}` : 'Comment'}</Link>)}
+      {!item.deleted && <ShareLink href={`/#/practices/${encodeURIComponent(item.id)}`} label="Share" />}
     </footer>
     {error && <p role="alert" className="composer-error">{error}</p>}
     </div>
@@ -397,10 +412,10 @@ export function ArtifactCard({ artifact, onEdit, onDelete, isDetail = false }: {
   catch { body = null }
   const replyHref = `/?about=${encodeURIComponent(artifact.id)}`
   return <article className="practice-card artifact-card">
-    <Attribution author={artifact.author} editor={artifact.editor} publishedAt={artifact.published_at || artifact.createdAt} actions={ownerActions} />
+    <Attribution author={artifact.author} editor={artifact.editor} publishedAt={artifact.published_at || artifact.createdAt} actions={ownerActions} contentType={artifact.category} />
     <div className="practice-card-content">
       <div className="post-paper artifact-post-paper" data-paper={paperVariant(`${artifact.id}:${artifact.title}:${artifact.readerDescription || ''}`)}>
-        <h2 className="artifact-card-title"><Badge variant="secondary" className={`artifact-kind-badge artifact-kind-${artifact.category}`}>{artifact.category === 'bundle' ? 'Bundle' : 'Skill'}</Badge> {dataSource.mode === 'preview' ? <Link to={appPath}>{artifact.title}</Link> : <a href={permalink}>{artifact.title}</a>}</h2>
+        <h2 className="artifact-card-title">{dataSource.mode === 'preview' ? <Link to={appPath}>{artifact.title}</Link> : <a href={permalink}>{artifact.title}</a>}</h2>
         {artifact.readerDescription && <p className="artifact-reader-description">{artifact.readerDescription}</p>}
       </div>
       <AgentIcons agents={artifact.agents} />
@@ -412,6 +427,7 @@ export function ArtifactCard({ artifact, onEdit, onDelete, isDetail = false }: {
           {!session?.signedIn && <a className="reaction-signin-link" href="/auth/google/start">Sign in to react</a>}
         </div>
         <Link className="practice-replies-link" to={`${appPath}?${commentsParams}`}>{artifact.comment_count ? `Comment · ${artifact.comment_count}` : 'Comment'}</Link>
+        <ShareLink href={appPath} label="Share" />
       </footer>
       {error && <p role="alert" className="composer-error">{error}</p>}
     </div>

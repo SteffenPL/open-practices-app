@@ -1,0 +1,8 @@
+.share-link-control { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.share-link-button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 2rem; padding: .2rem .25rem; border: 0; color: var(--app-muted); background: transparent; font: inherit; cursor: pointer; white-space: nowrap; }
+.share-link-button:hover { color: var(--app-ink); }
+.share-link-fallback { position: fixed; z-index: 50; inset-inline: max(.5rem, env(safe-area-inset-left)); bottom: max(.5rem, env(safe-area-inset-bottom)); display: grid; width: auto; gap: .4rem; padding: .7rem; border: 1px solid var(--app-rule); background: var(--app-paper); box-shadow: 0 .3rem .8rem rgb(0 0 0 / .12); }
+.share-link-fallback input { width: 100%; min-width: 0; padding: .35rem; border: 1px solid var(--app-rule); color: var(--app-ink); background: var(--app-paper); font: inherit; font-size: .8rem; }
+.share-link-fallback a { color: var(--link-ink); font-size: .85rem; text-decoration: underline; }
+.share-link-fallback button { justify-self: end; min-height: 2.5rem; padding: .3rem .6rem; border: 1px solid var(--app-rule); color: var(--app-ink); background: var(--app-paper); font: inherit; }
+.share-link-status { position: absolute; z-index: 4; inset-inline-end: 0; bottom: calc(100% + .2rem); padding: .2rem .4rem; border-radius: 3px; color: var(--app-paper); background: var(--app-ink); font-size: .75rem; white-space: nowrap; }

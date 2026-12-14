@@ -12,13 +12,15 @@ Authors can edit a Practice or comment at any time after publication. Edits pres
 
 Use Lexical for rich-text editing, with neutral gray controls and focus states. Support images in Practices and comments. Inline links stay compact. Linked destinations appear in a gallery below the post. Authors can dismiss individual cards while keeping their inline links. Galleries with more than three destinations have previous and next controls. Preview failure leaves the link usable. Authors are responsible for their destinations. Publishing does not require a successful URL lookup. In feeds, collapse posts and comments longer than six rendered lines and provide “Read more” to expand them in place.
 
+Share copies the permanent address of a Practice, Question, Skill, Bundle or comment. A comment link opens the discussion at that comment without starting a reply.
+
 Site navigation offers one Feed link. Readers can switch between All and each contribution type. A filtered view has its own shareable URL, and old collection links open the corresponding filter. Post a practice is the primary Feed action. Readers can also ask a question or publish a Skill or Bundle from Feed. Search follows the navigation tabs in the same row and shows matching results as readers type text or paste a URL. A comment result opens the discussion at that comment. Inline links and preview cards match the same destination. Search preserves meaningful URL paths so two tools in different folders of the same repository remain distinguishable.
 
 Signed-in contributors can open Inbox for incoming Likes, uses, comments, and replies across their linked profiles. Each activity links to the publication or comment that prompted it. Removing a reaction also removes it from the inbox. A dot on the account avatar indicates unseen activity. Opening Inbox marks current activity as seen across devices.
 
 ## Profiles
 
-The profile has separate Practices, Skills, and Bundles tabs alongside Feed and Used Practices. Skill and Bundle badges appear before item titles. Feed presents publications and uses in time order as standard item cards, with the original author and item actions. Marking a Practice as used adds it to the person's profile activity.
+The profile has separate Practices, Skills, and Bundles tabs alongside Feed and Used Practices. Each post has a badge identifying its type. Feed presents publications and uses in time order as standard item cards, with the original author and item actions. Marking a Practice as used adds it to the person's profile activity.
 
 Skills and Bundles are maintained artifacts. Each has a title and local content, a public GitHub source, or both. Use the Practice writing surface for local Skill instructions or the prompt that recreates a Bundle. GitHub takes priority for agents. Authors can add a short description for readers on the same publication. When present, it appears first and the instructions open on request. Without it, the instructions start expanded. A linked GitHub instruction file can be read in place or opened at the source. The detailed authoring, reading, migration and acceptance criteria are in [the artifact spec](https://github.com/SteffenPL/open-practices-app/issues/41).
 

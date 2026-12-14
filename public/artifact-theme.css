@@ -20,6 +20,28 @@
 .artifact-kind-skill { color: var(--artifact-skill-ink); background: var(--artifact-skill-surface); }
 .artifact-kind-bundle { color: var(--artifact-bundle-ink); background: var(--artifact-bundle-surface); }
 
+/* The publication kind stays readable over every paper color. */
+.content-kind-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  width: fit-content;
+  max-width: 5.4rem;
+  padding: .12rem .42rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  color: #fff;
+  background: #343a40;
+  font-size: .68rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+}
+:root.dark .content-kind-badge { color: #202326; background: #f1f0ea; }
+
 .post-paper {
   --post-paper: #f3dfd2;
   --post-paper-tilt: -1deg;
