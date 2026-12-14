@@ -280,9 +280,7 @@
 .practice-artifact-picker span { color: var(--app-muted); font-size: .82rem; overflow-wrap: anywhere; }
 
 .agent-picker { margin: .65rem 0; color: var(--app-muted); font-size: .88rem; }
-.agent-picker summary { cursor: pointer; width: fit-content; padding-block: .25rem; }
-.agent-picker summary:hover { color: var(--app-ink); }
-.agent-picker .agent-icons { margin-left: .5rem; }
+.agent-picker-label { display: block; padding-block: .25rem; }
 .agent-options { display: flex; gap: .4rem; flex-wrap: wrap; padding-block: .5rem; }
 .app-shell .agent-options button { display: inline-flex; align-items: center; gap: .38rem; padding: .35rem .6rem; border-radius: .55rem; font-size: .85rem; }
 .app-shell .agent-options button[aria-pressed=true] { background: var(--app-ink); color: var(--app-paper); border-color: var(--app-ink); }

@@ -21,8 +21,8 @@ export function AgentIcons({ agents }: { agents?: string[] }) {
 }
 
 export function AgentPicker({ agents, onChange }: { agents: string[]; onChange: (value: string[]) => void }) {
-  return <details className="agent-picker">
-    <summary>Agents used (optional) <AgentIcons agents={agents} /></summary>
+  return <section className="agent-picker" aria-label="Agents used (optional)">
+    <span className="agent-picker-label">Agents used (optional)</span>
     <div className="agent-options">
       {Object.entries(names).map(([id, name]) => {
         const selected = agents.includes(id)
@@ -32,5 +32,5 @@ export function AgentPicker({ agents, onChange }: { agents: string[]; onChange: 
         </button>
       })}
     </div>
-  </details>
+  </section>
 }
