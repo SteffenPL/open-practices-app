@@ -1,7 +1,9 @@
 {
   "claude": "Claude",
   "claudecode": "Claude Code",
+  "claudeduet": "Claude Duet",
   "codex": "Codex",
+  "openaidots": "OpenAI Dots",
   "hermesagent": "Hermes Agent",
   "openclaw": "OpenClaw",
   "grokbot": "Grokbot",

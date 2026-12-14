@@ -4,7 +4,12 @@ const names: Record<string, string> = catalog
 
 function AgentIcon({ id }: { id: string }) {
   if (id === 'openbot' || id === 't3') return <span className="agent-initials" aria-hidden="true">{id === 't3' ? 'T3' : 'OB'}</span>
-  return <img width="18" height="18" src={`/agents/${id}.svg`} alt="" />
+  const baseId = id === 'claudeduet' ? 'claude' : id === 'openaidots' ? 'codex' : id
+  const suffix = id === 'claudeduet' ? 'duet' : id === 'openaidots' ? 'dots' : null
+  return <span className={`agent-icon${suffix ? ' agent-icon-badged' : ''}`}>
+    <img width="18" height="18" src={`/agents/${baseId}.svg`} alt="" />
+    {suffix && <span className="agent-icon-badge">{suffix}</span>}
+  </span>
 }
 
 export function AgentIcons({ agents }: { agents?: string[] }) {

@@ -243,7 +243,7 @@ function ActorIdentity({ person }: { person: ContributorIdentity }) {
   </>
 }
 
-export function Attribution({ author, editor, publishedAt, permalink, actions }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt?: string; permalink?: string; actions?: ReactNode }) {
+export function Attribution({ author, editor, publishedAt, permalink, actions, trailing }: { author: ContributorIdentity; editor?: ContributorIdentity | null; publishedAt?: string; permalink?: string; actions?: ReactNode; trailing?: ReactNode }) {
   const timestamp = publishedAt ? <time dateTime={publishedAt}>{new Date(publishedAt).toLocaleString()}</time> : null
   return <header className="practice-byline">
     <ActorAvatar person={author} />
@@ -251,6 +251,7 @@ export function Attribution({ author, editor, publishedAt, permalink, actions }:
       <ActorIdentity person={author} />
       {editor && <span className="edited-by">edited by <ActorAvatar person={editor} /><ActorIdentity person={editor} /></span>}
       {timestamp && (permalink ? <Link className="practice-permalink" to={permalink} aria-label="Open Practice">{timestamp}</Link> : timestamp)}
+      {trailing}
       {actions && <span className="practice-header-actions">{actions}</span>}
     </div>
   </header>
@@ -293,12 +294,11 @@ export function PracticeCard({ item: original, onDeleted, showReplies = true, on
       : <button type="button" onClick={() => void remove()}>Delete</button>}
   </> : null
   return <article className={`practice-card${item.kind === 'question' ? ' question-card' : ''}`}>
-    <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} permalink={`/practices/${item.id}`} actions={ownerActions} />
+    <Attribution author={item.author} editor={item.editor} publishedAt={item.published_at} permalink={`/practices/${item.id}`} actions={ownerActions} trailing={!editing && !item.deleted ? <AgentIcons agents={item.agents} /> : null} />
     {!!item.bundle_links?.length && <p className="practice-parent-preview">Used in {item.bundle_links.map((bundle, index) =>
       <span key={bundle.id}>{index > 0 && ', '}<Link to={bundle.permalink}>{bundle.title}</Link></span>)}</p>}
     <div className="practice-card-content">
     {item.kind === 'question' && <p className="question-kind-badge">Question</p>}
-    {!editing && !item.deleted && <AgentIcons agents={item.agents} />}
     {item.deleted ? <p className="practice-deleted">Practice deleted</p> : editing && editableOwner && item.body ? <PracticeEditor initialAgents={item.agents} initialBody={item.body} editUrl={`/api/practices/${item.id}`} onPublished={updated => { if ('body' in updated) setItem(updated as PracticeItem); setEditing(false); onEditingChange?.(false) }} /> : <PracticeBody body={item.body} />}
     {(item.parent_preview || item.parent_permalink) && <aside className="practice-parent-preview"><span className="practice-parent-label">Reply to</span><Link className="practice-parent-title" to={(item.parent_preview?.permalink || item.parent_permalink || '').replace('/#', '')}>{item.parent_preview?.title || 'Original Practice'}</Link>{item.parent_preview?.body && <div className="practice-parent-excerpt">{documentSummary(item.parent_preview.body)}</div>}</aside>}
     {item.subject && <aside className="practice-parent-preview practice-subject-preview"><span className="practice-parent-label">Reply to</span>{dataSource.mode === 'preview'

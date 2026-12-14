@@ -287,4 +287,3 @@
 .app-shell .agent-options button { display: inline-flex; align-items: center; gap: .38rem; padding: .35rem .6rem; border-radius: .55rem; font-size: .85rem; }
 .app-shell .agent-options button[aria-pressed=true] { background: var(--app-ink); color: var(--app-paper); border-color: var(--app-ink); }
 .agent-options button[aria-pressed=true] img { background: white; border-radius: 4px; }
-.practice-card-content > .agent-icons { display: flex; margin-bottom: .55rem; }

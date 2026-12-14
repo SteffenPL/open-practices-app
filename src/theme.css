@@ -115,6 +115,8 @@
 
 .agent-icons { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem; vertical-align: middle; }
 .agent-icons img, .agent-options img { display: block; width: 18px; height: 18px; }
+.agent-icon { display: inline-grid; position: relative; place-items: center; }
+.agent-icon-badge { position: absolute; right: -5px; bottom: -3px; padding: 0 2px; border-radius: 3px; background: var(--app-paper, white); color: var(--app-ink, #222); font: 700 6px/1.2 system-ui; text-transform: uppercase; }
 .agent-initials { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: #283546; color: white; font: 700 10px/1 system-ui; }
 
 .header-icon { display: inline-grid; position: relative; flex: none; place-items: center; width: 2.35rem; height: 2.35rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--foreground); cursor: pointer; transition: background .15s ease; }
