@@ -99,9 +99,14 @@ export function PracticeEditor({ initialAgents, onPublished, discussionId, reply
   } : config
   const initialConfig = initialBody ? { ...config, editorState: JSON.stringify(initialBody) } : sourceConfig
   const pendingArtifactCitation = hasPendingArtifactCitation(state)
-  const signInUrl = subjectArtifact
-    ? `/auth/google/start?about=${encodeURIComponent(subjectArtifact.id)}`
-    : parentPracticeId ? `/auth/google/start?parent=${encodeURIComponent(parentPracticeId)}` : kind === 'question' ? '/auth/google/start?compose=question' : '/auth/google/start'
+  const signInUrl = (() => {
+    if (subjectArtifact) return `/auth/google/start?about=${encodeURIComponent(subjectArtifact.id)}`
+    if (parentPracticeId) return `/auth/google/start?parent=${encodeURIComponent(parentPracticeId)}`
+    if (replying) return '/auth/google/start'
+    if (kind === 'question') return '/auth/google/start?compose=question'
+    if (kind === 'practice') return '/auth/google/start?compose=practice'
+    return '/auth/google/start'
+  })()
   async function publish() {
     if (!session?.signedIn || awaitingSourceSelection) return
     const currentState = editorRef.current?.getEditorState() ?? state
@@ -148,7 +153,10 @@ export function PracticeEditor({ initialAgents, onPublished, discussionId, reply
   return <section className="practice-composer" aria-label={artifactCategory ? `Write a ${artifactCategory}` : replying ? 'Write a comment' : kind === 'question' ? 'Ask the community' : 'Write a Practice'}>
     <h2>{artifactCategory === 'bundle' ? 'How should an agent recreate this bundle?' : artifactCategory ? (artifactSource && !requireLocalInstructions ? 'Local instructions (optional)' : 'Instructions for the agent') : replying ? (replyToId ? 'Reply to comment' : 'Add a comment') : kind === 'question' ? 'Ask the community' : 'Share a practice'}</h2>
     {subjectArtifact && <p className="practice-subject">Reply to: {subjectArtifact.category && <span className={`artifact-kind-badge artifact-kind-${subjectArtifact.category}`}>{subjectArtifact.category === 'skill' ? 'Skill' : 'Bundle'}</span>} <a href={subjectArtifact.permalink}>{subjectArtifact.title}</a></p>}
-    {!session?.signedIn && <p className="composer-signin"><a href={signInUrl}>Sign in</a> to {replying ? 'comment' : kind === 'question' ? 'ask the community' : 'share what works for you'}.</p>}
+    {!session?.signedIn && <>
+      <p className="composer-signin"><a href={signInUrl}>Sign in</a> to {replying ? 'comment' : kind === 'question' ? 'ask the community' : 'share what works for you'}.</p>
+      {onCancel && <div className="composer-actions"><Button variant="outline" type="button" onClick={onCancel}>Cancel</Button></div>}
+    </>}
     {session?.signedIn && <>
       <LexicalComposer key={editUrl || (initialBody ? 'initial-body' : safeSource || 'blank')} initialConfig={initialConfig}>
         <div className="practice-editor-wrap">

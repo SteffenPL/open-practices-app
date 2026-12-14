@@ -43,21 +43,21 @@ export function HomePage() {
           <span className="home-idea-icon home-idea-coral"><MessageCircleQuestion size={20} aria-hidden="true" /></span>
           <h3>Ask a question</h3>
           <span className="home-idea-description">Tell people where you’re stuck and ask what worked for them.</span>
-          <Button asChild variant="outline" className="home-idea-action"><Link to="/questions">Browse questions <ArrowRight size={15} aria-hidden="true" /></Link></Button>
+          <Button asChild variant="outline" className="home-idea-action"><Link to="/feed?type=question">Browse questions <ArrowRight size={15} aria-hidden="true" /></Link></Button>
         </article>
         <article className="home-idea-card home-contribution-card home-practice-card">
           <span className="home-idea-icon"><PenLine size={20} aria-hidden="true" /></span>
           <h3>Post a practice</h3>
           <span className="home-idea-description">Describe what you tried and what happened. A sentence or two is enough.</span>
-          <Button asChild className="home-idea-action home-primary-action"><Link to="/practices">Explore practices <ArrowRight size={15} aria-hidden="true" /></Link></Button>
+          <Button asChild className="home-idea-action home-primary-action"><Link to="/feed?type=practice">Explore practices <ArrowRight size={15} aria-hidden="true" /></Link></Button>
         </article>
         <article className="home-idea-card home-contribution-card">
           <span className="home-idea-icon home-idea-green"><Layers3 size={20} aria-hidden="true" /></span>
           <h3>Share your solutions</h3>
           <span className="home-idea-description">Share reusable agent instructions as a Skill, or a complete setup as a Bundle.</span>
           <div className="home-solution-actions">
-            <Button asChild variant="outline"><Link to="/skills">Explore Skills <ArrowRight size={15} aria-hidden="true" /></Link></Button>
-            <Button asChild variant="outline"><Link to="/bundles">Explore Bundles <ArrowRight size={15} aria-hidden="true" /></Link></Button>
+            <Button asChild variant="outline"><Link to="/feed?type=skill">Explore Skills <ArrowRight size={15} aria-hidden="true" /></Link></Button>
+            <Button asChild variant="outline"><Link to="/feed?type=bundle">Explore Bundles <ArrowRight size={15} aria-hidden="true" /></Link></Button>
           </div>
         </article>
       </div>

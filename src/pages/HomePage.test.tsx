@@ -27,4 +27,14 @@ describe('merged home page', () => {
     expect(await screen.findByRole('heading', { name: 'What would you like to do better?' })).toBeTruthy()
     expect(window.location.hash).toBe('#/')
   })
+
+  it('redirects legacy collection links into the matching Feed filter and keeps creation state', async () => {
+    window.location.hash = '#/bundles?new=1'
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ items: [] }), { status: 200 }))
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Feed' })).toBeTruthy()
+    expect(window.location.hash).toBe('#/feed?type=bundle&new=1')
+    expect(screen.getByRole('navigation', { name: 'Filter feed by type' }).querySelector('[aria-current="page"]')?.textContent).toBe('Bundles')
+  })
 })

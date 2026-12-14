@@ -146,7 +146,9 @@ test('global Skills and Bundles directories show shared artifact cards responsiv
   }] } }))
 
   await page.goto('/#/skills')
-  await expect(page.getByRole('heading', { name: 'Skills' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Feed' })).toBeVisible()
+  await expect(page).toHaveURL(/#\/feed\?type=skill$/)
+  await expect(page.getByRole('navigation', { name: 'Filter feed by type' }).getByRole('link', { name: 'Skills' })).toHaveAttribute('aria-current', 'page')
   const skill = page.locator('.artifact-card')
   await expect(skill.getByText('Skill', { exact: true })).toBeVisible()
   await expect(skill.getByRole('link', { name: 'Review a patch' })).toHaveAttribute('href', `/artifacts/${artifactId}`)
@@ -157,7 +159,9 @@ test('global Skills and Bundles directories show shared artifact cards responsiv
   }
 
   await page.goto('/#/bundles')
-  await expect(page.getByRole('heading', { name: 'Bundles' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Feed' })).toBeVisible()
+  await expect(page).toHaveURL(/#\/feed\?type=bundle$/)
+  await expect(page.getByRole('navigation', { name: 'Filter feed by type' }).getByRole('link', { name: 'Bundles' })).toHaveAttribute('aria-current', 'page')
   const bundle = page.locator('.artifact-card')
   await expect(bundle.getByText('Bundle', { exact: true })).toBeVisible()
   await bundle.getByRole('button', { name: 'Copy prompt' }).click()
@@ -182,6 +186,8 @@ test('global directory refreshes its empty state after the last artifact is dele
   page.on('dialog', dialog => dialog.accept())
 
   await page.goto('/#/skills')
+  await expect(page.getByRole('heading', { name: 'Feed' })).toBeVisible()
+  await expect(page).toHaveURL(/#\/feed\?type=skill$/)
   await expect(page.locator('.artifact-card')).toHaveCount(1)
   await page.getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByText('No skills published yet.')).toBeVisible()

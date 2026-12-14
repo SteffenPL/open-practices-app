@@ -54,7 +54,7 @@ test('global search shows live results below the field and leaves global navigat
     await expect(page.locator('.global-search-results')).toHaveCount(0)
     await input.fill('')
     await page.getByRole('heading', { name: /API/ }).first().click()
-    await navigation.getByRole('link', { name: 'Skills' }).click()
-    await expect(page).toHaveURL(/\/skills$/)
+    await navigation.getByRole('link', { name: 'Feed' }).click()
+    await expect(page).toHaveURL(/\/feed$/)
   }
 })

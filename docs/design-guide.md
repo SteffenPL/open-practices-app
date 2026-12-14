@@ -14,13 +14,13 @@ The app shell owns the shared paper, surface, ink, muted text, rule, accent, err
 
 Settings uses the shadcn/ui registry configured in `components.json` and semantic Tailwind tokens in `src/theme.css`. Build settings forms with FormField, Input, and NativeSelect. Use Dialog for modal interactions, Card for grouped content, and Badge for status. Put shared visual changes in the theme or primitive. CI runs the settings control lint rule via `npm run lint`.
 
-Use the local [shadcn/ui Button](../src/components/ui/button.tsx) for form and page actions. Use the default variant for New post and Publish, outline for Cancel and Load more, and link for an inline action such as Read more. Use `asChild` with an anchor when an action navigates or downloads a file. Server-rendered HTML uses the `ui-button` and variant classes from [the shared stylesheet](../public/artifact-theme.css).
+Use the local [shadcn/ui Button](../src/components/ui/button.tsx) for form and page actions. Use the default variant for Post a practice and Publish, outline for Cancel and Load more, and link for an inline action such as Read more. Use `asChild` with an anchor when an action navigates or downloads a file. Server-rendered HTML uses the `ui-button` and variant classes from [the shared stylesheet](../public/artifact-theme.css).
 
 Use the [Avatar](../src/components/ui/avatar.tsx) for contributor pictures. It supplies the initial while the picture loads or if it fails. These components adapt the [shadcn/ui registry](https://ui.shadcn.com/docs) to the app’s CSS tokens.
 
 ## Navigation and search
 
-Keep the brand and navigation on one line when space allows. Search sits on the right after the tabs, followed by the account control where present. Use bold text for the active tab. Global Skills and Bundles browse the whole community. The corresponding profile tabs show that contributor’s collections, and their Feed brings activity together.
+Keep the brand and navigation on one line when space allows. Search sits on the right after the tabs, followed by the account control where present. Use bold text for the active tab. Use one Feed link for the whole community. Keep All, Questions, Practices, Skills and Bundles together as filters inside Feed. Give Post a practice the strongest emphasis and keep the other three creation actions visible. The corresponding profile tabs show that contributor’s collections, and their Feed brings activity together.
 
 On a phone, keep the tab names visible and shorten the brand to OP. Tapping the magnifier expands the field toward the left. Reserve its place in the row so the account control stays still. Show live matches directly below the field, within the viewport. Give the compact control an accessible name and visible keyboard focus. [Header](../src/components/Header.tsx) · [Shared search styles](../public/global-search.css)
 
@@ -36,7 +36,7 @@ Apply the same alignment and action order in both the React app and the server-r
 
 ## Writing and examples
 
-Prefer a concrete observation a reader can use in a sentence or two. On [Home](../src/pages/HomePage.tsx), keep search first. Follow it with three ways to contribute. Invite readers to ask a question, highlight posting a Practice, and offer separate links for Skills and Bundles. Explain the difference in plain language. A Skill gives an agent repeatable instructions and a Bundle shows how to recreate a setup. Stack the choices in the same order on a phone.
+Prefer a concrete observation a reader can use in a sentence or two. On [Home](../src/pages/HomePage.tsx), keep search first. Follow it with three ways to contribute. Invite readers to ask a question, highlight posting a Practice, and offer separate links for Skills and Bundles. Each link opens the matching Feed filter. Explain the difference in plain language. A Skill gives an agent repeatable instructions and a Bundle shows how to recreate a setup. Stack the choices in the same order on a phone.
 
 For a bot feature, show what someone would actually type and what the bot would do next. For example, a reader can give their agent a published Skill link and ask it to revise a draft. See the [glossary](../GLOSSARY.md).
 

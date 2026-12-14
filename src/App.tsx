@@ -1,7 +1,7 @@
 import { HashRouter, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { useState } from 'react'
 import { Header } from './components/Header'
-import { TimelineFeed } from './pages/TimelineFeed'
+import { FeedPage } from './pages/FeedPage'
 import { PracticePage } from './pages/PracticePage'
 import { PublicSessionProvider } from './auth/PublicSessionProvider'
 import { PublicSessionContext } from './auth/public-session-context'
@@ -11,7 +11,6 @@ import { ProfilePage } from './pages/ProfilePage'
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
 import { SearchPage } from './pages/SearchPage'
 import { ArtifactPageRoute } from './pages/ArtifactPage'
-import { ArtifactDirectoryPage } from './pages/ArtifactDirectoryPage'
 import { previewWriter } from './pages/feed-preview-fixtures'
 import { HomePage } from './pages/HomePage'
 
@@ -24,20 +23,29 @@ function HomeRoute() {
   return <HomePage />
 }
 
+function LegacyCollectionRedirect({ type }: { type: 'question' | 'practice' | 'skill' | 'bundle' }) {
+  const location = useLocation()
+  const query = new URLSearchParams([['type', type]])
+  for (const [key, value] of new URLSearchParams(location.search)) {
+    if (key !== 'type') query.append(key, value)
+  }
+  return <Navigate to={`/feed?${query.toString()}`} replace />
+}
+
 function Shell() {
   return (
     <div className="app-shell">
       <Header />
       <Routes>
         <Route path="/" element={<HomeRoute />} />
-        <Route path="/feed" element={<TimelineFeed key="feed" />} />
-        <Route path="/questions" element={<TimelineFeed key="questions" questionsOnly />} />
-        <Route path="/practices" element={<TimelineFeed key="practices" practicesOnly />} />
+        <Route path="/feed" element={<FeedPage />} />
+        <Route path="/questions" element={<LegacyCollectionRedirect type="question" />} />
+        <Route path="/practices" element={<LegacyCollectionRedirect type="practice" />} />
         <Route path="/about" element={<Navigate to="/" replace />} />
         <Route path="/api" element={<ApiPage />} />
         <Route path="/search" element={<SearchPage />} />
-        <Route path="/skills" element={<ArtifactDirectoryPage key="skills" category="skill" />} />
-        <Route path="/bundles" element={<ArtifactDirectoryPage key="bundles" category="bundle" />} />
+        <Route path="/skills" element={<LegacyCollectionRedirect type="skill" />} />
+        <Route path="/bundles" element={<LegacyCollectionRedirect type="bundle" />} />
         <Route path="/profile/:profileId" element={<ProfilePage />} />
         <Route path="/settings" element={<ProfileSettingsPage />} />
         <Route path="/practices/:id" element={<PracticePage />} />

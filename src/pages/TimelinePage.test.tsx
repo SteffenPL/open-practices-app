@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { TimelineFeed } from './TimelineFeed'
+import { FeedPage } from './FeedPage'
 import { PublicSessionContext } from '../auth/public-session-context'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -14,7 +14,7 @@ describe('Practice feed', () => {
       published_at: '2026-12-07T10:00:00Z', permalink: '/#/practices/12345678-1234-1234-1234-123456789abc',
       author: { id: 'profile-1', display_name: 'Ada' },
     }], has_more: false }), { status: 200 }))
-    render(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter><TimelineFeed /></MemoryRouter></PublicSessionContext.Provider>)
+    render(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter><FeedPage /></MemoryRouter></PublicSessionContext.Provider>)
 
     expect(await screen.findByText('A sentence that helps.')).toBeTruthy()
     expect(screen.getByText('Ada')).toBeTruthy()
@@ -24,7 +24,7 @@ describe('Practice feed', () => {
 
   it('shows an empty state after a successful empty feed response', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ items: [], has_more: false }), { status: 200 }))
-    render(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter><TimelineFeed /></MemoryRouter></PublicSessionContext.Provider>)
+    render(<PublicSessionContext.Provider value={{ session: { signedIn: false, loginAvailable: true }, loading: false, refresh: async () => {} }}><MemoryRouter><FeedPage /></MemoryRouter></PublicSessionContext.Provider>)
     expect(await screen.findByText('Nothing shared yet.')).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Feed' })).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledWith('/api/feed', { headers: { Accept: 'application/json' } })
@@ -34,7 +34,7 @@ describe('Practice feed', () => {
     const posted: RequestInit[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const path = String(input)
-      if (path === '/api/practices?kind=question') return new Response(JSON.stringify({ items: [], has_more: false }), { status: 200 })
+      if (path === '/api/feed') return new Response(JSON.stringify({ items: [], has_more: false }), { status: 200 })
       if (path === '/api/practices' && init?.method === 'POST') {
         posted.push(init)
         const body = JSON.parse(String(init.body))
@@ -45,7 +45,7 @@ describe('Practice feed', () => {
       }
       return new Response(JSON.stringify({ items: [], has_more: false }), { status: 200 })
     })
-    render(<PublicSessionContext.Provider value={{ session: { signedIn: true, loginAvailable: true, profileId: 'profile-1' }, loading: false, refresh: async () => {} }}><MemoryRouter initialEntries={['/feed?compose=question']}><TimelineFeed /></MemoryRouter></PublicSessionContext.Provider>)
+    render(<PublicSessionContext.Provider value={{ session: { signedIn: true, loginAvailable: true, profileId: 'profile-1' }, loading: false, refresh: async () => {} }}><MemoryRouter initialEntries={['/feed?compose=question']}><FeedPage /></MemoryRouter></PublicSessionContext.Provider>)
     const editor = await screen.findByRole('textbox', { name: 'Question text' })
     editor.textContent = 'How do you organize research notes?'
     fireEvent.input(editor, { inputType: 'insertText', data: 'How do you organize research notes?' })
@@ -66,7 +66,7 @@ describe('Practice feed', () => {
       }], has_more: false }), { status: 200 }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.spyOn(window, 'confirm').mockReturnValue(true)
-    render(<PublicSessionContext.Provider value={{ session: { signedIn: true, loginAvailable: true, profileId: 'profile-1' }, loading: false, refresh: async () => {} }}><MemoryRouter><TimelineFeed /></MemoryRouter></PublicSessionContext.Provider>)
+    render(<PublicSessionContext.Provider value={{ session: { signedIn: true, loginAvailable: true, profileId: 'profile-1' }, loading: false, refresh: async () => {} }}><MemoryRouter><FeedPage /></MemoryRouter></PublicSessionContext.Provider>)
     expect(await screen.findByText('My practice.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))

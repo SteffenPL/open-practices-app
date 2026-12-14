@@ -636,7 +636,7 @@ class PublicArtifactRouteTests(unittest.TestCase):
             def end_headers(self): pass
         detail=Response(); handle_route(detail,conn,f"/artifacts/{artifact}")
         html=detail.wfile.getvalue().decode()
-        self.assertLess(html.index('>Bundles</a>'), html.index('id="public-search"'))
+        self.assertLess(html.index('>Feed</a>'), html.index('id="public-search"'))
         self.assertIn('href="/">Home</a>', html)
         self.assertNotIn('href="/#/about">', html)
         self.assertIn('href="/#/api">API</a>', html)

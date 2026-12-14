@@ -17,7 +17,7 @@ test('Feed includes both artifact types and keeps agent selections on a new Prac
   const feed = page.getByRole('region', { name: 'Feed' })
   await expect(feed.locator('.artifact-kind-skill').first()).toBeVisible()
   await expect(feed.locator('.artifact-kind-bundle').first()).toBeVisible()
-  await page.getByRole('button', { name: 'New post' }).click()
+  await page.getByRole('link', { name: /Post a practice/ }).click()
   await page.getByRole('textbox', { name: 'Practice text' }).fill('Check the browser layout.')
   await page.getByText('Agents used (optional)').click()
   for (const name of ['Claude', 'Codex', 'Cline', 'Cline']) {
@@ -28,7 +28,7 @@ test('Feed includes both artifact types and keeps agent selections on a new Prac
   await expect(card.getByRole('img', { name: 'Claude' })).toBeVisible()
   await expect(card.getByRole('img', { name: 'Codex' })).toBeVisible()
   await expect(card.getByRole('img', { name: 'Cline' })).toHaveCount(0)
-  await page.getByRole('link', { name: 'Practices', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Filter feed by type' }).getByRole('link', { name: 'Practices', exact: true }).click()
   await expect(page.getByText('Check the browser layout.')).toBeVisible()
   await expect(page.locator('.artifact-card')).toHaveCount(0)
 })

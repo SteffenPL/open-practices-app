@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
     return route.fulfill({ json: url.searchParams.has('url') ? { item: artifact } : { items: [artifact] } })
   })
   await page.goto('/#/feed')
-  await page.getByRole('button', { name: 'New post' }).click()
+  await page.getByRole('link', { name: /Post a practice/ }).click()
 })
 
 test('suggests a Skill path and inserts its immutable citation with the current label', async ({ page }) => {

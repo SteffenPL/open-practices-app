@@ -56,7 +56,7 @@ class GoogleLoginTests(unittest.TestCase):
 
     @patch.dict(os.environ, GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret")
     def test_sign_in_returns_to_the_selected_destination(self):
-        for query, target in (("create=skill", "/#/skills?new=1"), ("create=bundle", "/#/bundles?new=1")):
+        for query, target in (("create=skill", "/#/feed?type=skill&new=1"), ("create=bundle", "/#/feed?type=bundle&new=1"), ("compose=practice", "/#/feed?compose=practice"), ("compose=question", "/#/feed?compose=question"), ("compose=practice&parent=00000000-0000-4000-8000-000000000001", "/#/?parent=00000000-0000-4000-8000-000000000001"), ("compose=practice&about=00000000-0000-4000-8000-000000000002", "/#/?about=00000000-0000-4000-8000-000000000002")):
             with self.subTest(query=query):
                 start = Request("/auth/google/start?" + query)
                 login.handle_google(start, "/auth/google/start")

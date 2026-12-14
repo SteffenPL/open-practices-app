@@ -171,8 +171,7 @@ def _bundle_practices_markdown(conn, artifact, actor=None):
 def _page(title: str, body: str) -> str:
     header = ('<header class="artifact-site-header"><div class="artifact-nav-inner">'
               '<a class="artifact-brand" href="/" aria-label="Open Practices home"><img class="artifact-brand-mark" src="/favicon.svg" alt="" aria-hidden="true"><span class="artifact-brand-name">Open Practices</span></a>'
-              '<nav aria-label="Open Practices"><a href="/">Home</a><a href="/#/feed">Feed</a><a href="/#/questions">Questions</a><a href="/#/practices">Practices</a>'
-              '<a href="/#/skills">Skills</a><a href="/#/bundles">Bundles</a>'
+              '<nav aria-label="Open Practices"><a href="/">Home</a><a href="/#/feed">Feed</a>'
               '<a href="/#/api">API</a></nav>'
               '<div id="public-search"><a href="/#/search" aria-label="Search">Search</a></div><div id="public-controls"></div></div></header>')
     return ("<!doctype html><html lang=\"en\"><head><script src=\"/theme.js\"></script><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"

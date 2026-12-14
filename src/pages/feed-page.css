@@ -1,0 +1,33 @@
+.feed-page-shell { max-width: 680px; margin: 0 auto; }
+.feed-page-shell:has(.timeline-shell.has-discussion) { max-width: 1250px; }
+.feed-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0 .85rem; border-bottom: 1px solid var(--app-rule); }
+.feed-page-heading h1 { flex: none; margin: 0; font-size: 1.5rem; }
+.feed-type-filters { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .25rem; }
+.feed-type-filters a { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem .65rem; border-radius: 999px; color: var(--app-muted); font-size: .88rem; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.feed-type-filters a:hover { color: var(--app-ink); background: var(--muted); }
+.feed-type-filters a[aria-current="page"] { color: var(--app-paper); background: var(--app-ink); }
+.feed-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; padding: .9rem 0; border-bottom: 1px solid var(--app-rule); }
+.feed-page-actions > * { min-height: 2.75rem; }
+.feed-post-practice { font-weight: 700; }
+.feed-page .timeline-shell { max-width: 680px; }
+.feed-page .timeline-shell.has-discussion { max-width: 1250px; }
+.feed-page .timeline-main { min-width: 0; }
+.feed-page .timeline-page { padding: 0; }
+.feed-page .embedded-artifacts { max-width: none; }
+.feed-page .profile-artifacts-list { margin-top: .9rem; }
+.feed-page .preview-scenario-picker { padding: .75rem 0; }
+@media (max-width: 760px) {
+  .feed-page-heading { align-items: flex-start; flex-direction: column; gap: .4rem; padding-top: .7rem; }
+  .feed-type-filters { justify-content: flex-start; gap: .1rem; margin-inline: -.35rem; }
+  .feed-type-filters a { padding-inline: .55rem; font-size: .84rem; }
+}
+@media (max-width: 600px) {
+  .feed-page { padding-inline: .9rem; }
+  .feed-page-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .feed-page-actions > * { width: 100%; min-width: 0; }
+  .feed-page-actions > .feed-post-practice { grid-column: auto; }
+}
+@media (max-width: 360px) {
+  .feed-type-filters { gap: 0; margin-inline: -.45rem; }
+  .feed-type-filters a { padding-inline: .35rem; font-size: .8rem; }
+}

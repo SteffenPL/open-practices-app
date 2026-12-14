@@ -78,7 +78,7 @@ test('preview supports rich comments and fixture Practice routes without backend
   await expect(page.getByText('Use in coding session (unavailable in preview)')).toBeVisible()
 
   await page.getByRole('link', { name: 'Back to feed' }).click()
-  await page.getByRole('button', { name: 'New post' }).click()
+  await page.getByRole('link', { name: /Post a practice/ }).click()
   const composer = page.locator('.timeline-main .practice-composer')
   await composer.getByRole('textbox', { name: 'Practice text' }).fill('A newly published preview Practice')
   await composer.getByRole('button', { name: 'Publish practice' }).click()
