@@ -1,5 +1,8 @@
 import json
+import hashlib
+import os
 import sqlite3
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -163,6 +166,221 @@ class SearchTests(unittest.TestCase):
             results = search_text(self.conn, "bilingual correspondence")
         self.assertEqual([item["id"] for item in results["practices"]], [practice["id"]])
 
+    def test_semantic_search_caps_five_matches_across_types(self):
+        from server.search import _embedding_cache
+        from math import sqrt
+
+        practice_one = create_practice(self.conn, self.profile, body(text("candidate practice one")))
+        practice_two = create_practice(self.conn, self.profile, body(text("candidate practice two")))
+        reply_one = create_reply(self.conn, self.profile, practice_one["id"], body(text("candidate reply one")))
+        reply_two = create_reply(self.conn, self.profile, practice_two["id"], body(text("candidate reply two")))
+        listing_one = self._semantic_listing("candidate listing one")
+        listing_two = self._semantic_listing("candidate listing two")
+        # Six candidates are all within 0.03 of the best score. Only five
+        # should be returned, even though they span three result sections.
+        scores = {
+            "candidate practice one": 0.70,
+            "candidate reply one": 0.69,
+            "candidate listing one": 0.68,
+            "candidate practice two": 0.675,
+            "candidate reply two": 0.673,
+            "candidate listing two": 0.671,
+        }
+
+        def vectors(inputs):
+            result = []
+            for value in inputs:
+                score = 1.0 if value == "semantic cutoff test" else next(
+                    (score for label, score in scores.items() if label in value), 0.0)
+                result.append([score, sqrt(1 - score * score)])
+            return result
+
+        _embedding_cache.clear()
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search._embed", side_effect=vectors):
+            results = search_text(self.conn, "semantic cutoff test")
+
+        self.assertEqual(sum(len(results[kind]) for kind in results), 5)
+        self.assertEqual([item["id"] for item in results["practices"]],
+                         [practice_one["id"], practice_two["id"]])
+        self.assertEqual([item["id"] for item in results["replies"]],
+                         [reply_one["id"], reply_two["id"]])
+        self.assertEqual([item["id"] for item in results["listings"]],
+                         [listing_one["id"]])
+
+    def test_semantic_search_applies_thirty_point_gap_and_point_sixty_five_floor(self):
+        from server.search import _embedding_cache
+        from math import sqrt
+
+        best_match = create_practice(self.conn, self.profile, body(text("candidate best match")))
+        accepted_by_gap = create_practice(self.conn, self.profile, body(text("candidate within gap")))
+        rejected_by_gap = create_practice(self.conn, self.profile, body(text("candidate outside gap")))
+        scores = {
+            "candidate best match": 0.70,
+            "candidate within gap": 0.671,
+            "candidate outside gap": 0.669,
+        }
+
+        def vectors(inputs):
+            result = []
+            for value in inputs:
+                score = 1.0 if value in {"semantic gap test", "semantic floor test"} else next(
+                    (score for label, score in scores.items() if label in value), 0.0)
+                result.append([score, sqrt(1 - score * score)])
+            return result
+
+        _embedding_cache.clear()
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search._embed", side_effect=vectors):
+            gap_results = search_text(self.conn, "semantic gap test")
+        gap_ids = [item["id"] for item in gap_results["practices"]]
+        self.assertIn(best_match["id"], gap_ids)
+        self.assertNotIn(rejected_by_gap["id"], gap_ids)
+        self.assertIn(accepted_by_gap["id"], [item["id"] for item in gap_results["practices"]])
+
+        # With a best match below .68, the fixed .65 floor controls the cutoff.
+        scores.update({
+            "candidate best match": 0.66,
+            "candidate within gap": 0.651,
+            "candidate outside gap": 0.649,
+        })
+        _embedding_cache.clear()
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search._embed", side_effect=vectors):
+            floor_results = search_text(self.conn, "semantic floor test")
+        floor_ids = [item["id"] for item in floor_results["practices"]]
+        self.assertIn(best_match["id"], floor_ids)
+        self.assertIn(accepted_by_gap["id"], floor_ids)
+        self.assertNotIn(rejected_by_gap["id"], floor_ids)
+
+    def test_agentsview_post_matches_how_to_remember_at_measured_score(self):
+        from server.search import _embedding_cache
+        from math import sqrt
+
+        question = create_practice(self.conn, self.profile, body(text("Cross-harness memory system")), kind="question")
+        target = create_practice(self.conn, self.profile, body(text(
+            "Fresh coding agents should be able to answer why did we change this? In AgentsView, use the embedding switch.")))
+        related = create_practice(self.conn, self.profile, body(text("From an idea to main and tools around coding agents")))
+        fourth = create_practice(self.conn, self.profile, body(text("Every standing rule carries a date")))
+        labels = {
+            "Cross-harness memory system": 0.699686,
+            "From an idea to main": 0.678279,
+            "Fresh coding agents": 0.673650,
+            "Every standing rule": 0.670335,
+        }
+
+        def vectors(inputs):
+            result = []
+            for value in inputs:
+                score = 1.0 if value == "how to remember" else next(
+                    (score for label, score in labels.items() if label in value), 0.0)
+                result.append([score, sqrt(1 - score * score)])
+            return result
+
+        _embedding_cache.clear()
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search._embed", side_effect=vectors):
+            results = search_text(self.conn, "how to remember")
+        ranks = [item["id"] for item in results["practices"]]
+        self.assertLess(ranks.index(question["id"]), ranks.index(target["id"]))
+        self.assertEqual(ranks[:4], [question["id"], related["id"], target["id"], fourth["id"]])
+
+    def _semantic_listing(self, label):
+        artifact_id = f"77777777-7777-4777-8777-{hashlib.sha256(label.encode()).hexdigest()[:12]}"
+        self.conn.execute(
+            """INSERT INTO artifacts(id,profile_id,category,title,slug,description)
+               VALUES(?,?,?,?,?,?)""",
+            (artifact_id, "profile-1", "skill", label, label.replace(" ", "-"), label),
+        )
+        self.conn.commit()
+        return {"id": artifact_id}
+
+    def test_document_vectors_persist_across_cache_clears_and_refresh_after_edit(self):
+        from server.search import _document_vectors, _embedding_digest, _semantic_documents
+
+        practice = create_practice(self.conn, self.profile, body(text("persistent vector original")))
+        docs = [doc for doc in _semantic_documents(self.conn) if doc[1]["id"] == practice["id"]]
+        original_vector = [0.6, 0.8]
+        with patch("server.search._embed", return_value=[original_vector]) as embed:
+            self.assertEqual(_document_vectors(self.conn, docs), [original_vector])
+        embed.assert_called_once_with([docs[0][2][:500]])
+
+        stored = self.conn.execute(
+            "SELECT content_hash,embedding FROM semantic_embeddings WHERE kind='practices' AND item_id=?",
+            (practice["id"],),
+        ).fetchone()
+        self.assertEqual(stored["content_hash"], _embedding_digest(docs[0][2][:500]))
+        self.assertEqual(json.loads(stored["embedding"]), original_vector)
+
+        # A cold in-memory cache still uses the durable document vector.
+        from server.search import _embedding_cache
+        _embedding_cache.clear()
+        with patch("server.search._embed", side_effect=AssertionError("stored document should not be embedded")):
+            self.assertEqual(_document_vectors(self.conn, docs), [original_vector])
+
+        self.conn.execute("UPDATE practices SET body=? WHERE id=?",
+                          (json.dumps(body(text("persistent vector after edit"))), practice["id"]))
+        self.conn.commit()
+        changed_doc = next(doc for doc in _semantic_documents(self.conn) if doc[1]["id"] == practice["id"])
+        updated_vector = [0.8, 0.6]
+        with patch("server.search._embed", return_value=[updated_vector]) as embed:
+            self.assertEqual(_document_vectors(self.conn, [changed_doc]), [updated_vector])
+        embed.assert_called_once_with([changed_doc[2][:500]])
+        stored = self.conn.execute(
+            "SELECT content_hash,embedding FROM semantic_embeddings WHERE kind='practices' AND item_id=?",
+            (practice["id"],),
+        ).fetchone()
+        self.assertEqual(stored["content_hash"], _embedding_digest(changed_doc[2][:500]))
+        self.assertEqual(json.loads(stored["embedding"]), updated_vector)
+
+    def test_semantic_search_embeds_query_while_reusing_persisted_documents(self):
+        from server.search import _document_vectors, _semantic_documents
+
+        practice = create_practice(self.conn, self.profile, body(text("stored document vector")))
+        docs = _semantic_documents(self.conn)
+        stored_vectors = [[1.0, 0.0] for _ in docs]
+        with patch("server.search._embed", return_value=stored_vectors):
+            _document_vectors(self.conn, docs)
+
+        with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
+             patch("server.search._embed", return_value=[[1.0, 0.0]]) as embed:
+            results = search_text(self.conn, "query vector only")
+        embed.assert_called_once_with(["query vector only"])
+        self.assertEqual([item["id"] for item in results["practices"]], [practice["id"]])
+
+    def test_embedding_warmup_removes_vectors_for_deleted_posts(self):
+        from server.search import _document_vectors, _semantic_documents, _warm_embedding_index
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "search.sqlite")
+            with patch.dict("os.environ", {"OPEN_PRACTICES_DB": database}):
+                conn = sqlite3.connect(database)
+                conn.row_factory = sqlite3.Row
+                initialize_schema(conn)
+                conn.execute(
+                    "INSERT INTO profiles(id,google_subject,display_name) VALUES('profile-1','subject-1','Contributor')")
+                conn.commit()
+                practice = create_practice(conn, self.profile, body(text("a post to remove")))
+                conn.commit()
+                docs = _semantic_documents(conn)
+                with patch("server.search._embed", return_value=[[0.4, 0.6] for _ in docs]):
+                    _document_vectors(conn, docs)
+                self.assertIsNotNone(conn.execute(
+                    "SELECT 1 FROM semantic_embeddings WHERE item_id=?", (practice["id"],)).fetchone())
+                conn.execute("UPDATE practices SET deleted_at='2026-12-14T00:00:00Z' WHERE id=?", (practice["id"],))
+                conn.commit()
+                conn.close()
+
+                with patch("server.search._embed", return_value=[]):
+                    _warm_embedding_index()
+
+                check = sqlite3.connect(database)
+                try:
+                    self.assertIsNone(check.execute(
+                        "SELECT 1 FROM semantic_embeddings WHERE item_id=?", (practice["id"],)).fetchone())
+                finally:
+                    check.close()
+
     def test_url_search_never_calls_embedding_provider(self):
         with patch("server.search._embed", side_effect=AssertionError("URL search is exact")):
             self.assertEqual(search_destination(self.conn, "https://example.test/tool"),
@@ -177,7 +395,12 @@ class SearchTests(unittest.TestCase):
         )
         self.conn.commit()
         with patch.dict("os.environ", {"LUNAROUTE_API_KEY": "test-key"}), \
-             patch("server.search._embed", return_value=[[1.0, 0.0], [1.0, 0.0]]):
+             patch("server.search._embed", return_value=[[1.0, 0.0]]):
+            from server.search import _document_vectors, _semantic_documents
+            # Seed the durable document vector. Search embeds only the query.
+            docs = _semantic_documents(self.conn)
+            with patch("server.search._embed", return_value=[[1.0, 0.0] for _ in docs]):
+                _document_vectors(self.conn, docs)
             results = search_text(self.conn, "write in two languages")
         self.assertEqual([item["id"] for item in results["listings"]], [artifact_id])
 

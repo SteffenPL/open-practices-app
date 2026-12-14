@@ -38,6 +38,8 @@ Run restore commands in a root shell. Keep OAuth configuration separately in the
 
 The production service reads `LUNAROUTE_API_KEY` from the root-owned file `/etc/open-practices/lunaroute.env` (mode 0600) through the systemd drop-in `open-practices.service.d/lunaroute.conf`. Restart the service after rotating the key. Keep the key outside the checkout and browser environment. The application sends search text and public content excerpts to LunaRoute for embeddings. Without a key, text search uses keywords. URL lookup stays local.
 
+The service refreshes contribution embeddings in the background at startup and after publication or editing. The SQLite database retains these vectors across deployments. A search can fill missing entries if the provider was unavailable earlier. Query embeddings stay in the process cache and disappear on restart. No manual rebuild is needed for a normal release.
+
 ## Google sign-in
 
 Use a Google Cloud project with an **External** audience and create a **Web application** OAuth client. Register this redirect URI:

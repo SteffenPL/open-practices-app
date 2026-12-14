@@ -99,6 +99,14 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             answer_kind TEXT NOT NULL CHECK (answer_kind IN ('comment', 'practice')),
             answer_id TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS semantic_embeddings (
+            kind TEXT NOT NULL CHECK (kind IN ('practices', 'replies', 'listings')),
+            item_id TEXT NOT NULL,
+            model TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            embedding TEXT NOT NULL,
+            PRIMARY KEY (kind, item_id, model)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS github_listings (
             id TEXT PRIMARY KEY,
             profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,

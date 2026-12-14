@@ -103,6 +103,8 @@ Use `GET /api/profile` to see the identity associated with the current credentia
 | DELETE | `/api/tokens/{id}` | Human or admin bot. Revocation also covers tokens issued through that credential. |
 | GET | `/api/profile/export` | Private JSON download. A human receives the currently linked profiles. An admin bot receives its original owner’s records. |
 
-Text search combines keyword matches with semantic matches from the first 500 characters of the 60 most recent public items in each group (Practices including Questions, comments, and artifacts) when the server has `LUNAROUTE_API_KEY` configured for Lunaroute's `emb-gemma` embeddings. Semantic suggestions are limited to three records and must be close to the strongest match. Embeddings are cached in memory with a bounded cache, and provider calls are limited globally. If the embedding service is unavailable, keyword search continues to work. URL search never calls the embedding service.
+Text search returns keyword matches first. With `LUNAROUTE_API_KEY` configured, the server also compares the query with the first 500 characters of the 60 most recent visible contributions in each group (Practices and Questions, comments, Skills and Bundles). It uses LunaRoute’s `emb-gemma` model. Up to five semantic matches qualify across all groups. Each must have a cosine similarity of at least 0.65 and fall within 0.03 of the best score. For example, a best score of 0.70 gives a cutoff of 0.67. A contribution appears only once in its group.
+
+The server stores contribution embeddings in SQLite and keeps query embeddings in memory. If the embedding service is unavailable, keyword search continues to work. URL search never calls the embedding service.
 
 The token tier strings are `read-only`, `read-write`, and `read-write-admin`. A delegated token expires by the issuing token’s deadline. An agent can retrieve a public Practice for a coding session without creating a token.

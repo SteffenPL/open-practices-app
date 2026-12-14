@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -18,6 +19,26 @@ DIST_DIR = Path(os.environ.get("APP_DIST_DIR", ROOT / "dist")).resolve()
 class Handler(BaseHTTPRequestHandler):
     server_version = "OpenPractices/1"
     sys_version = ""
+
+    def send_response(self, code, message=None):
+        super().send_response(code, message)
+        if code < 200 or code >= 300 or self.command not in ("POST", "PATCH", "DELETE"):
+            return
+        path = urlsplit(self.path).path
+        practice_id = r"[0-9a-fA-F-]{36}"
+        contribution_write = (
+            (path == "/api/practices" and self.command == "POST")
+            or (path == "/api/artifacts" and self.command == "POST")
+            or bool(re.fullmatch(rf"/api/practices/{practice_id}", path) and self.command in ("PATCH", "DELETE"))
+            or bool(re.fullmatch(rf"/api/practices/{practice_id}/replies", path) and self.command == "POST")
+            or bool(re.fullmatch(rf"/api/practices/{practice_id}/replies/{practice_id}", path) and self.command in ("PATCH", "DELETE"))
+            or bool(re.fullmatch(rf"/api/artifacts/{practice_id}", path) and self.command in ("PATCH", "DELETE"))
+            or bool(re.fullmatch(rf"/api/artifacts/{practice_id}/comments", path) and self.command == "POST")
+            or bool(re.fullmatch(rf"/api/artifacts/{practice_id}/comments/{practice_id}", path) and self.command in ("PATCH", "DELETE"))
+        )
+        if contribution_write:
+            from server.search import schedule_embedding_refresh
+            schedule_embedding_refresh()
 
     def log_message(self, fmt, *args):
         # Request URLs can contain OAuth codes and state values.
@@ -117,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "3109"))
+    from server.search import schedule_embedding_refresh
+    schedule_embedding_refresh()
     ThreadingHTTPServer((host, port), Handler).serve_forever()
 
 

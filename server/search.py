@@ -24,6 +24,10 @@ _provider_calls: deque[float] = deque()
 _PROVIDER_CALLS_PER_MINUTE = 30
 _EMBEDDING_BATCH_LIMIT = 64
 _EMBEDDING_TOTAL_TIMEOUT = 6.0
+_EMBEDDING_MODEL = "emb-gemma"
+_refresh_lock = threading.Lock()
+_refresh_thread: threading.Thread | None = None
+_refresh_pending = False
 
 
 def _embed(texts: list[str]) -> list[list[float]]:
@@ -72,7 +76,7 @@ def _embed(texts: list[str]) -> list[list[float]]:
                     inputs = [normalized[indices[0]] for _, indices in chunk]
                     request = urllib.request.Request(
                         "https://gw.lunaroute.com/v1/embeddings",
-                        data=json.dumps({"model": "emb-gemma", "input": inputs}).encode(),
+                        data=json.dumps({"model": _EMBEDDING_MODEL, "input": inputs}).encode(),
                         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                         method="POST",
                     )
@@ -111,8 +115,8 @@ def _embed(texts: list[str]) -> list[list[float]]:
     return [vector for vector in result if vector is not None]
 
 
-def _semantic_search(conn, query, viewer_id, viewer_grouped):
-    """Return up to five relevant public records per section, preserving DTO shapes."""
+def _semantic_documents(conn):
+    """Return the same recent public content and text used for semantic search."""
     docs = []
     for row in conn.execute(f"""SELECT p.*, (SELECT COUNT(*) FROM practice_replies c WHERE c.practice_id=p.id AND c.deleted_at IS NULL) AS reply_count, {_accepted_answer_select()},
           a.id AS author_id,a.display_name,a.picture_url,subj.title AS subject_title,subj.deleted_at AS subject_deleted_at,subj.category AS subject_category,{_attribution_select('p','a')}
@@ -132,22 +136,153 @@ def _semantic_search(conn, query, viewer_id, viewer_grouped):
         instruction = read_content(json.loads(row["instructions"]) if row["instructions"] else {})
         docs.append(("listings", row, " ".join((row["title"] or "", row["description"] or "",
             row["reader_description"] or "", instruction["text"], row["source_url"] or ""))))
+    return docs
+
+
+def _embedding_digest(text: str) -> str:
+    return hashlib.sha256(" ".join(text.split())[:4000].encode()).hexdigest()
+
+
+def _document_vectors(conn, docs):
+    """Return stored vectors for (kind, row, text) tuples, embedding misses."""
+    if not docs:
+        return []
+    digests = [(kind, row["id"], _embedding_digest(text[:500])) for kind, row, text in docs]
+    found = {}
+    for kind, item_id, digest in digests:
+        entry = conn.execute(
+            "SELECT content_hash,embedding FROM semantic_embeddings WHERE kind=? AND item_id=? AND model=?",
+            (kind, item_id, _EMBEDDING_MODEL),
+        ).fetchone()
+        if not entry or entry["content_hash"] != digest:
+            continue
+        try:
+            vector = json.loads(entry["embedding"])
+            if isinstance(vector, list) and vector and all(isinstance(v, (int, float)) and math.isfinite(v) for v in vector):
+                found[(kind, item_id)] = vector
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    missing = [i for i, (kind, row, _) in enumerate(docs) if (kind, row["id"]) not in found]
+    if missing:
+        try:
+            vectors = _embed([docs[i][2][:500] for i in missing])
+        except Exception:
+            vectors = []
+        if len(vectors) == len(missing):
+            indexed = list(zip(missing, vectors))
+            path = conn.execute("PRAGMA database_list").fetchone()[2]
+            if path:
+                # The provider call is complete before acquiring a write lock.
+                persist_conn = None
+                try:
+                    persist_conn = sqlite3.connect(path, timeout=1)
+                    persist_conn.row_factory = sqlite3.Row
+                    persist_conn.execute("BEGIN IMMEDIATE")
+                    current = _semantic_documents(persist_conn)
+                    current_hashes = {(kind, row["id"]): _embedding_digest(text[:500])
+                                      for kind, row, text in current}
+                    for i, vector in indexed:
+                        kind, row, _ = docs[i]
+                        if current_hashes.get((kind, row["id"])) != digests[i][2]:
+                            continue
+                        found[(kind, row["id"])] = vector
+                        persist_conn.execute(
+                            "INSERT INTO semantic_embeddings(kind,item_id,model,content_hash,embedding) VALUES(?,?,?,?,?) "
+                            "ON CONFLICT(kind,item_id,model) DO UPDATE SET content_hash=excluded.content_hash,embedding=excluded.embedding",
+                            (kind, row["id"], _EMBEDDING_MODEL, digests[i][2], json.dumps(vector, separators=(",", ":"))),
+                        )
+                    persist_conn.commit()
+                except Exception:
+                    if persist_conn is not None and persist_conn.in_transaction:
+                        persist_conn.rollback()
+                finally:
+                    if persist_conn is not None:
+                        persist_conn.close()
+            else:
+                for i, vector in indexed:
+                    kind, row, _ = docs[i]
+                    found[(kind, row["id"])] = vector
+                    conn.execute(
+                        "INSERT INTO semantic_embeddings(kind,item_id,model,content_hash,embedding) VALUES(?,?,?,?,?) "
+                        "ON CONFLICT(kind,item_id,model) DO UPDATE SET content_hash=excluded.content_hash,embedding=excluded.embedding",
+                        (kind, row["id"], _EMBEDDING_MODEL, digests[i][2], json.dumps(vector, separators=(",", ":"))),
+                    )
+    return [found.get((kind, row["id"])) for kind, row, _ in docs]
+
+
+def _warm_embedding_index() -> None:
+    from server.db import get_db
+    conn = get_db()
+    try:
+        docs = _semantic_documents(conn)
+        for offset in range(0, len(docs), _EMBEDDING_BATCH_LIMIT):
+            _document_vectors(conn, docs[offset:offset + _EMBEDDING_BATCH_LIMIT])
+        if conn.in_transaction:
+            conn.rollback()
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("""DELETE FROM semantic_embeddings WHERE
+            (kind='practices' AND NOT EXISTS (SELECT 1 FROM practices p WHERE p.id=item_id AND p.deleted_at IS NULL)) OR
+            (kind='replies' AND NOT EXISTS (SELECT 1 FROM practice_replies r LEFT JOIN practices p ON p.id=r.practice_id
+                LEFT JOIN artifacts a ON a.id=r.artifact_id WHERE r.id=item_id AND r.deleted_at IS NULL
+                AND (r.practice_id IS NULL OR p.deleted_at IS NULL) AND (r.artifact_id IS NULL OR a.deleted_at IS NULL))) OR
+            (kind='listings' AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.id=item_id AND a.deleted_at IS NULL))""")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def schedule_embedding_refresh() -> None:
+    """Coalesce a startup/write refresh into a daemon worker."""
+    global _refresh_thread, _refresh_pending
+    if not os.environ.get("LUNAROUTE_API_KEY"):
+        return
+    with _refresh_lock:
+        if _refresh_thread is not None and _refresh_thread.is_alive():
+            _refresh_pending = True
+            return
+
+        def run():
+            global _refresh_thread, _refresh_pending
+            while True:
+                try:
+                    _warm_embedding_index()
+                except Exception:
+                    pass  # Search can fill a missing vector on demand.
+                with _refresh_lock:
+                    if _refresh_pending:
+                        _refresh_pending = False
+                        continue
+                    _refresh_thread = None
+                    return
+
+        _refresh_thread = threading.Thread(target=run, name="semantic-embedding-refresh", daemon=True)
+        _refresh_thread.start()
+
+
+def _semantic_search(conn, query, viewer_id, viewer_grouped):
+    """Return up to five relevant public records across all sections."""
+    docs = _semantic_documents(conn)
     if not docs:
         return {"practices": [], "replies": [], "listings": []}
-    vectors = _embed([query] + [doc[2][:500] for doc in docs])
-    if len(vectors) != len(docs) + 1:
+    query_vectors = _embed([query])
+    if len(query_vectors) != 1:
         return {"practices": [], "replies": [], "listings": []}
-    q = vectors[0]
+    q = query_vectors[0]
+    vectors = _document_vectors(conn, docs)
     ranked = []
-    for doc, vector in zip(docs, vectors[1:]):
+    for doc, vector in zip(docs, vectors):
+        if vector is None or len(vector) != len(q):
+            continue
         denom = (sum(x*x for x in q) * sum(x*x for x in vector)) ** 0.5
         score = sum(a*b for a, b in zip(q, vector)) / denom if denom else 0
         ranked.append((score, doc))
     output = {"practices": [], "replies": [], "listings": []}
+    if not ranked:
+        return {"practices": [], "replies": [], "listings": []}
     best_score = max(score for score, _ in ranked)
-    cutoff = max(0.65, best_score - 0.015)
+    cutoff = max(0.65, best_score - 0.03)
     for score, (kind, row, _) in sorted(ranked, key=lambda pair: pair[0], reverse=True):
-        if score < cutoff or sum(len(rows) for rows in output.values()) >= 3:
+        if score < cutoff or sum(len(rows) for rows in output.values()) >= 5:
             continue
         output[kind].append(row)
     practices = [_practice_dto(row) for row in output["practices"]]
