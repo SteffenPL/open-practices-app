@@ -140,6 +140,8 @@ def main():
     port = int(os.environ.get("PORT", "3109"))
     from server.search import schedule_embedding_refresh
     schedule_embedding_refresh()
+    from server.git_sources import schedule_refresh as schedule_git_source_refresh
+    schedule_git_source_refresh()
     ThreadingHTTPServer((host, port), Handler).serve_forever()
 
 

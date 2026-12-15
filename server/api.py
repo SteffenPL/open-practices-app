@@ -263,6 +263,9 @@ def handle_api(handler, path: str, query_string: str = "") -> bool:
         from server.artifacts import handle_routes as handle_artifact_routes
         if handle_artifact_routes(handler, conn, path, query):
             return True
+        from server.git_sources import handle_routes as handle_git_source_routes
+        if handle_git_source_routes(handler, conn, path, query):
+            return True
         from server.listings import handle_routes as handle_listing_routes
         if handle_listing_routes(handler, conn, path, query):
             return True

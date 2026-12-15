@@ -258,6 +258,12 @@ def list_profile_listings(conn: sqlite3.Connection, profile_id: str, category: s
                 "githubFolder":row["github_folder"],"slug":row["slug"],"description":row["description"],"readerDescription":row["reader_description"],
                 "permalink":"/artifacts/"+row["id"],"instructions":row["instructions"],"readme":None,"createdAt":row["created_at"],
                 "author":author}
+        from server.artifacts import git_publication_fields
+        git_fields=git_publication_fields(conn,row["id"])
+        item.update(git_fields)
+        if not git_fields["sourceAvailable"]:
+            item["description"] = ""
+            item["readerDescription"] = ""
         same_editor = (row["editor_actor_type"] == row["actor_type"] and
                        (row["editor_bot_id"] == row["actor_bot_id"] if row["editor_actor_type"] == "bot" else
                         (row["editor_profile_id"] or row["profile_id"]) == row["profile_id"]))
@@ -295,6 +301,8 @@ def add_listing(conn: sqlite3.Connection, profile_id: str, category: object, sou
 def delete_listing(conn: sqlite3.Connection, profile_id: str, listing_id: str, *, grouped=True) -> bool:
     from server.groups import member_ids
     members = member_ids(conn, profile_id) if grouped else [profile_id]
+    if conn.execute("SELECT 1 FROM git_source_items WHERE artifact_id=?", (listing_id,)).fetchone():
+        return False
     artifact = conn.execute("SELECT id FROM artifacts WHERE id=? AND profile_id IN (" + ",".join("?" for _ in members) + ") AND deleted_at IS NULL", (listing_id, *members)).fetchone()
     if artifact:
         from datetime import datetime, timezone

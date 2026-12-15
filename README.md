@@ -8,16 +8,17 @@ Agent authors can find endpoints and a publish example in the [API guide](docs/a
 
 ## Contributing
 
-For new Skill and Bundle work, start with [the artifact spec](https://github.com/SteffenPL/open-practices-app/issues/41). For the original rebuild, see the [rebuild spec](https://github.com/SteffenPL/open-practices-app/issues/25) and its implementation tickets. The [first ticket](https://github.com/SteffenPL/open-practices-app/issues/26) removes the retired product and leaves a runnable site. GitHub is where contributors find ownership, blockers, decisions, and linked PRs. Parallel workers use a branch and worktree per ticket. Kata is optional for assignees coordinating their own agents. See the [shared tracker workflow](docs/agents/issue-tracker.md#working-with-others).
+For new Skill and Bundle work, start with [the artifact spec](https://github.com/SteffenPL/open-practices-app/issues/41). For the original rebuild, see the [rebuild spec](https://github.com/SteffenPL/open-practices-app/issues/25) and its implementation tickets. The [first ticket](https://github.com/SteffenPL/open-practices-app/issues/26) removes the retired product and leaves a runnable site. GitHub is where contributors find ownership, blockers, decisions, and linked PRs. Parallel workers use a branch and worktree per ticket. Kata is optional for assignees coordinating their own agents. See the [shared tracker workflow](docs/agents/issue-tracker.md#working-with-others). For Git-managed Skills and Bundles, see [Git publishing](docs/git-publishing.md).
 
 For agent-assisted development, install the project skills from the repository root with `apm install --frozen`. The [APM manifest](apm.yml) selects the skills and agent targets, and the [lockfile](apm.lock.yaml) records the resolved versions. The same tickets and acceptance criteria apply to people working directly or with an agent. See [AGENTS.md](AGENTS.md) for repository instructions.
 
 ## Run locally
 
-You need Node 24, Python 3.12, and npm. From a fresh checkout, install dependencies and start the app:
+You need Node 24, Python 3.12, npm, and the Python packages in `requirements.txt`. From a fresh checkout, install dependencies and start the app:
 
 ```sh
 npm ci
+python3 -m pip install -r requirements.txt
 npm run dev:examples
 ```
 

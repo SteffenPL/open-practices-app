@@ -9,9 +9,10 @@ trap 'rm -rf "$stage"' EXIT
 git archive "$revision" | tar -x -C "$stage"
 cd "$stage"
 npm ci --no-audit --no-fund
+python3 -c "import yaml"
 npm test
 npx playwright install chromium
-npm run test:browser
+npm run test:browser -- --workers=3
 npm run build -- --base=/
 python3 -m unittest discover -t . -s server -p 'test_*.py'
 python3 -m unittest discover -s tests/server -p 'test_*.py'

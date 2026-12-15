@@ -170,6 +170,40 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE github_listings ADD COLUMN actor_bot_id TEXT")
     conn.executescript(
         """
+        CREATE TABLE IF NOT EXISTS git_sources (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            source_url TEXT NOT NULL,
+            github_owner TEXT NOT NULL,
+            github_repo TEXT NOT NULL,
+            repo_id TEXT NOT NULL,
+            branch TEXT NOT NULL,
+            sha TEXT NOT NULL,
+            last_sync TEXT,
+            last_attempt TEXT,
+            error TEXT,
+            source_available INTEGER NOT NULL DEFAULT 1,
+            auto_publish INTEGER NOT NULL DEFAULT 0,
+            manifest_keys TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(profile_id, repo_id)
+        );
+        CREATE TABLE IF NOT EXISTS git_source_items (
+            id TEXT PRIMARY KEY,
+            source_id TEXT NOT NULL REFERENCES git_sources(id) ON DELETE CASCADE,
+            item_key TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('skill','bundle')),
+            path TEXT NOT NULL,
+            artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+            UNIQUE(source_id, item_key),
+            UNIQUE(artifact_id)
+        );
+        CREATE TABLE IF NOT EXISTS git_source_item_skills (
+            item_id TEXT NOT NULL REFERENCES git_source_items(id) ON DELETE CASCADE,
+            skill_key TEXT NOT NULL,
+            position INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(item_id, skill_key)
+        );
         CREATE TABLE IF NOT EXISTS artifacts (
             id TEXT PRIMARY KEY,
             profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -196,6 +230,13 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
             ON artifacts(profile_id, category, created_at DESC, id);
         """
     )
+    git_source_columns = {row[1] for row in conn.execute("PRAGMA table_info(git_sources)")}
+    if "manifest_keys" not in git_source_columns:
+        conn.execute("ALTER TABLE git_sources ADD COLUMN manifest_keys TEXT NOT NULL DEFAULT '[]'")
+    if "last_attempt" not in git_source_columns:
+        conn.execute("ALTER TABLE git_sources ADD COLUMN last_attempt TEXT")
+    if "source_available" not in git_source_columns:
+        conn.execute("ALTER TABLE git_sources ADD COLUMN source_available INTEGER NOT NULL DEFAULT 1")
     artifact_columns = {row[1] for row in conn.execute("PRAGMA table_info(artifacts)")}
     for table in ("practices", "artifacts"):
         if not any(row[1] == "agents" for row in conn.execute(f"PRAGMA table_info({table})")):

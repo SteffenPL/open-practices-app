@@ -201,6 +201,18 @@ def _bundle_practices_html(conn, artifact, actor=None):
     return '<section class="artifact-content"><h2>Practices in this setup</h2><ul>' + entries + '</ul></section>' if entries else ""
 
 
+def _bundle_skills_html(conn, artifact):
+    if artifact["category"] != "bundle":
+        return ""
+    from server.artifacts import git_publication_fields
+    try:
+        refs = git_publication_fields(conn, artifact["id"])["includedSkills"]
+    except sqlite3.OperationalError:
+        return ""
+    entries = [f'<li><a href="{_escape(ref["url"])}">{_escape(ref["title"])}</a></li>' for ref in refs]
+    return '<section class="artifact-content artifact-included-skills"><h2>Included Skills</h2><ul>' + "".join(entries) + '</ul></section>' if entries else ""
+
+
 def _bundle_practices_markdown(conn, artifact, actor=None):
     from server.artifact_markdown import _markdown_label
     from server.artifacts import linked_practices
@@ -461,12 +473,53 @@ def _instruction_fragment(row: sqlite3.Row | dict) -> str:
             branch = quote(row["github_ref"] or "HEAD", safe="/")
             path = "/".join(quote(part) for part in (row["github_folder"], filename) if part)
             base = (links and links[0]) or f'https://github.com/{row["github_owner"]}/{row["github_repo"]}/blob/{branch}/{path}'
-            content = f'<h3>{_escape(filename)}</h3>' + _markdown_html(markdown, base)
+            content = f'<h3>{_escape(filename)}</h3>' + _markdown_html(_strip_frontmatter(markdown), base)
     description = _escape(row["description"])
     description_html = f'<p class="artifact-agent-description">{description}</p>' if description else ""
     if not content:
         content = '<p>No agent instructions are currently available.</p>'
     return f'<section class="artifact-instructions">{description_html}{content}</section>'
+
+
+def _strip_frontmatter(markdown: str) -> str:
+    return re.sub(r"\A---[^\S\n]*\n.*?\n---(?:[^\S\n]*\n|\Z)", "", markdown, count=1, flags=re.S)
+
+
+def _reader_markdown_html(conn: sqlite3.Connection, row: sqlite3.Row | dict) -> str:
+    """Render a human document live from a managed public GitHub source."""
+    from server.artifacts import git_publication_fields
+    try:
+        managed = git_publication_fields(conn, row["id"])["gitManaged"]
+    except sqlite3.OperationalError:
+        managed = False
+    if not managed:
+        return ""
+    try:
+        owner, repo, folder, ref = row["github_owner"], row["github_repo"], row["github_folder"], row["github_ref"]
+    except (KeyError, IndexError):
+        return ""
+    if not owner or not repo:
+        return ""
+    from server.skill_sources import _read_raw, _SkillFileMissing
+    directory = folder or ""
+    markdown = None
+    filename = ""
+    for candidate in ("open-practices.md", "README.md"):
+        path = f"{directory}/{candidate}" if directory else candidate
+        try:
+            markdown = _read_raw(owner, repo, ref or "HEAD", path)
+            filename = candidate
+            break
+        except _SkillFileMissing:
+            continue
+        except ValueError:
+            return ""
+    if not markdown:
+        return ""
+    markdown = _strip_frontmatter(markdown)
+    path = "/".join(quote(part, safe="") for part in (directory, filename) if part)
+    base_url = f"https://github.com/{quote(owner, safe='')}/{quote(repo, safe='')}/blob/{quote(ref or 'HEAD', safe='/')}/{path}"
+    return '<section class="artifact-human-article">' + _markdown_html(markdown, base_url) + "</section>"
 
 
 def _agent_icons(row):
@@ -506,12 +559,13 @@ def _detail(handler, conn: sqlite3.Connection, row: sqlite3.Row, actor=None, com
         editor_owner_picture=row["editor_profile_picture"], kind=row["category"])
     artifact_id = quote(row["id"], safe="")
     seed = f'{row["id"]}:{title}:{row["reader_description"] or ""}'
+    reader_markdown = _reader_markdown_html(conn, row)
     paper = _paper(seed, f'<div class="artifact-heading-row"><h1>{_escape(title)}</h1></div>{_reader_intro(row)}')
     comments = f'<a class="artifact-comment" href="/#/artifacts/{artifact_id}?comments=1">Comment</a>'
     body = (f'<article class="artifact-document" data-action-type="artifacts" data-action-id="{_escape(row["id"])}"><header class="artifact-document-header">'
             f'<div class="artifact-attribution-row">{attribution}<nav class="artifact-owner-actions" data-action-owner aria-label="Artifact owner actions"></nav></div>'
-            f'<div class="artifact-card-content">{paper}{_agent_icons(row)}</div></header>'
-            f'<div class="artifact-card-content">{metadata}{_bundle_practices_html(conn, row, actor)}</div>'
+            f'<div class="artifact-card-content">{paper}{_agent_icons(row)}{reader_markdown}</div></header>'
+            f'<div class="artifact-card-content">{metadata}{_bundle_skills_html(conn, row)}{_bundle_practices_html(conn, row, actor)}</div>'
             f'<footer class="artifact-card-content artifact-interaction-footer"><nav class="artifact-live-actions" data-action-bar aria-label="Artifact actions"><a class="artifact-reply" href="/#/?about={artifact_id}"><span aria-hidden="true">→</span> Reply</a></nav>{comments}{_share_action(f"/artifacts/{artifact_id}", "Share artifact")}</footer>'
             f'<div class="artifact-card-content">{_referring_practices_html(conn, row, actor)}</div></article>')
     description = row["reader_description"] or row["description"] or f"A {row['category']} shared on Open Practices."
@@ -718,6 +772,7 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
     download = parse_qs(query).get("download") == ["1"]
     instructions = parse_qs(query).get("instructions") == ["1"]
     view_instructions = parse_qs(query).get("view") == ["instructions"]
+    view_reader = parse_qs(query).get("view") == ["reader"]
     accepts_markdown = _prefers_markdown(handler.headers.get("Accept", ""))
     from server.artifact_markdown import artifact_markdown, collection_markdown
     if view_instructions:
@@ -730,6 +785,12 @@ def handle_route(handler, conn: sqlite3.Connection, path: str, query: str = "") 
                 _send_fragment(handler, 200, _instruction_fragment(resolved["artifact"]))
             except ValueError:
                 _send_fragment(handler, 502, '<section class="artifact-instructions"><h2>Instructions unavailable</h2><p>The GitHub source could not be read. Retry or check the source link.</p></section>')
+        return True
+    if view_reader:
+        if resolved["type"] != "detail":
+            _send_fragment(handler, 404, '<section class="artifact-human-article"><p>Human article unavailable.</p></section>')
+        else:
+            _send_fragment(handler, 200, _reader_markdown_html(conn, resolved["artifact"]))
         return True
     if instructions or download or accepts_markdown:
         if resolved["type"] == "missing":

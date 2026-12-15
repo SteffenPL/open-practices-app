@@ -54,6 +54,28 @@
 .listing-empty { padding: 1rem 0; }
 .listing-empty h3 { margin-bottom: .3rem; }
 .listing-error { color: var(--app-error); }
+.git-source-manager { display: grid; gap: .75rem; padding-block: .25rem 1rem; }
+.git-source-manager > header h2, .git-source-manager > header p { margin: 0; }
+.git-source-manager > header p, .git-source-connection p, .git-source-preview > p { color: var(--app-muted); font-size: .9rem; }
+.git-source-form, .git-source-preview { display: grid; gap: .65rem; max-width: 48rem; padding: 1rem; border: 1px solid var(--app-rule); border-radius: .45rem; }
+.git-source-form > label, .git-source-folder { display: grid; gap: .35rem; font-weight: 600; }
+.git-source-url-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.git-source-url-row input, .git-source-folder input { min-width: 0; flex: 1; min-height: 2.5rem; padding: .5rem; border: 1px solid var(--app-rule); border-radius: 3px; background: var(--app-surface); color: var(--app-ink); }
+.git-source-connection { display: flex; align-items: start; justify-content: space-between; gap: 1rem; padding: .85rem 0; border-block: 1px solid var(--app-rule); overflow-wrap: anywhere; }
+.git-source-connection p { margin: .3rem 0; }
+.git-source-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.git-source-published { margin: .5rem 0 0; padding-inline-start: 1.2rem; font-size: .9rem; }
+.git-source-published li { display: flex; align-items: center; gap: .25rem .5rem; flex-wrap: wrap; }
+.git-source-preview h3, .git-source-preview > p { margin: 0; }
+.git-source-choice, .git-source-auto { display: flex; align-items: start; gap: .6rem; padding: .6rem 0; border-bottom: 1px solid var(--app-rule); }
+.git-source-choice input, .git-source-auto input { margin-top: .25rem; }
+.git-source-choice span { display: grid; gap: .15rem; }
+.git-source-choice small { color: var(--app-muted); }
+.git-source-auto { font-size: .9rem; }
+.git-managed-note { font-size: .9rem; color: var(--app-muted); }
+.artifact-included-skills { margin-block: .7rem; }
+.artifact-included-skills h3, .artifact-included-skills ul { margin-block: .4rem; }
+.git-source-manager [role="alert"] { color: var(--app-error); }
 
 .artifact-authoring { display: grid; gap: 1rem; max-width: 52rem; padding: 1rem 0 2rem; border: 0; }
 .artifact-authoring > label { display: grid; gap: .35rem; font-weight: 600; }

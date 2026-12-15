@@ -43,6 +43,27 @@ def linked_practices(conn, artifact, actor=None):
     return links
 
 
+def git_publication_fields(conn, artifact_id):
+    """Return optional Git ownership and Skill references for an artifact."""
+    row = conn.execute("""SELECT i.id,i.source_id,i.item_key,s.source_available FROM git_source_items i
+                         JOIN git_sources s ON s.id=i.source_id
+                         WHERE i.artifact_id=? LIMIT 1""", (artifact_id,)).fetchone()
+    if not row:
+        return {"gitManaged": False, "sourceAvailable": True, "includedSkills": []}
+    refs = conn.execute("""SELECT ref.skill_key,ref.position,a.id AS artifact_id,a.title
+        FROM git_source_item_skills ref
+        LEFT JOIN git_source_items other ON other.source_id=? AND other.item_key=ref.skill_key
+        LEFT JOIN artifacts a ON a.id=other.artifact_id AND a.deleted_at IS NULL AND a.category='skill'
+        WHERE ref.item_id=? ORDER BY ref.position""", (row["source_id"],row["id"])).fetchall()
+    included=[]
+    for ref in refs:
+        if ref["artifact_id"]:
+            included.append({"title":ref["title"],"url":"/artifacts/"+ref["artifact_id"]})
+        elif ref["skill_key"].startswith(("https://","http://")):
+            included.append({"title":ref["skill_key"],"url":ref["skill_key"]})
+    return {"gitManaged": True, "sourceAvailable": bool(row["source_available"]), "includedSkills": included}
+
+
 def read_artifacts(conn, where, params, viewer_id=None, *, viewer_grouped=True):
     """Read the card data used by profiles, URL search, and artifact detail."""
     from server.listings import _listing
@@ -82,11 +103,17 @@ def read_artifacts(conn, where, params, viewer_id=None, *, viewer_grouped=True):
             else:
                 editor["picture_url"] = row["editor_picture"]
         items.append({**_listing(row), "agents": json.loads(row["agents"]), "title": row["title"], "slug": row["slug"],
-                      "description": row["description"], "readerDescription": row["reader_description"], "instructions": row["instructions"],
+                      "description": row["description"], "readerDescription": row["reader_description"],
+                      "instructions": row["instructions"],
                       "instructionsUrl": f"/artifacts/{row['id']}?instructions=1" if row["category"] == "skill" else None,
                       "practices": linked_practices(conn, row),
                       "shortPath": short_paths.get(row["id"]), "permalink": "/artifacts/" + row["id"], "editor": editor,
                       "removed": bool(row["deleted_at"]), "comment_count": row["comment_count"]})
+        git_fields=git_publication_fields(conn,row["id"])
+        items[-1].update(git_fields)
+        if not git_fields["sourceAvailable"]:
+            items[-1]["description"] = ""
+            items[-1]["readerDescription"] = ""
     return decorate_items(conn, items, "artifact", viewer_id, viewer_grouped=viewer_grouped)
 
 
@@ -203,7 +230,7 @@ def _source_preview(handler, conn):
                 return
             viewer, grouped = _viewer_scope(handler, conn)
             item = read_artifacts(conn, "a.id=?", (citation["id"],), viewer, viewer_grouped=grouped)[0]
-            item.update(viewer_permissions(handler, conn, viewer, grouped, item["profileId"]))
+            item.update(viewer_permissions(handler, conn, viewer, grouped, item["profileId"], citation["id"]))
             handler.send_json(200, {"kind": "artifact", "item": item})
             return
         candidates = discover_skills(source_url)
@@ -296,7 +323,7 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
                 handler.send_json(404, {"error": "Artifact not found."})
             else:
                 from server.reactions import viewer_permissions
-                items[0].update(viewer_permissions(handler, conn, viewer, grouped, items[0]["profileId"]))
+                items[0].update(viewer_permissions(handler, conn, viewer, grouped, items[0]["profileId"], artifact_id))
                 comments = list_replies(conn, artifact_id, artifact=True)
                 handler.send_json(200, {"item": items[0], "replies": decorate_replies(conn, comments, viewer, viewer_grouped=grouped)})
             return True
@@ -308,11 +335,14 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
             item = {"id": artifact_id, "title": row["title"], "category": row["category"],
                     "permalink": f"/artifacts/{artifact_id}", "removed": bool(row["deleted_at"])}
             if not row["deleted_at"]:
-                item["readerDescription"] = row["reader_description"]
+                git_fields=git_publication_fields(conn,artifact_id)
+                if git_fields["gitManaged"]:
+                    item.update(git_fields)
+                item["readerDescription"] = row["reader_description"] if git_fields["sourceAvailable"] else ""
                 if row["agents"] != "[]":
                     item["agents"] = json.loads(row["agents"])
             if row["category"] == "skill" and not row["deleted_at"]:
-                item.update(description=row["description"], sourceUrl=row["source_url"], instructionsUrl=f"/artifacts/{artifact_id}?instructions=1")
+                item.update(description=row["description"] if item.get("sourceAvailable",True) else "", sourceUrl=row["source_url"], instructionsUrl=f"/artifacts/{artifact_id}?instructions=1")
             handler.send_json(200, {"item": item})
         return True
     if ((handler.command == "POST" and path != "/api/artifacts")
@@ -354,6 +384,8 @@ def handle_routes(handler, conn: sqlite3.Connection, path: str, query=None) -> b
 
     def may_maintain(row):
         if row is None:
+            return False
+        if conn.execute("SELECT 1 FROM git_source_items WHERE artifact_id=?", (row["id"],)).fetchone():
             return False
         if actor:
             return row["profile_id"] == profile_id

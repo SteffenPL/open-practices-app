@@ -375,6 +375,8 @@ export interface ArtifactCardItem {
   used_by_me?: boolean
   comment_count?: number
   practices?: { practice_id: string; excerpt: string; permalink: string; published_at: string }[]
+  gitManaged?: boolean
+  includedSkills?: { id?: string; title: string; url?: string; permalink?: string; sourceUrl?: string; author?: string }[]
 }
 
 export function ArtifactCard({ artifact, onEdit, onDelete, isDetail = false }: { artifact: ArtifactCardItem; onEdit?: (item: ArtifactCardItem) => void; onDelete?: (id: string) => void; isDetail?: boolean }) {
@@ -406,10 +408,10 @@ export function ArtifactCard({ artifact, onEdit, onDelete, isDetail = false }: {
     }
   }
   if (removed) return null
-  const ownerActions = owner ? <>{dataSource.mode !== 'preview' && (onEdit ? <Button size="xs" variant="ghost" type="button" onClick={() => onEdit(artifact)}>Edit</Button> : <Button asChild size="xs" variant="ghost"><Link to={`${appPath}?edit=1`}>Edit</Link></Button>)}
+  const ownerActions = owner ? <>{!artifact.gitManaged && dataSource.mode !== 'preview' && (onEdit ? <Button size="xs" variant="ghost" type="button" onClick={() => onEdit(artifact)}>Edit</Button> : <Button asChild size="xs" variant="ghost"><Link to={`${appPath}?edit=1`}>Edit</Link></Button>)}
     {dataSource.mode === 'preview'
       ? <Button size="xs" variant="ghost" type="button" disabled title="Deletion is unavailable in preview">Delete</Button>
-      : <Button size="xs" variant="ghost" type="button" onClick={() => void remove()}>Delete</Button>}</> : null
+      : !artifact.gitManaged && <Button size="xs" variant="ghost" type="button" onClick={() => void remove()}>Delete</Button>}</> : null
   let body: Record<string, unknown> | null = null
   try { body = artifact.instructions ? JSON.parse(artifact.instructions) as Record<string, unknown> : null }
   catch { body = null }
@@ -423,6 +425,9 @@ export function ArtifactCard({ artifact, onEdit, onDelete, isDetail = false }: {
       </div>
       <AgentIcons agents={artifact.agents} />
       <ArtifactMetadata key={`${artifact.id}:${artifact.sourceUrl || ''}:${artifact.description || ''}:${Boolean(artifact.readerDescription)}:${artifact.instructions || ''}`} category={artifact.category} permalink={permalink} shortPath={artifact.shortPath} sourceUrl={artifact.sourceUrl} owner={Boolean(owner)} isDetail={isDetail} hasReaderDescription={Boolean(artifact.readerDescription)} localInstructions={body && <PracticeBody body={body} />} agentDescription={artifact.description} />
+      {artifact.gitManaged && artifact.sourceUrl && <p className="git-managed-note">Managed from <a href={artifact.sourceUrl} target="_blank" rel="noreferrer">GitHub</a></p>}
+      {isDetail && artifact.gitManaged && <ArtifactHumanArticle artifactId={artifact.id} />}
+      {artifact.category === 'bundle' && (artifact.includedSkills?.length || 0) > 0 && <section className="artifact-included-skills"><h3>Included Skills</h3><ul>{artifact.includedSkills?.map((skill, index) => <li key={skill.id || skill.permalink || skill.url || `${skill.title}-${index}`}>{skill.permalink || skill.url || skill.sourceUrl ? <a href={skill.permalink || skill.url || skill.sourceUrl}>{skill.title}</a> : skill.title}{skill.author ? ` · ${skill.author}` : ''}</li>)}</ul></section>}
       {artifact.category === 'bundle' && (artifact.practices?.length || 0) > 0 && <section className="artifact-practices-in-bundle"><h3>Practices in this setup</h3><ul>{artifact.practices?.map(practice => <li key={practice.practice_id}><Link to={practice.permalink.replace('/#', '')}>{practice.excerpt}</Link></li>)}</ul></section>}
       <footer className="practice-actions">
         <div className="practice-actions-primary">
@@ -435,6 +440,20 @@ export function ArtifactCard({ artifact, onEdit, onDelete, isDetail = false }: {
       {error && <p role="alert" className="composer-error">{error}</p>}
     </div>
   </article>
+}
+
+function ArtifactHumanArticle({ artifactId }: { artifactId: string }) {
+  const dataSource = useAppDataSource()
+  const [html, setHtml] = useState('')
+  useEffect(() => {
+    let active = true
+    dataSource.request(`/artifacts/${encodeURIComponent(artifactId)}?view=reader`, { cache: 'no-store', headers: { Accept: 'text/html' } })
+      .then(response => response.ok ? response.text() : '')
+      .then(value => { if (active) setHtml(value) })
+      .catch(() => { if (active) setHtml('') })
+    return () => { active = false }
+  }, [artifactId, dataSource])
+  return html ? <section className="artifact-human-article" aria-label="About this publication" dangerouslySetInnerHTML={{ __html: html }} /> : null
 }
 
 export function ReactionActions({ target, id, likeCount, liked, useCount, used, hideSignInPrompt = false, replyHref }: { target: 'practices' | 'replies' | 'artifacts'; id: string; likeCount: number; liked: boolean; useCount?: number; used?: boolean; hideSignInPrompt?: boolean; replyHref?: string }) {

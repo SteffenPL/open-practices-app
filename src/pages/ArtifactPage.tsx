@@ -60,7 +60,7 @@ export function ArtifactPage() {
     {deleted && <p role="status">This artifact was deleted.</p>}
     {!loading && !error && artifact && <>
       <ArtifactCard artifact={artifact} isDetail onDelete={artifactId => { void dataSource.request(`/api/artifacts/${encodeURIComponent(artifactId)}`, { method: 'DELETE', credentials: 'same-origin' }).then(response => { if (response.ok) { setArtifact(null); setDeleted(true) } else setError('Could not delete this artifact.') }) }} />
-      {editMode && isOwner && dataSource.mode !== 'preview' && <ArtifactAuthoring profileId={artifact.profileId} artifact={artifact} onSaved={finishEditing} />}
+      {editMode && isOwner && !artifact.gitManaged && dataSource.mode !== 'preview' && <ArtifactAuthoring profileId={artifact.profileId} artifact={artifact} onSaved={finishEditing} />}
       <PracticeDiscussion artifact id={id} replies={comments} focusOnMount={searchParams.get('comments') === '1'} onRepliesChange={setComments} />
     </>}
   </div></main>

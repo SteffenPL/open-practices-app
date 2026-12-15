@@ -125,13 +125,14 @@ def list_used(conn: sqlite3.Connection, profile_id: str, viewer_id: str | None =
     return result
 
 
-def viewer_permissions(handler, conn, viewer, grouped, owner):
+def viewer_permissions(handler, conn, viewer, grouped, owner, artifact_id=None):
     from server.api import _bearer_actor
     from server.groups import member_ids
     actor = _bearer_actor(handler, conn)
     writable = bool(viewer) and (not actor or actor["tier"] != "read-only")
     owners = member_ids(conn, viewer) if viewer and grouped else [viewer]
-    return {"viewer_can_edit": writable and owner in owners, "viewer_can_react": writable}
+    managed = conn.execute("SELECT 1 FROM git_source_items WHERE artifact_id=? LIMIT 1", (artifact_id,)).fetchone() if artifact_id else None
+    return {"viewer_can_edit": writable and owner in owners and managed is None, "viewer_can_react": writable}
 
 
 def _send_item_actions(handler, conn, collection, item_id):
@@ -143,7 +144,7 @@ def _send_item_actions(handler, conn, collection, item_id):
         handler.send_json(404, {"error": "Item not found."})
         return
     viewer, grouped = _viewer_scope(handler, conn)
-    item = {"id": item_id, **viewer_permissions(handler, conn, viewer, grouped, row[0])}
+    item = {"id": item_id, **viewer_permissions(handler, conn, viewer, grouped, row[0], item_id if kind == "artifact" else None)}
     item["viewer_can_delete"] = item["viewer_can_edit"]
     if kind == "practice":
         item["edit_until"] = None

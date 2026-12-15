@@ -2,6 +2,7 @@ import io
 import json
 import sqlite3
 import unittest
+from unittest.mock import patch
 
 from server.db import initialize_schema
 from server.public_artifacts import handle_route
@@ -50,6 +51,42 @@ class PublicSharePageTests(unittest.TestCase):
 
     def tearDown(self):
         self.conn.close()
+
+    def _connect_git_source(self, folder="skills/review"):
+        self.conn.execute("UPDATE artifacts SET source_url=?,github_owner=?,github_repo=?,github_folder=?,github_ref=? WHERE id=?",
+                          ("https://github.com/writer/practices/tree/a123456789", "writer", "practices", folder, "a123456789", self.artifact))
+        self.conn.execute("INSERT INTO git_sources(id,profile_id,source_url,github_owner,github_repo,repo_id,branch,sha) VALUES(?,?,?,?,?,?,?,?)",
+                          ("source-1", "11111111-1111-4111-8111-111111111111", "https://github.com/writer/practices", "writer", "practices", "1", "main", "a123456789"))
+        self.conn.execute("INSERT INTO git_source_items(id,source_id,item_key,kind,path,artifact_id) VALUES(?,?,?,?,?,?)",
+                          ("item-1", "source-1", "review", "skill", folder, self.artifact))
+        self.conn.commit()
+
+    def test_managed_article_renders_live_markdown_without_frontmatter_in_html_and_fragment(self):
+        self._connect_git_source()
+        source = "---\nopen_practices:\n  title: Review a patch\n  agents: [codex]\n---\n\n# My approach\n\nI use this every day."
+        with patch("server.skill_sources._read_raw", return_value=source) as read:
+            detail = Handler()
+            self.assertTrue(handle_route(detail, self.conn, f"/artifacts/{self.artifact}"))
+            html = detail.wfile.getvalue().decode()
+            self.assertIn("My approach", html)
+            self.assertIn("I use this every day.", html)
+            self.assertNotIn("open_practices:", html)
+            self.assertEqual(read.call_args.args[-1], "skills/review/open-practices.md")
+
+            fragment = Handler()
+            self.assertTrue(handle_route(fragment, self.conn, f"/artifacts/{self.artifact}", "view=reader"))
+            self.assertEqual(fragment.status, 200)
+            self.assertIn("My approach", fragment.wfile.getvalue().decode())
+            self.assertNotIn("agents: [codex]", fragment.wfile.getvalue().decode())
+
+    def test_managed_article_does_not_serve_cached_text_when_source_is_private(self):
+        self._connect_git_source("")
+        from server.skill_sources import _SkillFileMissing
+        with patch("server.skill_sources._read_raw", side_effect=_SkillFileMissing("private")):
+            fragment = Handler()
+            self.assertTrue(handle_route(fragment, self.conn, f"/artifacts/{self.artifact}", "view=reader"))
+            self.assertEqual(fragment.status, 200)
+            self.assertNotIn("Cached private text", fragment.wfile.getvalue().decode())
 
     def test_practice_share_has_crawlable_metadata_and_app_fallback(self):
         handler = Handler()

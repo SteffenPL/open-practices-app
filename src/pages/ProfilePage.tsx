@@ -10,6 +10,7 @@ import { ArtifactAuthoring } from './ArtifactAuthoring'
 import { UsedPractices } from './UsedPractices'
 import { ArtifactCard, PracticeCard, PracticeEditor, type ArtifactCardItem, type PracticeItem } from './PracticeEditor'
 import { usePublicSession } from '../auth/usePublicSession'
+import { GitSourceManager } from './GitSourceManager'
 
 interface ProfileIdentity {
   id: string
@@ -168,8 +169,10 @@ function ProfileArtifacts({ profileId, category }: { profileId: string; category
   }, [dataSource, profileId, category, revision])
 
   const label = category === 'skill' ? 'Skills' : 'Bundles'
+  const canManageGit = session?.signedIn && session.profileId === profileId && dataSource.mode !== 'preview'
   return <section className="profile-artifacts" aria-label={label}>
     {session?.signedIn && (session.profileId === profileId || session.ownedProfileIds?.includes(profileId)) && <ArtifactAuthoring key={category} profileId={profileId} category={category} />}
+    {canManageGit && <GitSourceManager />}
     {loading ? <p role="status">Loading {label.toLowerCase()}…</p> : error ? <p role="alert">{error}</p> : items.length
       ? <div className="listing-grid">{items.map(item => <ArtifactCard key={item.id} artifact={{ ...item, author: item.author || { id: profileId, display_name: 'Open Practices contributor' } }} />)}</div>
       : <p className="profile-empty">No {label} published yet.</p>}
